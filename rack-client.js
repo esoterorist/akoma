@@ -20,6 +20,51 @@
   if (!H) return;
   var W = window;
 
+  // a copy of a machine (the same page placed again: ?rack=<base>_<n>) is named by that id, and keeps what it saves under its
+  // own keys: localStorage keys get 'ant.cp.<id>:' in front, IndexedDB databases get '@<id>' after their name. So each copy
+  // has its own patterns and sounds. A Duplicate leaves '@from' = the machine it was made from: what the copy has not saved
+  // yet is read from that machine (and kept as the copy's own).
+  var base = me, cm = /[?&]rack=([a-z0-9]+_[2-9])(?:&|$)/.exec(W.location.search);
+  if (cm && cm[1].split('_')[0] === base) {
+    me = cm[1];
+    (function () {
+      var R = null; try { R = W.localStorage; } catch (e) { R = null; }
+      var pre = 'ant.cp.' + me + ':';
+      if (R) {
+        var from = null; try { from = R.getItem(pre + '@from'); if (from != null) R.removeItem(pre + '@from'); } catch (e) { from = null; }
+        var src = function (k) { return from === base ? k : 'ant.cp.' + from + ':' + k; };
+        var own = function () { var o = []; for (var i = 0; i < R.length; i++) { var k = R.key(i); if (k && k.indexOf(pre) === 0) o.push(k.slice(pre.length)); } return o; };
+        var L = {
+          getItem: function (k) {
+            k = String(k); var v = R.getItem(pre + k);
+            if (v == null && from) { v = R.getItem(src(k)); if (v != null) try { R.setItem(pre + k, v); } catch (e) {} }
+            return v;
+          },
+          setItem: function (k, v) { R.setItem(pre + String(k), String(v)); },
+          removeItem: function (k) { R.removeItem(pre + String(k)); },
+          clear: function () { own().forEach(function (k) { R.removeItem(pre + k); }); },
+          key: function (i) { var o = own(); return i >= 0 && i < o.length ? o[i] : null; },
+        };
+        Object.defineProperty(L, 'length', { get: function () { return own().length; } });
+        try { Object.defineProperty(W, 'localStorage', { configurable: true, get: function () { return L; } }); } catch (e) {}
+      }
+      var I = null; try { I = W.indexedDB; } catch (e) { I = null; }
+      if (I) {
+        var nm = function (n) { return String(n) + '@' + me; };
+        var J = {
+          open: function (n, v) { return v === undefined ? I.open(nm(n)) : I.open(nm(n), v); },
+          deleteDatabase: function (n) { return I.deleteDatabase(nm(n)); },
+          cmp: function (a, b) { return I.cmp(a, b); },
+          databases: function () {
+            var s = '@' + me;
+            return I.databases().then(function (l) { return l.filter(function (x) { return x.name && x.name.slice(-s.length) === s; }).map(function (x) { return { name: x.name.slice(0, -s.length), version: x.version }; }); });
+          },
+        };
+        try { Object.defineProperty(W, 'indexedDB', { configurable: true, get: function () { return J; } }); } catch (e) {}
+      }
+    })();
+  }
+
   // capabilities (file downloads) live on the rack page
   try {
     if (!W.claude) Object.defineProperty(W, 'claude', { configurable: true, get: function () { return H.win.claude; } });

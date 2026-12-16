@@ -725,6 +725,19 @@ const DEVS = [
   { id: 'audio4', name: 'Audio 4', code: 'IN—4', kind: 'audio track', src: 'dev/audio.html#4', aud: true },
 ];
 const isAud = id => /^audio[1-4]$/.test(id);
+/* Copies: the same machine placed more than once. A copy is a DEVS entry of its own (id = base + '_' + n, n = 2…COPY_MAX),
+   so it gets its own channel, wires, sends, scenes, lanes, freeze and stem like any machine. Its page is the same file with
+   ?rack=<id>: rack-client.js then names it by that id and keeps its saved state (localStorage and IndexedDB) under its own
+   keys, so each copy has its own patterns and sounds. st.copies lists the copies made in this rack (also those taken off the
+   canvas: like any machine, a copy keeps its patterns and gets them back when it is added again). */
+const COPY_MAX = 4;   // of each machine, the first one included
+const COPY_RE = /^([a-z0-9]+)_([2-9])$/;
+const baseOf = id => { const m = COPY_RE.exec(id); return m ? m[1] : id; };
+function copyDef(id) {
+  const m = COPY_RE.exec(id); if (!m || +m[2] > COPY_MAX) return null;
+  const b = DEVS.find(x => x.id === m[1] && !x.base && !x.aud); if (!b) return null;
+  return Object.assign({}, b, { id, base: b.id, n: +m[2], name: b.name + ' ' + m[2], src: b.src + (b.src.includes('?') ? '&' : '?') + 'rack=' + id });
+}
 // what a machine does with the notes it takes in (shown on its notes-in port)
 const NIH = {
   dwennimmen: 'GM drum notes hit its voices (36 kick, 38 snare, 42 / 46 hats …)',
@@ -750,6 +763,8 @@ const PLUG_Y = 42;   // a machine's audio In (Sesa Wo Suban) sits between its cl
 const NOTE_Y = 64;   // a machine's note in / out sit level with its first body row, below its clock in and audio out    // except a Duck's Key input, pinned level with its first body row
 // machines most likely to carry a kick, in the order a new Duck looks for its key
 const DRUMS = ['dwennimmen', 'asaseyeduru', 'hextrig', 'hyewonhye', 'nkonsonkonson', 'funtunfunefu', 'abusuapa'];
+// the same, with their copies (each machine's copies right after it)
+const drumIds = () => { const o = []; for (const b of DRUMS) for (const d of DEVS) if ((d.base || d.id) === b) o.push(d.id); return o; };
 
 function typeOf(id) {
   if (id === 'clock' || id === 'out' || id === 'rec' || id === 'mst') return id;
@@ -839,9 +854,12 @@ const loadJ = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (
 const DEF_NODES = { clock: { x: 40, y: 90 }, dwennimmen: { x: 330, y: 30 }, akoben: { x: 330, y: 330 }, verb: { x: 660, y: 430 }, out: { x: 990, y: 150 }, mst: { x: 1296, y: 150 }, rec: { x: 1646, y: 150 } };
 const DEF_WIRES = [['clock', 'dwennimmen'], ['clock', 'akoben'], ['dwennimmen', 'out'], ['akoben', 'out'], ['verb', 'out'], ['out', 'mst'], ['mst', 'rec']].map(([a, b]) => ({ a, b }));
 const saved = loadJ(LS), old = saved ? null : loadJ(OLD);
+// the copies this rack has made (see copyDef), registered before anything below reads DEVS
+if (saved && Array.isArray(saved.copies)) for (const id of saved.copies) if (typeof id === 'string' && !DEVS.some(x => x.id === id)) { const d = copyDef(id); if (d) DEVS.push(d); }
 const st = Object.assign({ lean: false, sup: false, bpm: 124, click: false, stems: true, recLen: 0, master: 0.8, buf: 'normal', ch: {}, bus: {}, duck: {}, fx: {}, nodes: null, wires: null, cam: null, open: '', dockR: 0.64 },
   old ? { bpm: old.bpm, master: old.master, buf: old.buf, click: old.click, stems: old.stems, recLen: old.recLen, ch: old.ch || {} } : {}, saved || {});
 st.bpm = clamp(+st.bpm || 124, 40, 240);
+st.copies = DEVS.filter(d => d.base).map(d => d.id);
 const BUFS = { low: 'interactive', normal: 'balanced', safe: 'playback' };
 if (!BUFS[st.buf]) st.buf = 'normal';
 if (!st.nodes || typeof st.nodes !== 'object') { st.nodes = JSON.parse(JSON.stringify(DEF_NODES)); st.wires = DEF_WIRES.map(w => Object.assign({}, w)); }
@@ -990,7 +1008,7 @@ function normPat(p) {
    x in 16ths from the section's first bar, n = the value as 0–1 of the lane's range. Points live with their section, so moving,
    resizing, duplicating or jumping (follow actions, Loop section) carries them along. Keys: m:<machine>:vol|pan|rv|dl,
    b:bus<n>:vol, fx:verb:vol|size|frz, fx:dub:vol|q|fb|toRv, dk:duck<n>:depth, eq:eq<n>:f<band>|g<band>, mst:out, out:vol, tempo. */
-const AU_RE = /^(m:[a-z0-9]+:(vol|pan|rv|dl)|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
+const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl)|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
 function normAu(o) {
   const out = {};
   if (o && typeof o === 'object') for (const k in o) {
@@ -1123,8 +1141,9 @@ window.AKOMA_LINK = {
   timeAt: p => H.map.timeAt(p), posAt: t => H.map.posAt(t),
 };
 const D = {};
-DEVS.forEach((x, i) => { D[x.id] = Object.assign({ i, loaded: false, adapter: null, win: null, proxy: null, ready: false, prepP: null, q: null, ch: null, mods: 0, modsDone: 0, lat: [], latF: 0, c: st.ch[x.id],
-  raf: new Map(), rafN: 0, rafT: 0, tOff: 0, asleep: true, loudT: 0, wakeT: 0, pull: new Set(), pk: 0, fxFn: null, fxOn: null }, x); });
+const mkD = (x, i) => { D[x.id] = Object.assign({ i, loaded: false, adapter: null, win: null, proxy: null, ready: false, prepP: null, q: null, ch: null, mods: 0, modsDone: 0, lat: [], latF: 0, c: st.ch[x.id],
+  raf: new Map(), rafN: 0, rafT: 0, tOff: 0, asleep: true, loudT: 0, wakeT: 0, pull: new Set(), pk: 0, fxFn: null, fxOn: null }, x); };
+DEVS.forEach(mkD);
 const M = { bare: !!st.sup };   // bare: what the machines have been told (Super lean; changes only while stopped)
 const B = {};   // buses
 const DK = {};  // ducks (sidechain)
@@ -1132,7 +1151,55 @@ const FX = {};  // shared send effects: verb, dub
 const EQ = {};  // EQ nodes: the junction each one is, plus every channel copy of its filters
 const SAT = {}; // Saturator nodes: the junction, plus every channel copy (one worklet each)
 const ADE = {}; // Adinkrahene nodes (RE-201): the junction, plus every channel copy (one worklet each)
-const DL = DEVS.map(x => D[x.id]);   // fixed order, built once: hot loops never allocate it again
+const DL = DEVS.map(x => D[x.id]);   // fixed order, built once: hot loops never allocate it again (a new copy is pushed on the end)
+const chDefaults = () => ({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true });
+/* A new copy of a machine (+ Add, or Duplicate on a machine's menu): a copy of that machine that is registered but off the
+   canvas is used first (its patterns come back), else the next free number. Registers it everywhere DEVS was read at load.
+   from = a machine whose saved state the new copy starts from (Duplicate); it is read by rack-client.js on the copy's first load.
+   Returns the copy's id, or '' at the limit. */
+// the copy of base the next + Add or Duplicate uses: one registered and off the canvas, else the next free number ('' = at the limit)
+function freeCopy(base) {
+  for (let n = 2; n <= COPY_MAX; n++) { const k = base + '_' + n; if (!D[k] || !st.nodes[k]) return k; }
+  return '';
+}
+function newCopy(base, from) {
+  const id = freeCopy(base);
+  if (!id) return '';
+  if (!D[id]) {
+    const x = copyDef(id); if (!x) return '';
+    DEVS.push(x);
+    st.ch[id] = chDefaults();
+    mkD(x, DL.length); DL.push(D[id]);
+    st.copies.push(id);
+  }
+  if (from) {
+    // a Duplicate: the copy starts with the channel settings and the saved state of the machine it was made from
+    const f = D[from] && D[from].c, c = D[id].c;
+    if (f) for (const k of ['vol', 'pan', 'rv', 'dl', 'rvOwn', 'kf']) c[k] = f[k];
+    const p = 'ant.cp.' + id + ':';
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith(p)) localStorage.removeItem(k); localStorage.setItem(p + '@from', from); } catch (e) {}
+  }
+  return id;
+}
+/* The machines that keep state or audio in IndexedDB, by base id. rack-client.js names a copy's database <db>@<copy id>.
+   pre: only rows under the rack key (Mframadan's database is shared with its standalone page). */
+const CP_IDB = { nkonsonkonson: { db: 'nkn-08-rack', stores: ['kv', 'smp'] }, mframadan: { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' }, matemasie: { db: 'matemasie', stores: ['tape'] } };
+const cpDb = id => { const S = CP_IDB[baseOf(id)]; return S ? (COPY_RE.test(id) ? S.db + '@' + id : S.db) : ''; };
+// Duplicate, for those machines: the copy's database is replaced by the source's rows before the copy loads
+async function copyIdb(from, id) {
+  const S = CP_IDB[baseOf(id)]; if (!S) return;
+  const dst = cpDb(id), src = cpDb(from);
+  await new Promise(r => { try { const q = indexedDB.deleteDatabase(dst); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } });
+  if (!(await idbHas(src))) return;
+  const a = await idbOpen(src, S.stores); if (!a) return;
+  const b = await idbOpen(dst, S.stores); if (!b) { a.close(); return; }
+  for (const store of S.stores) {
+    if (!a.objectStoreNames.contains(store)) continue;
+    const rows = (await idbAll(a, store)).filter(([k]) => !S.pre || String(k).startsWith(S.pre));
+    if (rows.length) await idbTx(b, store, os => rows.forEach(([k, v]) => os.put(v, k)));
+  }
+  a.close(); b.close();
+}
 Object.defineProperty(H, '_dbg', { value: () => ({ D, M, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
 H.linked = id => !!(D[id] && D[id].c.sync);
@@ -3698,7 +3765,8 @@ function click(t, accent) {
 /* ---------- the recorder tap ----------
    Sample-exact on bar lines, buffers pooled, encoding in a worker. It is wired in only while a take is armed or
    running: the rest of the time it is parked and the audio thread never calls it. */
-const TAP_N = 1 + DEVS.length + FXS.length, TAP_B = 8192;   // inputs: mix, one per machine, one per shared effect · record chunk (frames)
+const TAP_B = 8192;   // record chunk (frames)
+const tapN = () => 1 + DEVS.length + FXS.length;   // the tap's inputs: mix, one per machine (copies included), one per shared effect
 const TAP_SRC = `class AntTap extends AudioWorkletProcessor{
   constructor(o){super();const P=o.processorOptions;this.n=P.n;this.B=P.B;
     this.rp=[];this.r=null;this.w=0;this.on=false;this.s=0;this.e=Infinity;this.enc=null;
@@ -3806,23 +3874,31 @@ async function loadTap() {
   const ctx = H.ctx;
   try {
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP_SRC], { type: 'application/javascript' })));
-    M.tap = new AudioWorkletNode(ctx, 'ant-tap', { numberOfInputs: TAP_N, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { n: TAP_N, B: TAP_B } });
-    M.tap.connect(M.grave);                        // parked: an output, but nothing pulls it
     M.tapZ = gainNode(0); M.tapZ.connect(ctx.destination);
     enc = new Worker(URL.createObjectURL(new Blob([ENC_SRC], { type: 'text/javascript' })));
-    const mc = new MessageChannel();
-    M.tap.port.postMessage({ c: 'enc', port: mc.port1 }, [mc.port1]);
-    enc.postMessage({ c: 'port', port: mc.port2, n: TAP_N, B: TAP_B }, [mc.port2]);
     enc.onmessage = onEnc;
-    M.rec = M.tap;
+    mkTap();
   } catch (e) { M.tap = M.rec = null; console.error(e); }
+}
+// the tap node itself, with one input per machine: made again (while no take runs) when a copy of a machine was added since
+function mkTap() {
+  const n = tapN();
+  if (M.tap) { try { M.tap.disconnect(); M.tap.port.close(); } catch (e) {} }
+  M.tap = new AudioWorkletNode(H.ctx, 'ant-tap', { numberOfInputs: n, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { n, B: TAP_B } });
+  M.tapN = n;
+  M.tap.connect(M.grave);                        // parked: an output, but nothing pulls it
+  const mc = new MessageChannel();
+  M.tap.port.postMessage({ c: 'enc', port: mc.port1 }, [mc.port1]);
+  enc.postMessage({ c: 'port', port: mc.port2, n, B: TAP_B }, [mc.port2]);
+  M.rec = M.tap;
 }
 function tapOn() {
   if (!M.tap || M.tapOn) return;
+  if (M.tapN !== tapN()) try { mkTap(); } catch (e) { console.error(e); }
   M.tapOn = true;
   M.post.connect(M.tap, 0, 0);
   DL.forEach((d, i) => { if (d.ch && d.loaded && onAir(d.id) && !plugOf(d.id)) d.ch.po.connect(M.tap, 0, i + 1); });   // a plugged machine is in the stem of the machine it plays through
-  FXS.forEach((id, j) => { if (FX[id] && onAir(id)) FX[id].po.connect(M.tap, 0, 1 + DEVS.length + j); });
+  FXS.forEach((id, j) => { if (FX[id] && onAir(id)) FX[id].po.connect(M.tap, 0, 1 + DEVS.length + j); });   // DEVS.length + 1 + FXS.length = M.tapN (mkTap above)
   M.tap.connect(M.tapZ);
 }
 function tapOff() {
@@ -4047,7 +4123,7 @@ function buildMachine(d) {
   x.dl.title = 'Send to the shared Dub Delay, after the fader.';
   x.rv.hidden = !st.nodes.verb; x.dl.hidden = !st.nodes.dub;
   const np = [];
-  if (d.nin) np.push(port(d.id, 'in', 'note', 'Notes in: ' + (NIH[d.id] || 'another machine or a note node plays this one')));
+  if (d.nin) np.push(port(d.id, 'in', 'note', 'Notes in: ' + (NIH[baseOf(d.id)] || 'another machine or a note node plays this one')));
   if (d.nout) np.push(port(d.id, 'out', 'note', 'Notes out: drag to another machine’s notes in, or a note node'));
   if (d.ain) np.push(port(d.id, 'in', 'plug', 'In: drag another machine’s audio out here and it plays through this one. Drag away from here to unplug the last one.'));
   return shell(d.id, d.name, d.code, body, [d.aud ? null : port(d.id, 'in', 'clk', 'Clock in: wire the Clock here to sync'), port(d.id, 'out', 'aud', 'Audio out'), ...np].filter(Boolean));
@@ -4224,7 +4300,7 @@ function buildMod(id) {
     g._get = get; return g;
   };
   x.segs = [];
-  x.type = seg('Type', [['lfo', 'LFO'], ['rnd', 'Rnd', 'Random: sample & hold'], ['env', 'Env', 'Envelope follower'], ['mac', 'Mac', 'Macro']], () => c.t, v => { if (v === c.t) return; c.t = v; if (v === 'env' && !c.src) c.src = DRUMS.find(m => st.nodes[m]) || 'out'; save(); modEnvLink(); rebuildMod(id); buildWires(); render(); }, 'full');
+  x.type = seg('Type', [['lfo', 'LFO'], ['rnd', 'Rnd', 'Random: sample & hold'], ['env', 'Env', 'Envelope follower'], ['mac', 'Mac', 'Macro']], () => c.t, v => { if (v === c.t) return; c.t = v; if (v === 'env' && !c.src) c.src = drumIds().find(m => st.nodes[m]) || 'out'; save(); modEnvLink(); rebuildMod(id); buildWires(); render(); }, 'full');
   x.segs.push(x.type);
   const rows = [el('div', { class: 'optrow' }, x.type)];
   if (c.t === 'lfo' || c.t === 'rnd') {
@@ -5066,7 +5142,7 @@ function connect(a, b, k) {
     if (canWire(a, b, k) && !hasWire(a, b, k)) {
       st.wires = st.wires.filter(w => !(w.a === a && (!w.k || w.k === 'plug')));
       st.wires.push({ a, b, k });
-      toast(nameOf(a) + ' now plays through ' + nameOf(b) + (b === 'matemasie' ? '. Open it, set the tape Source to In or Both and press Rec to put it on tape.' : '. Open ' + nameOf(b) + ' and touch the pad.'));
+      toast(nameOf(a) + ' now plays through ' + nameOf(b) + (baseOf(b) === 'matemasie' ? '. Open it, set the tape Source to In or Both and press Rec to put it on tape.' : '. Open ' + nameOf(b) + ' and touch the pad.'));
     }
     applyMix(); graphChanged(); return;
   }
@@ -5125,6 +5201,26 @@ function applyGraph() {
 function graphChanged() { applyGraph(); modSync(); noteSync(); buildWires(); updatePorts(); save(); arrDirty = true; relistenAll(); modLists(); render(); }
 
 /* ---------- adding and removing nodes ---------- */
+/* Another one of a machine that is already on the canvas (see newCopy). from = Duplicate: the copy starts with that machine's
+   patterns, sounds, channel settings and route, and lands next to it. */
+let copyBusy = false;
+async function addCopy(base, from, wx, wy) {
+  if (copyBusy) return;
+  const id = newCopy(base, from);
+  if (!id) { toast(COPY_MAX + ' of each machine is the limit.'); return; }
+  if (from) {
+    copyBusy = true;
+    try { await copyIdb(from, id); } catch (e) { console.error(e); }
+    copyBusy = false;
+    const n = st.nodes[from];
+    if (n && wx == null) [wx, wy] = freeSpot(NODE_W.machine, 240, n.x + 40, n.y + 40);
+  }
+  addNode(id, wx, wy);
+  if (!from || !st.nodes[id]) return;
+  const w = audioWire(from);
+  if (w && !w.k && w.b !== 'out' && canWire(id, w.b)) { const m = audioWire(id); if (m) m.b = w.b; graphChanged(); }
+  toast(D[id].name + ' added: a copy of ' + D[from].name + ' with its patterns and sounds, wired like it. It is loading.');
+}
 function addNode(kind, wx, wy, bare) {
   let mt = '';
   if (MODT[kind]) { mt = kind; kind = 'mod'; }
@@ -5154,7 +5250,7 @@ function addNode(kind, wx, wy, bare) {
     toast(nameOf(id) + ' added. Wire a machine’s notes out (blue dot, lower right) into it, and its out into another machine’s notes in.');
   } else if (ty === 'mod') {
     st.mod[id] = modDefaults(mt || 'lfo');
-    if (mt === 'env') { const s0 = DRUMS.find(m => st.nodes[m]) || envSources().find(k => typeOf(k) === 'machine') || 'out'; st.mod[id].src = s0; }
+    if (mt === 'env') { const s0 = drumIds().find(m => st.nodes[m]) || envSources().find(k => typeOf(k) === 'machine') || 'out'; st.mod[id].src = s0; }
     toast(nameOf(id) + ' added. Drag its Out onto any node and pick the knob it moves.');
   } else if (ty === 'machine') {
     const d = D[id];
@@ -5173,7 +5269,7 @@ function addNode(kind, wx, wy, bare) {
     if (!bare) {
       st.wires.push({ a: id, b: 'out' });
       // listen to the first drum machine on the canvas; with none, pump on the beat
-      const key = DRUMS.find(m => st.nodes[m]);
+      const key = drumIds().find(m => st.nodes[m]);
       if (key) { st.wires.push({ a: key, b: id, k: 'key' }); toast('Duck ' + id.slice(4) + ' added, listening to ' + D[key].name + '. Drag a machine’s output into its In to pump it.'); }
       else { c.mode = 'beat'; toast('Duck ' + id.slice(4) + ' added, pumping on the beat. Drag a machine’s output into its In.'); }
     }
@@ -5558,7 +5654,7 @@ CV.addEventListener('contextmenu', e => {
                                                                                          : { label: 'Play through ' + t.name, meta: 'Its sound goes through the pad’s effects', on: () => connect(id, t.id, 'plug') });
       }
       const cur = duckOf(id), keys = cur ? st.wires.filter(w => w.k === 'key' && w.b === cur).map(w => w.a) : [];
-      const others = [...DRUMS, ...DEVS.map(x => x.id).filter(m => !DRUMS.includes(m))].filter(m => m !== id && st.nodes[m] && !(cur && st.duck[cur].mode === 'key' && keys.includes(m)));
+      const others = [...drumIds(), ...DEVS.map(x => x.id).filter(m => !DRUMS.includes(baseOf(m)))].filter(m => m !== id && st.nodes[m] && !(cur && st.duck[cur].mode === 'key' && keys.includes(m)));
       for (const m of others) items.push({ label: 'Duck under ' + D[m].name, meta: 'Pushed down when ' + D[m].name + ' hits', on: () => quickDuck(id, m) });
       if (!(cur && st.duck[cur].mode === 'beat')) items.push({ label: 'Duck on the beat', meta: 'Pumps every ¼ from the Clock', on: () => quickDuck(id, '') });
       if (cur) items.push({ label: 'Stop ducking', meta: 'Takes it out of Duck ' + cur.slice(4), on: () => unDuck(id) });
@@ -5590,8 +5686,13 @@ CV.addEventListener('contextmenu', e => {
       items.push({ label: 'Match the target', meta: 'Sets Gain from what has played', on: matchTarget });
       items.push({ label: 'Reset the meter', meta: 'Integrated and peaks start again', on: () => { luReset(); render(); } });
       items.push({ label: 'Remove', meta: 'Output goes straight to Rec', on: () => removeNode(id) });
-    } else if (ty === 'machine' || ty === 'bus' || ty === 'duck' || ty === 'fx' || isIns(ty)) items.push({ label: 'Remove', meta: ty === 'machine' ? (st.fz[id] ? 'Its frozen audio goes · patterns kept' : 'Unloads it · patterns kept') : ty === 'duck' ? 'Its machines go straight on' : isIns(ty) ? 'What goes in goes straight on' : ty === 'fx' ? (id === 'verb' ? 'Machines go back to their own reverbs' : 'Its sends stop') : 'Ungroups its machines', on: () => removeNode(id) });
-    else items.push({ text: 'Clock, Output and Rec are part of the rack.' });
+    } else if (ty === 'machine' || ty === 'bus' || ty === 'duck' || ty === 'fx' || isIns(ty)) {
+      if (ty === 'machine' && !D[id].aud) {
+        const b = baseOf(id), k = freeCopy(b);
+        if (k) items.push({ label: 'Duplicate', meta: 'Another ' + D[b].name + ' with the same patterns and sounds', on: () => addCopy(b, id) });
+      }
+      items.push({ label: 'Remove', meta: ty === 'machine' ? (st.fz[id] ? 'Its frozen audio goes · patterns kept' : 'Unloads it · patterns kept') : ty === 'duck' ? 'Its machines go straight on' : isIns(ty) ? 'What goes in goes straight on' : ty === 'fx' ? (id === 'verb' ? 'Machines go back to their own reverbs' : 'Its sends stop') : 'Ungroups its machines', on: () => removeNode(id) });
+    } else items.push({ text: 'Clock, Output and Rec are part of the rack.' });
     showMenu(sx, sy, NODES[id] ? nd.querySelector('.nh b').textContent : '', items);
     return;
   }
@@ -5620,7 +5721,13 @@ function hideMenu() { if (!MENU.hidden) { MENU.hidden = true; MENU.textContent =
 function showAdd(sx, sy, atPoint) {
   const at = atPoint ? toWorld(sx, sy) : null;
   const items = [];
-  for (const d of DEVS) if (!st.nodes[d.id] && !d.aud) items.push({ label: d.name, meta: d.code + ' · ' + d.kind, on: () => addNode(d.id, at && at[0], at && at[1]) });
+  for (const d of DEVS) {
+    if (d.aud || d.base) continue;
+    if (!st.nodes[d.id]) { items.push({ label: d.name, meta: d.code + ' · ' + d.kind, on: () => addNode(d.id, at && at[0], at && at[1]) }); continue; }
+    // already on the canvas: another one of it (a copy, with patterns of its own)
+    const k = freeCopy(d.id);
+    if (k) items.push({ label: D[k] ? D[k].name : d.name + ' ' + k.split('_')[1], meta: 'Another ' + d.name + ' · ' + (D[k] ? 'its patterns come back' : 'patterns of its own'), on: () => addCopy(d.id, '', at && at[0], at && at[1]) });
+  }
   if (DEVS.some(d => d.aud && !st.nodes[d.id])) items.push({ label: 'Audio track', meta: 'Record mic, line or hardware · or load a file · clips on the song', on: () => addNode('audio', at && at[0], at && at[1]) });
   const nb = Object.keys(st.nodes).filter(k => typeOf(k) === 'bus').length;
   if (nb < MAX_BUS) items.push({ label: 'Bus', meta: 'Group machines · level + mute', on: () => addNode('bus', at && at[0], at && at[1]) });
@@ -5644,7 +5751,7 @@ function showAdd(sx, sy, atPoint) {
     for (const t in NTT) items.push({ label: NTT[t], meta: NM[t], on: () => addNode('nt:' + t, at && at[0], at && at[1]) });
   }
   if (!items.length) items.push({ text: 'Every machine is already on the canvas.' });
-  items.push({ text: 'A machine loads only while it is on the canvas. Each can be placed once.' });
+  items.push({ text: 'A machine loads only while it is on the canvas. Up to ' + COPY_MAX + ' of each: another one has patterns of its own (Duplicate on a machine’s menu starts it with the same ones).' });
   showMenu(sx, sy, 'Add to the patch', items);
 }
 
@@ -5661,6 +5768,15 @@ const SESS_IDB = [
   { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' },
   { db: 'ant07-clips', stores: ['a'], whole: true },   // the Arranger's clip recordings
 ];
+// copies of machines (see copyDef) keep their state under localStorage keys starting 'ant.cp.<id>:' and in databases '<db>@<id>'
+const isCpKey = k => /^ant\.cp\.[a-z0-9]+_[2-9]:/.test(k);
+const CP_DB_RE = /^(nkn-08-rack|mframadan|matemasie)@[a-z0-9]+_[2-9]$/;
+const cpStores = name => { const b = name.split('@')[0]; for (const k in CP_IDB) if (CP_IDB[k].db === b) return CP_IDB[k].stores; return []; };
+async function cpDbNames() {
+  const o = new Set(st.copies.map(cpDb).filter(Boolean));
+  try { if (indexedDB.databases) for (const x of await indexedDB.databases()) if (x.name && CP_DB_RE.test(x.name)) o.add(x.name); } catch (e) {}
+  return [...o];
+}
 const b64of = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const u8of = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 async function encV(v) {
@@ -5692,6 +5808,7 @@ async function sessionSnap() {
   await sleep(800);   // machines save a moment after each edit
   const ls = {};
   for (const k of SESS_LS) { const v = localStorage.getItem(k); if (v != null) ls[k] = v; }
+  for (const k of Object.keys(localStorage)) if (isCpKey(k)) ls[k] = localStorage.getItem(k);
   ls[LS] = JSON.stringify(st);
   const idb = {};
   for (const S of SESS_IDB) {
@@ -5704,6 +5821,13 @@ async function sessionSnap() {
       o[store] = []; for (const [k, v] of rows) o[store].push([k, await encV(v)]);
     }
     db.close(); idb[S.db] = o;
+  }
+  for (const name of await cpDbNames()) {
+    if (!st.copies.some(id => cpDb(id) === name) || !(await idbHas(name))) continue;
+    const stores = cpStores(name), db = await idbOpen(name, stores); if (!db) continue;
+    const o = {};
+    for (const store of stores) { if (!db.objectStoreNames.contains(store)) continue; o[store] = []; for (const [k, v] of await idbAll(db, store)) o[store].push([k, await encV(v)]); }
+    db.close(); idb[name] = o;
   }
   return { app: 'akoma-ntoaso', v: 1, saved: new Date().toISOString(), bpm: st.bpm, ls, idb };
 }
@@ -5730,6 +5854,8 @@ async function replaceSession(snap) {
   await sleep(150);
   const buf = st.buf;
   for (const k of SESS_LS) try { localStorage.removeItem(k); } catch (e) {}
+  for (const k of Object.keys(localStorage)) if (isCpKey(k)) try { localStorage.removeItem(k); } catch (e) {}
+  for (const name of await cpDbNames()) await new Promise(r => { try { const q = indexedDB.deleteDatabase(name); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } });
   for (const S of SESS_IDB) {
     if (S.whole) { await new Promise(r => { try { const q = indexedDB.deleteDatabase(S.db); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } }); continue; }
     if (!(await idbHas(S.db))) continue;
@@ -5743,7 +5869,13 @@ async function replaceSession(snap) {
   }
   try {
     if (snap) {
-      for (const k in snap.ls) if (SESS_LS.includes(k)) localStorage.setItem(k, snap.ls[k]);
+      for (const k in snap.ls) if (SESS_LS.includes(k) || isCpKey(k)) localStorage.setItem(k, snap.ls[k]);
+      for (const name in (snap.idb || {})) {
+        if (!CP_DB_RE.test(name)) continue;
+        const o = snap.idb[name], stores = cpStores(name), db = await idbOpen(name, stores); if (!db) continue;
+        for (const store of stores) if (o[store] && db.objectStoreNames.contains(store)) await idbTx(db, store, os => o[store].forEach(([k, v]) => os.put(decV(v), k)));
+        db.close();
+      }
       for (const S of SESS_IDB) {
         const o = snap.idb && snap.idb[S.db]; if (!o) continue;
         const db = await idbOpen(S.db, S.stores); if (!db) continue;
@@ -5864,8 +5996,8 @@ function newScene(name, pat, col) {
 }
 // A first song from what is on the canvas: three scenes (drums, everything, the break without drums) and six sections using them.
 function defaultArr() {
-  const ms = DL.filter(d => st.nodes[d.id]), anyDrum = ms.some(d => DRUMS.includes(d.id));
-  const mk = who => { const pat = {}; for (const d of ms) { const drum = DRUMS.includes(d.id); if (who === 'a' || !anyDrum || (who === 'd') === drum) pat[d.id] = basePat(d); } return pat; };
+  const ms = DL.filter(d => st.nodes[d.id]), anyDrum = ms.some(d => DRUMS.includes(baseOf(d.id)));
+  const mk = who => { const pat = {}; for (const d of ms) { const drum = DRUMS.includes(baseOf(d.id)); if (who === 'a' || !anyDrum || (who === 'd') === drum) pat[d.id] = basePat(d); } return pat; };
   const scenes = [{ id: secId(), name: 'Drums', col: 0, pat: mk('d') }, { id: secId(), name: 'Full', col: 1, pat: mk('a') }, { id: secId(), name: 'Break', col: 2, pat: mk('s') }];
   const plan = [['Intro', 8, 0], ['Build', 8, 1], ['Drop', 16, 1], ['Break', 8, 2], ['Drop 2', 16, 1], ['Outro', 8, 0]];
   return { v: 2, clips: [], grid: 16, clen: 4, lanes: [], on: false, view: 'song', sel: 0, loop: 'off', tail: 1, q: 1, scenes, secs: plan.map(([name, bars, i]) => ({ id: secId(), name, bars, sc: scenes[i].id, fo: null })) };
