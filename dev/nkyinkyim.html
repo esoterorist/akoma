@@ -1017,7 +1017,7 @@ async function initAudio(){if(A.ctx){if(A.ctx.state!=='running')try{await A.ctx.
   const an=ctx.createAnalyser();an.fftSize=2048;an.connect(ctx.destination);A.an=an;A.abuf=new Float32Array(an.fftSize);
   try{const src=`const NKY=(${NKY_ENGINE.toString()})();
 class P extends AudioWorkletProcessor{constructor(o){super();const P=(o&&o.processorOptions)||{};this.e=new NKY.Engine(sampleRate,{ring:P.ring==null?26:P.ring});this.e.emit=(m,tr)=>{if(m.t==='n'){m.now=this.e.frame;m.cf=this.e.cf}this.port.postMessage(m,tr||[])};
-this.port.onmessage=ev=>{const d=ev.data;if(Array.isArray(d))for(const m of d)this.e.msg(m);else this.e.msg(d)}}
+this.port.onmessage=ev=>{const d=ev.data;/* refresh the frame offset: a slept node misses process() */this.e.cf=currentFrame-this.e.frame;if(Array.isArray(d))for(const m of d)this.e.msg(m);else this.e.msg(d)}}
 process(i,o){this.e.cf=currentFrame-this.e.frame;const out=o[0],s=o[1];if(!out||!out[0])return true;this.e.process(out[0],out[1]||out[0],out[0].length,s&&s[0],s&&(s[1]||s[0]));return true}}
 registerProcessor('nky32',P);`;
     const url=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));await ctx.audioWorklet.addModule(url);

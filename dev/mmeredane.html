@@ -235,7 +235,8 @@ function MMD_ENGINE(){
     let Q=null,sqK=0,sqPos=0,sqBase=0,cue=null,nout=false,vis=0,lean=false,sRn=99991;
     const NOUT=[45,50];   // what the lanes send down note wires: GM low tom / high-mid tom
     const sRnd=()=>{sRn^=sRn<<13;sRn^=sRn>>>17;sRn^=sRn<<5;return(sRn>>>0)/4294967296};
-    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0}
+    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0;sqLF=-1}
+    let sqLF=-1;/* last step frame: a tempo change between a shuffled step and the next could otherwise put the later step first */
     function seqAhead(fNow){
       if(!run||!Q||!Q.pats)return;let pat=Q.pats[Q.cur];if(!pat)return;
       if(sqPos<cpos-(pat.rate||1)-1e-6)sqInit();
@@ -245,7 +246,7 @@ function MMD_ENGINE(){
           Q.cur=clamp(cue.i|0,0,Q.pats.length-1);cue=null;pat=Q.pats[Q.cur];sqBase=sqK;if(E.emit)E.emit({t:'psw',i:Q.cur})}
         const r=pat.rate||1,sw=(sqK&1)?(pat.sw||0)*r*.5:0,pos=sqPos+sw;
         if(pos>cpos+1)break;
-        step(pat,sqK-sqBase,fo(pos),r*spf);
+        step(pat,sqK-sqBase,sqLF=Math.max(fo(pos),sqLF),r*spf);
         sqK++;sqPos+=r}}
     function step(pat,j,f,sF){
       const ix=[0,0];
@@ -256,12 +257,12 @@ function MMD_ENGINE(){
         for(let k=0;k<r;k++){const fk=Math.round(f+k*sub),vk=k===0?vel:vel*(.55+.45*(1-k/r));
           push({f:fk,k:'hit',l,v:vk,t:s.t|0});
           if(nout&&E.emit){E.emit({t:'nout',k:'on',n:NOUT[l],v:Math.round(127*vk),f:fk});E.emit({t:'nout',k:'off',n:NOUT[l],v:0,f:Math.round(fk+Math.max(sub*.5,.004*sr))})}}}
-      push({f,k:'mark',i:ix})}
+      push({f,k:'mark',pi:Q.pats.indexOf(pat),i:ix})}
     function seqKill(){for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='hit'||evq[i].k==='mark')evq.splice(i,1)}
     function doEv(ev,fr){switch(ev.k){
       case'hit':trig(ev.l,ev.v,{t:ev.t,seq:1});break;
       case'nin':trig(ev.l,ev.v,null,ev.kr);break;
-      case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,pat:Q?Q.cur:0});break;
+      case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,pat:ev.pi>=0?ev.pi:Q?Q.cur:0/* the pattern the step came from, which a cue may already have replaced */});break;
       case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;sqInit();seqAhead(fr);break;
       case'stop':run=false;seqKill();if(E.emit)E.emit({t:'sq',i:null,pat:Q?Q.cur:0});break}}
     function noteIn(m){if(m.k!=='on')return;const n=m.n|0,sp=P.split;

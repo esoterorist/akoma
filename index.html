@@ -5272,6 +5272,7 @@ function unSend(w) {
   applyMix(); save(); graphChanged();
 }
 function connect(a, b, k) {
+  if (!st.nodes[a] || !st.nodes[b]) return;   // a wire to a node that isn't there (a stale id from a script or a link peer) would throw while drawing
   k = kindOf(k);
   if (k === 'mod') return;
   if (k === 'note') { if (canWire(a, b, 'note') && !hasWire(a, b, 'note')) { st.wires.push({ a, b, k: 'note' }); toast(nameOf(a) + ' now plays ' + nameOf(b) + (typeOf(b) === 'machine' ? '. Its own pattern keeps playing too: mute steps or pick an empty pattern there.' : '.')); } graphChanged(); return; }

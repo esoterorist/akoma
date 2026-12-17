@@ -1944,7 +1944,7 @@ class Seq{
   advance(){
     const p = this.o.patterns()[this.pi]; let d = this.stepDur(p);
     const pf = this.o.perf ? this.o.perf() : null;
-    if(pf && pf.brake){ this.brake = (this.brake||1)*1.16; this.next += d*this.brake; }
+    if(pf && pf.brake){ this.brake = Math.min(5,(this.brake||1)*1.16); /* capped: an uncapped brake held for a few bars stretched steps to minutes */ this.next += d*this.brake; }
     else { this.brake = 1; this.next = (this.G.live && rackOn()) ? RACK.adv(this.next, BEATS[p.beat|0][1]*4) : this.next + d; }
     this.n++; this.total++;
     // a cue from the rack's Arranger: the new pattern starts from its top on the step that lands on the cue's time
@@ -1978,7 +1978,7 @@ class Seq{
       if(pf.kill && pf.kill[i]) continue;
       const cycle = Math.floor(T / L);
       const ok = condOK(st.cond,cycle,fill,this.pre[i],this.firstLoop) && (st.prob==null || st.prob>=100 || Math.random()*100 < st.prob);
-      if(st.cond && !['PRE','!PRE'].includes(st.cond)) this.pre[i] = ok;
+      if((st.cond && !['PRE','!PRE'].includes(st.cond)) || (st.prob!=null && st.prob<100 && !['PRE','!PRE'].includes(st.cond))) this.pre[i] = ok; /* a probability roll is a condition PRE can follow too */
       if(!ok) continue;
       const snd = st.locks ? Object.assign({}, kit[i], st.locks) : kit[i];
       const vel = (st.vel==null?100:st.vel)/127*1.27;

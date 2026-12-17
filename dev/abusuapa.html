@@ -382,7 +382,8 @@ function ABP_ENGINE(){
     let Q=null,sqK=0,sqPos=0,sqBase=0,cue=null,nout=false,vis=0,lean=false,sRn=(Math.random()*4294967296)>>>0||7;
     const SH=[0,.08,.16,.25,.33];   // the 707's shuffle levels: how far (in steps) every second step comes late
     const sRnd=()=>{sRn^=sRn<<13;sRn^=sRn>>>17;sRn^=sRn<<5;return(sRn>>>0)/4294967296};
-    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0}
+    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0;sqLF=-1}
+    let sqLF=-1;/* last step frame: a tempo change between a shuffled step and the next could otherwise put the later step first */
     function seqAhead(fNow){
       if(!run||!Q||!Q.pats)return;let pat=Q.pats[Q.cur];if(!pat)return;
       if(sqPos<cpos-(pat.rate||1)-1e-6)sqInit();
@@ -393,7 +394,7 @@ function ABP_ENGINE(){
         const r=pat.rate||1,sw=(sqK&1)?SH[pat.sh|0]*r:0,pos=sqPos+sw;
         if(pos>cpos+1)break;
         const j=sqK-sqBase;if(P.grow>0&&j>0&&j%16===0)grow(pat);
-        step(pat,j,fo(pos),r*spf);
+        step(pat,j,sqLF=Math.max(fo(pos),sqLF),r*spf);
         sqK++;sqPos+=r}}
     function step(pat,j,f){
       const ix=new Array(NL);let lm=1;for(let l=0;l<NL;l++){const L=pat.len[l]|0;if(L>lm)lm=L}
@@ -403,7 +404,7 @@ function ABP_ENGINE(){
         const vel=(s&2)||acAll?1:nv;
         if(s&4){push({f,k:'hit',l,v:vel*.55});push({f:f+flamF,k:'hit',l,v:vel})}else push({f,k:'hit',l,v:vel});
         if(nout&&E.emit){E.emit({t:'nout',k:'on',n:NOUT[l],v:Math.round(127*vel),f});E.emit({t:'nout',k:'off',n:NOUT[l],v:0,f:f+Math.round(.06*sr)})}}
-      push({f,k:'mark',i:ix,a:ai})}
+      push({f,k:'mark',pi:Q.pats.indexOf(pat),i:ix,a:ai})}
     // Grow: a few hits come and go every 16 steps, more in busy lanes, never the accents or the kick's beats
     function grow(pat){const ch=[],pr=clamp(+P.grow,0,1)*.06;
       for(let l=0;l<NL;l++){const L=clamp(pat.len[l]|0||16,1,32),row=pat.st[l];let h=0;for(let i=0;i<L;i++)if(row[i]&1)h++;if(!h)continue;const d=h/L;
@@ -414,7 +415,7 @@ function ABP_ENGINE(){
     function seqKill(){for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='hit'||evq[i].k==='mark')evq.splice(i,1)}
     function doEv(ev,fr){switch(ev.k){
       case'hit':trig(ev.l,ev.v);break;
-      case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,a:ev.a,pat:Q?Q.cur:0});break;
+      case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,a:ev.a,pat:ev.pi>=0?ev.pi:Q?Q.cur:0/* the pattern the step came from, which a cue may already have replaced */});break;
       case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;sqInit();seqAhead(fr);break;
       case'stop':run=false;seqKill();if(E.emit)E.emit({t:'sq',i:null,pat:Q?Q.cur:0});break}}
     function noteIn(m){if(m.k!=='on')return;const l=NIN[m.n|0];if(l==null)return;push({f:m.at!=null?F(m.at):0,k:'hit',l,v:clamp((m.v||100)/127,.1,1)})}

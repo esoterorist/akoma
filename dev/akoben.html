@@ -812,7 +812,7 @@ function hasContent(p){for(let i=0;i<p.L.g;i++)if(p.g[i].g==='n')return true;for
 /* ---------- audio + engine link ---------- */
 const WSRC=AKB_ENGINE.toString()+`
 const E=AKB_ENGINE();
-class AKBProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate,{});this.e.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>this.e.msg(ev.data)}
+class AKBProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate,{});this.e.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>{/* a slept node misses process(), so its frame offset goes stale: refresh it before converting times */this.e.cf=currentFrame-this.e.frame;this.e.msg(ev.data)}}
   process(i,o){this.e.cf=currentFrame-this.e.frame;const c=o[0],s=o[1];if(c&&c[0])this.e.process(c[0],c[1]||c[0],c[0].length,s&&s[0],s&&(s[1]||s[0]));return true}}
 registerProcessor('akb03',AKBProc);`;
 function send(m){if(A.send)A.send(m)}

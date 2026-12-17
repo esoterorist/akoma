@@ -932,7 +932,7 @@ function chordAt(p,i){const Lc=p.L.c;if(i>=Lc)return null;for(let k=0;k<Lc;k++){
 /* ---------- audio + engine link ---------- */
 const WSRC=ANS_ENGINE.toString()+`
 const E=ANS_ENGINE();
-class ANSProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate,{});this.e.emit=m=>{if(m.t==='tkd')this.port.postMessage(m,[m.L.buffer,m.R.buffer]);else this.port.postMessage(m)};this.port.onmessage=ev=>this.e.msg(ev.data)}
+class ANSProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate,{});this.e.emit=m=>{if(m.t==='tkd')this.port.postMessage(m,[m.L.buffer,m.R.buffer]);else this.port.postMessage(m)};this.port.onmessage=ev=>{/* a slept node misses process(), so its frame offset goes stale: refresh it before converting times */this.e.cf=currentFrame-this.e.frame;this.e.msg(ev.data)}}
   process(i,o){this.e.cf=currentFrame-this.e.frame;const c=o[0],s=o[1];if(c&&c[0])this.e.process(c[0],c[1]||c[0],c[0].length,s&&s[0],s&&(s[1]||s[0]));return true}}
 registerProcessor('ans12',ANSProc);`;
 function send(m){if(A.send)A.send(m)}
