@@ -769,7 +769,8 @@ const IDB={db:null,open(){if(this.db)return Promise.resolve(this.db);return new 
   async put(k,v){const db=await this.open();if(!db)return false;return new Promise(r=>{try{const t=db.transaction('tape','readwrite');t.objectStore('tape').put(v,k);t.oncomplete=()=>r(true);t.onerror=()=>r(false)}catch(e){r(false)}})},
   async del(k){const db=await this.open();if(!db)return;try{db.transaction('tape','readwrite').objectStore('tape').delete(k)}catch(e){}}};
 const TKEY=LS+'.tape';let tsT=0;
-function tapeSaveSoon(){clearTimeout(tsT);tsT=setTimeout(tapeSave,1500)}
+function tapeSaveSoon(){clearTimeout(tsT);tsT=setTimeout(()=>{tsT=0;tapeSave()},1500)}
+addEventListener('pagehide',()=>{if(tsT){clearTimeout(tsT);tsT=0;tapeSave()}});/* a take still waiting to be kept starts saving when the rack saves a session (the rack waits for it there) */
 function tapeSave(){if(TP.rec||TP.job){tapeSaveSoon();return}
   if(!TP.Lf||!TP.has.some(Boolean)){IDB.del(TKEY);return}
   const bufs=[],tr=[];for(let i=0;i<NT;i++)if(TP.has[i]){const[L,R]=alloc(TP.Lf);bufs.push({i,L,R});tr.push(L.buffer,R.buffer)}

@@ -1908,7 +1908,7 @@ class AntSat extends AudioWorkletProcessor{
     this.port.onmessage=e=>{const m=e.data;if(m&&m.c==='flush'){this.Q=[];return}if(m&&m.at>currentFrame){(this.Q||(this.Q=[])).push(m);this.Q.sort((a,b)=>a.at-b.at)}else this._m(e)}}
   mk(){return{u1:ST(HB1.length),u2:ST(HB2.length),d2:ST(HB2.length),d1:ST(HB1.length),dx:0,dy:0,
     p1:[0,0],p2:[0,0],q1:[0,0],q2:[0,0],ax:0,aF:0,bx:0,bF:0,d1m:0,d2m:0,k1:0,k2:0,o:new Float64Array(4),r:new Float64Array(2)}}
-  build(){const cv=this.cv,P=this.P;this.fold=cv===5;this.lin=cv===7?1-P.wd:0;if(!this.fold)this.tab.fill(x=>satTab(cv,x,P));for(const c of this.C)c.aF=this.FA(c.ax)}
+  build(){const cv=this.cv,P=this.P;this.fold=cv===5;this.lin=cv===7?1-P.wd:0;if(!this.fold)this.tab.fill(x=>satTab(cv,x,P));const pt=this.post===1?this.pc:this.hc;for(const c of this.C){c.aF=this.FA(c.ax);c.bF=pt.Fx(c.bx)}}/* bF: the post clip's ADAA state must match bx (Fx(0) is not 0), or the first sample after a wake or an oversampling change spikes */
   FA(x){return this.fold?-.6366197723675814*Math.cos(PI2*x):this.lin*.5*x*x+this.tab.Fx(x)}
   fA(x){return this.fold?Math.sin(PI2*x):this.lin*x+this.tab.fx(x)}
   set(m){let nb=false;
@@ -1918,7 +1918,8 @@ class AntSat extends AudioWorkletProcessor{
     if(m.post!==this.post){this.post=m.post;const t=this.post===1?this.pc:this.hc;for(const c of this.C)c.bF=t.Fx(c.bx)}
     this.T.gd=m.gd;this.T.og=m.og;this.T.mix=m.mix;this.T.on=m.on?1:0;this.dc=m.dc;
     if(m.os!==this.os){this.os=m.os;this.reset()}
-    this.col=m.col;this.lo=m.lo;this.hi=m.hi;this.fq=m.fq;this.q=m.q;this.kOk=false}
+    this.col=m.col;this.lo=m.lo;this.hi=m.hi;this.fq=m.fq;this.q=m.q;this.kOk=false;
+    if(!this.got){this.got=true;Object.assign(this.g,this.T)}}/* the first settings are where a new copy starts (no glide from unity: no burst, no wet sound while off) */
   reset(){this.C=[0,1].map(()=>this.mk());this.build()}
   coefs(){const fs=sampleRate*this.os,k=this.kAt;const tl=this.col?this.lo:0,th=this.col?this.hi:0;
     this.cl+=(tl-this.cl)*.35;this.ch+=(th-this.ch)*.35;if(Math.abs(tl-this.cl)<.01)this.cl=tl;if(Math.abs(th-this.ch)<.01)this.ch=th;
@@ -2111,7 +2112,7 @@ class AntAde extends AudioWorkletProcessor{
     const fl=7200*Math.pow(2500/7200,P.age);this.lK=1-Math.exp(-2*Math.PI*fl/sr);this.hK=Math.exp(-2*Math.PI*75/sr);
     this.tk=1.05+P.age*.9;this.spLK=1-Math.exp(-2*Math.PI*4200/sr);this.soK=1-Math.exp(-2*Math.PI*4600/sr);this.shK=Math.exp(-2*Math.PI*170/sr);
     this.wf=[(.55+.25*P.wow)/sr,7.3/sr,11.9/sr];this.nh=MODES[P.mode|0][0]+MODES[P.mode|0][1]+MODES[P.mode|0][2]}
-  clear(){this.tp.fill(0);this.w=0;for(const s of this.sp)s.clear();this.hp=[0,0];this.lp=[0,0,0];this.eqL.fill(0);this.eqR.fill(0);this.sh=[0,0,0];this.env=0}
+  clear(){this.tp.fill(0);this.w=0;for(const s of this.sp)s.clear();this.hp=[0,0];this.lp=[0,0,0];this.eqL.fill(0);this.eqR.fill(0);this.sh=[0,0,0];this.env=0;this.pzOff=true}
   rnd(){let s=this.seed;s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;this.seed=s;return s/4294967296}
   process(ins,outs){
     if(this.Q&&this.Q.length)while(this.Q.length&&this.Q[0].at<currentFrame+128)this._m({data:this.Q.shift()});
@@ -2171,15 +2172,17 @@ class AntAde extends AudioWorkletProcessor{
       wl=TH(wl*.5)*2;wr=TH(wr*.5)*2;
       const aw=(wl<0?-wl:wl)+(wr<0?-wr:wr);if(aw>pkO)pkO=aw;
       if(vis){let a=r0<0?-r0:r0;if(a>vh0)vh0=a;a=r1<0?-r1:r1;if(a>vh1)vh1=a;a=r2<0?-r2:r2;if(a>vh2)vh2=a;a=so<0?-so:so;if(a>vs)vs=a;if(ai>vi)vi=ai}
-      let dl=xl,dr=xr;if(pc){const ig=inG>.05?inG:.05;dl=PRE(xl*ig)/ig;dr=PRE(xr*ig)/ig}
+      let dl=xl,dr=xr;if(pc){const ig=inG>.05?inG:.05;dl=this.pdc(PRE(xl*ig)/ig,0);dr=this.pdc(PRE(xr*ig)/ig,2)}else this.pzOff=true
       oL[i]=dl*dry+wl;if(oR!==oL)oR[i]=dr*dry+wr}
     g.fb=fb;g.ev=ev;g.sv=sv;g.inG=inG;g.dry=dry;g.on=on;g.spr=spr;hg[0]=h0;hg[1]=h1;hg[2]=h2;hg[3]=h3;hp[0]=hp0;hp[1]=hp1;lp[0]=lp0;lp[1]=lp1;sh[1]=s1;sh[2]=s2;
     this.d1=d1;this.w=w;this.env=env;this.vh[0]=vh0;this.vh[1]=vh1;this.vh[2]=vh2;this.vs=vs;this.vi=vi;
     // asleep once nothing comes in and the tails are gone (a runaway loop keeps it awake, as it should)
     if(pkI<1e-7&&pkO<2e-6){this.quiet+=n;if(this.quiet>sr*.6+d1*HR2){this.idle=true;this.clear()}}else this.quiet=0;
     this.report(1);return true}
+  // the preamp is asymmetric (its colour), so what it puts on the dry signal carries DC: a 5 Hz blocker takes that out
+  pdc(x,k){const z=this.pz||(this.pz=new Float64Array(4));if(this.pzOff){z.fill(0);this.pzOff=false}const R0=this.pR||(this.pR=1-2*Math.PI*5/sampleRate),y0=x-z[k]+R0*z[k+1],y=y0>-1e-15&&y0<1e-15?0:y0;z[k]=x;z[k+1]=y;return y}
   pass(L,R,oL,oR,n){const P=this.P;if(!L){oL.fill(0);if(oR!==oL)oR.fill(0);return}
-    const dg=P.dry;if(P.pc&&dg>0){const ig=P.inG>.05?P.inG:.05;for(let i=0;i<n;i++){oL[i]=PRE(L[i]*ig)/ig*dg;if(oR!==oL)oR[i]=PRE(R[i]*ig)/ig*dg}return}
+    const dg=P.dry;if(!P.pc)this.pzOff=true;if(P.pc&&dg>0){const ig=P.inG>.05?P.inG:.05;for(let i=0;i<n;i++){oL[i]=this.pdc(PRE(L[i]*ig)/ig,0)*dg;if(oR!==oL)oR[i]=this.pdc(PRE(R[i]*ig)/ig,2)*dg}return}
     if(dg===1){oL.set(L);if(oR!==oL)oR.set(R);return}for(let i=0;i<n;i++){oL[i]=L[i]*dg;if(oR!==oL)oR[i]=R[i]*dg}}
   // while the node is on screen, ~30 a second: each head's level, the spring's, the input, the tape speed
   report(on){if(!this.vis)return;if(++this.vn<12)return;this.vn=0;
@@ -4649,7 +4652,8 @@ function bandResp(s, i, sr, out) {
 }
 const EQB = { tot: new Float64Array(EQN), one: new Float64Array(EQN), sel: new Float64Array(EQN) };
 function drawEq(id) {
-  const x = S[id], s = st.eq[id]; if (!x || !s) return;
+  const x = S[id]; if (!x || !st.eq[id]) return;
+  const s = AU.act.has('eq:' + id) || modEq(id) ? eqEff(id) : st.eq[id];   // automated or modulated: the curve the filters really have
   const sr = H.ctx ? H.ctx.sampleRate : 48000, key = JSON.stringify(s) + sr;
   if (x._k === key) return; x._k = key;
   const { tot, one, sel } = EQB; tot.fill(0); x._hp = [];
@@ -5952,10 +5956,12 @@ const idbAll = (db, store) => new Promise(res => {
 });
 const idbTx = (db, store, fn) => new Promise(res => { try { const t = db.transaction(store, 'readwrite'); fn(t.objectStore(store)); t.oncomplete = () => res(true); t.onerror = t.onabort = () => res(false); } catch (e) { res(false); } });
 async function sessionSnap() {
-  await sleep(800);   // machines save a moment after each edit
+  // machines save a moment after each edit: they are told to save what they still hold now, then their writes get time to land
+  for (const d of DL) if (d.loaded) flushMachine(d);
+  await sleep(800);
   const ls = {};
   for (const k of SESS_LS) { const v = localStorage.getItem(k); if (v != null) ls[k] = v; }
-  for (const k of Object.keys(localStorage)) if (isCpKey(k)) ls[k] = localStorage.getItem(k);
+  for (const k of Object.keys(localStorage)) if (isCpKey(k) && st.copies.includes(k.slice(7, k.indexOf(':')))) ls[k] = localStorage.getItem(k);   // copies this rack has
   ls[LS] = JSON.stringify(st);
   const idb = {};
   for (const S of SESS_IDB) {
@@ -6014,24 +6020,30 @@ async function replaceSession(snap) {
     }
     db.close();
   }
+  // every part that could not be stored is counted, and the reloaded rack says so (storage full, most likely)
+  let fails = 0;
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { console.error(e); fails++; } };
   try {
     if (snap) {
-      for (const k in snap.ls) if (SESS_LS.includes(k) || isCpKey(k)) localStorage.setItem(k, snap.ls[k]);
+      for (const k in snap.ls) if (k !== LS && (SESS_LS.includes(k) || isCpKey(k))) put(k, snap.ls[k]);
+      if (snap.ls[LS] != null) put(LS, snap.ls[LS]);   // the patch last: the space it needs is the one that matters most
       for (const name in (snap.idb || {})) {
         if (!CP_DB_RE.test(name)) continue;
-        const o = snap.idb[name], stores = cpStores(name), db = await idbOpen(name, stores); if (!db) continue;
-        for (const store of stores) if (o[store] && db.objectStoreNames.contains(store)) await idbTx(db, store, os => o[store].forEach(([k, v]) => os.put(decV(v), k)));
+        const o = snap.idb[name], stores = cpStores(name), db = await idbOpen(name, stores); if (!db) { fails++; continue; }
+        for (const store of stores) if (o[store] && db.objectStoreNames.contains(store)) { if (!(await idbTx(db, store, os => o[store].forEach(([k, v]) => os.put(decV(v), k))))) fails++; }
         db.close();
       }
       for (const S of SESS_IDB) {
         const o = snap.idb && snap.idb[S.db]; if (!o) continue;
-        const db = await idbOpen(S.db, S.stores); if (!db) continue;
-        for (const store of S.stores) if (o[store] && db.objectStoreNames.contains(store))
-          await idbTx(db, store, os => o[store].forEach(([k, v]) => { if (!S.pre || String(k).startsWith(S.pre)) os.put(decV(v), k); }));
+        const db = await idbOpen(S.db, S.stores); if (!db) { fails++; continue; }
+        for (const store of S.stores) if (o[store] && db.objectStoreNames.contains(store)) {
+          if (!(await idbTx(db, store, os => o[store].forEach(([k, v]) => { if (!S.pre || String(k).startsWith(S.pre)) os.put(decV(v), k); })))) fails++;
+        }
         db.close();
       }
-    } else localStorage.setItem(LS, JSON.stringify({ buf }));
-  } catch (e) { console.error(e); }
+    } else put(LS, JSON.stringify({ buf }));
+  } catch (e) { console.error(e); fails++; }
+  if (fails) try { sessionStorage.setItem('akoma.sessFail', String(fails)); } catch (e) {}
   location.reload();
 }
 function openSession() {
@@ -6039,7 +6051,10 @@ function openSession() {
   const inp = el('input', { type: 'file', accept: '.json,application/json' });
   inp.onchange = async () => {
     const f = inp.files && inp.files[0]; if (!f) return;
-    let snap = null; try { snap = JSON.parse(await f.text()); } catch (e) {}
+    let snap = null, txt0 = null;
+    try { txt0 = await f.text(); } catch (e) { toast('“' + f.name + '” could not be read' + (f.size > 4e8 ? ': it is too large for this browser.' : '.')); return; }
+    try { snap = JSON.parse(txt0); } catch (e) { if (f.size > 4e8) { toast('“' + f.name + '” is too large for this browser to open.'); return; } }
+    txt0 = null;
     let pat = null; try { pat = snap && snap.ls && JSON.parse(snap.ls[LS]); } catch (e) {}
     if (!snap || snap.app !== 'akoma-ntoaso' || !pat || typeof pat !== 'object' || Array.isArray(pat)) { toast('That file is not an Akoma Ntoaso session.'); return; }
     const when = snap.saved ? new Date(snap.saved).toLocaleString() : 'an earlier session';
@@ -8866,6 +8881,9 @@ function visFrame(t, dt) {
 }
 
 /* ---------- wiring the page ---------- */
+// a session that was opened before this reload and could not all be stored
+{ let f = null; try { f = sessionStorage.getItem('akoma.sessFail'); sessionStorage.removeItem('akoma.sessFail'); } catch (e) {}
+  if (f) setTimeout(() => toast('The session opened, but ' + f + ' part' + (f === '1' ? '' : 's') + ' of it could not be stored in this browser (storage full?). Free some space and open it again.'), 1500); }
 $('#bPlay').onclick = () => { ensureCtx(); play(); };
 $('#bStop').onclick = () => { ensureCtx(); stop(); };
 $('#bRec').onclick = recButton;
