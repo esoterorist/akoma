@@ -1061,9 +1061,9 @@ if(window.RACK){
     noteListen(on){ nOut=!!on; send({t:'nout',on:nOut}); },
     noteIn(k,n,v,t){ if(!ctx) return; if(!ready) wake(); send({t:'nin',k,n,f:Math.round(t*ctx.sampleRate)}); },
     relink(){ rkSync(); },
-    start(t0){ if(P.mode!==2||!hasSteps()) return; wake(); ui.rec=false; ui.play=true; syncMode(); rkSync(t0); btnVis(); },
+    start(t0){ clearTimeout(ui.stopT); if(P.mode!==2||!hasSteps()) return; wake(); ui.rec=false; ui.play=true; syncMode(); rkSync(t0); btnVis(); },
     stop(at){ if(!ui.play) return; const go=()=>{ ui.play=false; syncMode(); btnVis(); };
-      if(at!=null&&ctx&&at>ctx.currentTime+.05) setTimeout(go,Math.max(0,(at-ctx.currentTime-.03)*1000)); else go(); }
+      clearTimeout(ui.stopT); if(at!=null&&ctx&&at>ctx.currentTime+.05) ui.stopT=setTimeout(go,Math.max(0,(at-ctx.currentTime-.03)*1000)); else go(); }
   });
 }
 </script>

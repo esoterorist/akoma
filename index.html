@@ -1367,6 +1367,7 @@ function setLean(on, quiet) {
   }
   for (const id in SAT) sendSat(id);   // Saturators drop to 2× oversampling in Lean
   for (const id in ADE) sendAde(id);   // Adinkrahene's heads read with linear interpolation in Lean
+  applyMix(); linkSends();   // who plays into the shared Reverb / Dub Delay changes with Lean: their return levels and sends follow
   tellAll(); render(); leanButtons();
   if (!quiet) toast(on ? 'Lean: shared Reverb only, distortion at 1× (Saturators at 2×), closed machines redraw every 2 s, fewer stacked voices.' + (H.playing ? ' The rack’s delay shrinks after Stop.' : '')
            : 'Lean off: every machine back to its full sound.' + (wasSup && H.playing ? ' Their glue and limiters come back at the next Stop.' : ''));
@@ -1456,9 +1457,10 @@ function machineFrames(t, vis) {
   for (const d of DL) if (d.loaded && H.visible(d.id)) { runRaf(d, t); d.rafT = t; }
 }
 setInterval(() => {
-  if (st.sup) return;   // Super lean: closed machines do not draw at all (their node meters still move)
   const t = performance.now(); let pick = null;
-  const every = st.lean ? 2000 : 500;   // Lean: closed machines redraw every 2 s
+  // Lean: closed machines redraw every 2 s. Super lean: every 6 s, only so that what their frame loops drain (event queues,
+  // pattern and view bookkeeping) does not pile up while they are closed
+  const every = st.sup ? 6000 : st.lean ? 2000 : 500;
   for (const d of DL) if (d.loaded && !H.visible(d.id) && d.raf.size && t - d.rafT >= every && (!pick || d.rafT < pick.rafT)) pick = d;
   if (pick) { pick.rafT = t; runRaf(pick, t); }
 }, 80);
@@ -6371,6 +6373,8 @@ async function ainMeasure(id) {
   try { await clipRecMod(); } catch (e) { return { ok: false, why: 'This browser cannot record (no AudioWorklet).' }; }
   const ctx = H.ctx, sr = ctx.sampleRate, N = 5, gap = 0.3;
   a.meas = true; ainWire(id);
+  // whatever happens below (the input turned off mid-way), the input is not left muted in "measuring"
+  const unstick = setTimeout(() => { if (a.meas) { a.meas = false; if (AIN[id] === a) ainWire(id); } }, (N * gap + 4) * 1000);
   await sleep(120);
   const t0 = ctx.currentTime + 0.25, f0 = Math.round((t0 - 0.1) * sr), f1 = Math.round((t0 + N * gap + 0.25) * sr);
   const node = new AudioWorkletNode(ctx, 'ant-cliprec', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
@@ -6386,7 +6390,7 @@ async function ainMeasure(id) {
   }
   await Promise.race([done, sleep((N * gap + 1.5) * 1000)]);
   try { a.tap.disconnect(node); node.disconnect(); } catch (e) {}
-  a.meas = false; if (AIN[id] === a) ainWire(id);
+  clearTimeout(unstick); a.meas = false; if (AIN[id] === a) ainWire(id);
   const n = f1 - f0, B = 16384, x = new Float32Array(n); let w = 0;
   for (const m of chunks) { const k = Math.min(m.w, n - w); if (k <= 0) break; for (let i = 0; i < k; i++) x[w + i] = Math.max(Math.abs(m.b[i]), Math.abs(m.b[B + i])); w += k; }
   let floor = 0; for (let i = 0; i < Math.round(0.09 * sr) && i < w; i++) if (x[i] > floor) floor = x[i];
@@ -6410,6 +6414,8 @@ async function ainMeasure(id) {
    It lands on the bar at linear position `lin` (16ths from the song's first bar; default = the start section).
    `pre` = audio that is already decoded ({ buf, name }, a stem of a split): no undo step, toast or redraw of its own,
    the caller does those once for the set; the answer is then where it landed. */
+const CLIP_BARS = 256;   // the longest clip (4096 16ths)
+const clipTooLong = secs => 'That file is ' + mmss(secs) + ' long: at ' + H.bpm.toFixed(1).replace(/\.0$/, '') + ' BPM that is more than the ' + CLIP_BARS + ' bars a clip holds. Fit it to a number of bars, or use a shorter file.';
 async function clipImport(id, file, fit, lin, pre) {
   const d = D[id]; if (!d || !d.aud || (!d.loaded && !pre) || (!file && !pre)) return false;
   if (pre) file = { name: pre.name };
@@ -6422,12 +6428,14 @@ async function clipImport(id, file, fit, lin, pre) {
   const sr = buf.sampleRate, n = buf.length, bar = 240 / H.bpm * sr, bars = n / bar;
   if (n < 256) { toast('That file is empty.'); return false; }
   if (n / sr > 600) { toast('That file is ' + mmss(n / sr) + ' long. A clip holds up to 10 minutes.'); return false; }
+  if (fit <= 0 && bars > CLIP_BARS + 1e-4) { toast(clipTooLong(n / sr)); return false; }   // as recorded it would be cut at 256 bars
+  if (!pre && (n * 8 + clipBytes()) / 1048576 > FZ_MAXMB) { toast('That file comes to about ' + Math.round(n * 8 / 1048576) + ' MB of tape, more than a browser tab should hold with what is on tape already. Import a shorter file.'); return false; }
   let lb, N = n, how = '';
   if (fit > 0) { lb = fit; how = 'fitted to ' + plural(lb, 'bar'); }
   else {
     const loop = fit === 0 ? [1, 2, 4, 8, 16, 32, 64].find(b => Math.abs(bars / b - 1) < 0.03) : 0;
     if (loop) { lb = loop; how = Math.abs(bars / loop - 1) > 0.0005 ? 'a ' + loop + '-bar loop, fitted to ' + H.bpm.toFixed(1).replace(/\.0$/, '') + ' BPM' : 'a ' + loop + '-bar loop'; }
-    else { lb = Math.min(256, Math.max(1, Math.ceil(bars - 1e-4))); N = Math.round(lb * bar); how = 'as recorded, ' + plural(lb, 'bar'); }
+    else { lb = Math.min(CLIP_BARS, Math.max(1, Math.ceil(bars - 1e-4))); N = Math.round(lb * bar); how = 'as recorded, ' + plural(lb, 'bar'); }
   }
   const ch = [new Float32Array(N), new Float32Array(N)], k = Math.min(n, N);
   ch[0].set(buf.getChannelData(0).subarray(0, k)); ch[1].set(buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0).subarray(0, k));
@@ -6479,9 +6487,10 @@ async function stemSplit(id, file, fit) {
   const end = m => { if (STEM.run === R) STEM.run = null; stemChip(); if (m) toast(m); return false; };
   stemChip();
   let buf; try { buf = await ctx.decodeAudioData(await file.arrayBuffer()); } catch (e) { return end('“' + nm + '” is not audio this browser can read. WAV, MP3, AAC / M4A, FLAC and OGG usually are.'); }
-  if (R.gone) return end('Split cancelled. Nothing changed.');
+  if (R.gone) return end();   // cancelled while decoding: stemCancel has said so
   if (buf.length < 256) return end('That file is empty.');
   if (buf.duration > 600) return end('That file is ' + mmss(buf.duration) + ' long. A split takes up to 10 minutes of audio.');
+  if (fit <= 0 && buf.length / (240 / H.bpm * buf.sampleRate) > CLIP_BARS + 1e-4) return end(clipTooLong(buf.duration));
   const mb = (buf.length * 32 + clipBytes()) / 1048576;   // four stereo stems, beside what the tape already holds
   if (mb > FZ_MAXMB) return end('Four stems of that file come to about ' + Math.round(buf.length * 32 / 1048576) + ' MB of tape, more than a browser tab should hold with what is on tape already. Split a shorter file.');
   let out;
@@ -6492,8 +6501,8 @@ async function stemSplit(id, file, fit) {
   A = ensureArr();
   if (!A.secs.length) return end('The song has no sections any more, so the stems had nowhere to go.');
   if (A.clips.length > 508) return end('A song holds up to 512 clips: there is no room for four more.');
-  const added = [];
-  for (const t of STEM.to) if (!st.nodes[t]) { addNode(t); if (st.nodes[t]) added.push(D[t].name); }
+  const added = [], addedIds = [];
+  for (const t of STEM.to) if (!st.nodes[t]) { addNode(t); if (st.nodes[t]) { added.push(D[t].name); addedIds.push(t); } }
   snap();
   const sec = L => L[clamp(A.sel | 0, 0, A.secs.length - 1)];
   let lin = sec(secL()), got = null, n = 0;
@@ -6504,7 +6513,7 @@ async function stemSplit(id, file, fit) {
     if (r) { got = r; lin = r.lin; n++; }
   }
   STEM.run = null; stemChip();
-  if (!n) { UND.u.pop(); toast('The stems could not be put on tape.'); return false; }
+  if (!n) { UND.u.pop(); for (const t of addedIds) removeNode(t); toast('The stems could not be put on tape.'); return false; }
   clipDone();
   const took = out.secs >= 90 ? Math.round(out.secs / 60) + ' min' : Math.round(out.secs) + ' s';
   toast(R.name + ' split in ' + took + ': drums, bass, vocals and the rest are on Audio 1 to 4 from bar ' + (got.lin / 16 + 1) + ', ' + got.how + '.'
@@ -8304,10 +8313,11 @@ function mixUnplug() {
 function anaCh(an, b) {
   an.getFloatTimeDomainData(b);
   let p = 0, run = 1, flat = 0, prev = b[0];
+  for (let i = 0; i < b.length; i++) { const v = b[i], a = v < 0 ? -v : v; if (a > p) p = a; }
+  const top = Math.max(0.01, p * 0.98);   // runs of equal samples count only up at the peak: a steady offset is not a flat top
   for (let i = 0; i < b.length; i++) {
     const v = b[i], a = v < 0 ? -v : v;
-    if (a > p) p = a;
-    if (i && a > 0.01 && Math.abs(v - prev) <= 1e-6 * a) { run++; if (run === 3) flat += 3; else if (run > 3) flat++; } else run = 1;
+    if (i && a >= top && Math.abs(v - prev) <= 1e-6 * a) { run++; if (run === 3) flat += 3; else if (run > 3) flat++; } else run = 1;
     prev = v;
   }
   MX.flat = flat;
@@ -8591,7 +8601,8 @@ function buildMixBar() {
   X.q = seg('Mute and solo land', MXQ, () => st.mix.q, v => { st.mix.q = v; save(); render(); });
   X.tilt = seg('Spectrum tilt', MXT, () => st.mix.tilt, v => { st.mix.tilt = v; MX.ph = null; save(); render(); });
   X.unsolo = el('button', { class: 'btn sm', type: 'button', title: 'Take every solo off (lands on the grid like any solo)' }, 'Clear solo');
-  X.unsolo.onclick = () => { for (const d of DL) if (d.c.solo) stripSolo({ ty: 'machine', id: d.id, d }); };
+  // a solo on, or one waiting for the grid (pressing it again cancels it); one already on its way off is left to go
+  X.unsolo.onclick = () => { for (const d of DL) if (d.c.solo !== mixPending('s:' + d.id)) stripSolo({ ty: 'machine', id: d.id, d }); };
   X.reset = el('button', { class: 'btn sm', type: 'button', title: 'Reset the peak readouts and lamps on every strip' }, 'Reset peaks'); X.reset.onclick = mixResetPeaks;
   X.rec = el('button', { class: 'btn sm recbtn', type: 'button', title: 'Write: while the song plays, every fader, pan and send you move is written into its Arranger lane (a lane is added if it has none). Tap again to stop.' }, el('span', { class: 'dot' }), 'Write');
   X.rec.onclick = () => { AU.rec = !AU.rec; for (const k in AU.touch) auUntouch(k); arrDirty = true; render(); toast(AU.rec ? 'Write on: move a fader while the song plays and it goes into its lane.' : 'Write off.'); };
@@ -8627,7 +8638,7 @@ function mixSlow() {
   if (!MX.bar || mixSig() !== MX.sig) { buildMix(); return; }
   const X = MX.bar;
   for (const g of [X.q, X.tilt]) for (const b of g.children) att(b, 'aria-pressed', b._v === g._get());
-  const anySolo = DL.some(d => st.nodes[d.id] && d.c.solo);
+  const anySolo = DL.some(d => st.nodes[d.id] && d.c.solo !== mixPending('s:' + d.id));
   X.unsolo.disabled = !anySolo;
   X.rec.hidden = !arrOn(); att(X.rec, 'aria-pressed', AU.rec); X.rec.dataset.st = AU.rec ? (Object.keys(AU.touch).length ? 'rec' : 'armed') : '';
   MX.list.forEach(s => {

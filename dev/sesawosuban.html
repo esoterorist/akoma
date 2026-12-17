@@ -417,7 +417,7 @@ function create(sr){
     case'sc':sc=m.sc;break;
     case'lu':lu=m.v|0;break;
     case'rk':applyRk(m);break;
-    case'play':if(m.lu!=null)lu=m.lu|0;if(m.spf)applyRk(m);evq.push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0});evq.sort((a,b)=>a.f-b.f);break;
+    case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.lu!=null)lu=m.lu|0;if(m.spf)applyRk(m);evq.push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0});evq.sort((a,b)=>a.f-b.f);break;
     case'stop':evq.push({f:m.at!=null?F(m.at):0,k:'stop'});evq.sort((a,b)=>a.f-b.f);break;
     case'nin':evq.push({f:m.at!=null?F(m.at):0,k:m.k==='on'?'non':'noff',n:m.n,v:m.v});evq.sort((a,b)=>a.f-b.f);break;
     case'dice':seed=(m.seed|0)||1;vs.reg=(seed&0xFFFF)||0xACE1;break;
@@ -693,8 +693,8 @@ if(window.RACK){
     noteIn(k,n,v,t){if(!A.ctx||!A.send)return;send({t:'nin',k,n,v,at:t})},
     /* a machine was unplugged (or left the canvas): its echoes, hall, held REPEAT / BRAKE loops and rings are wiped. Holds stay on. */
     unplugged(){send({t:'flush'});status('Unplugged: the slots were cleared of it.');setTimeout(()=>status(''),2500)},
-    async start(t0,p){if(!await ensureAudio())return;send(Object.assign({t:'play',p:p||0,at:t0,lu:lu()},rkMsg(t0)));U.playing=true;renderPlay()},
-    stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});setTimeout(()=>{U.playing=false;renderPlay()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
+    async start(t0,p){if(!await ensureAudio())return;clearTimeout(U.stopT);send(Object.assign({t:'play',p:p||0,at:t0,lu:lu()},rkMsg(t0)));U.playing=true;renderPlay()},
+    stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});clearTimeout(U.stopT);U.stopT=setTimeout(()=>{U.playing=false;renderPlay()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
       send({t:'stop'});U.playing=false;renderPlay()}
   });
   setInterval(()=>{

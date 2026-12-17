@@ -527,7 +527,7 @@ function HWD_ENGINE(){
       case'tr':trn=clamp(m.v|0,-36,36);break;
       case'km':kmQ.push({f:m.at!=null?F(m.at):0,tab:m.tab||null});break;
       case'nout':nout=!!m.on;break;
-      case'play':if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat});break;
+      case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat});break;
       case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
       case'rk':applyRk(m);break;
       case'bpm':if(!rk)spf=sr*60/m.v/4;break;
@@ -1241,8 +1241,8 @@ if(window.RACK){
     patterns:()=>({n:16,cur:S.sq.cur,label:i=>String(i+1),used:S.sq.pats.map(p=>!isEmpty(p))}),
     cue(i,t){i=clamp(i|0,0,15);if(!U.playing){S.sq.cur=i;U.page=0;send({t:'cue',i});syncAll();renderSeq();saveSoon();return}send({t:'cue',i,at:t})},
     async start(t0,p,pat){if(!await ensureAudio())return;if(pat!=null){S.sq.cur=clamp(pat|0,0,15);U.page=0;syncAll()}
-      send(Object.assign({t:'play',p:p||0,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;U.follow=true;renderPlay();render()},
-    stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});setTimeout(()=>{U.playing=false;renderPlay()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
+      clearTimeout(U.stopT);send(Object.assign({t:'play',p:p||0,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;U.follow=true;renderPlay();render()},
+    stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});clearTimeout(U.stopT);U.stopT=setTimeout(()=>{U.playing=false;renderPlay()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
       send({t:'stop'});U.playing=false;U.sqI=-1;U.cue=null;renderPlay();renderSeq()}
   });
   RACK.onLean(v=>send({t:'lean',on:v}));
