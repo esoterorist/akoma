@@ -172,6 +172,7 @@ button.chip:hover{background:var(--faint2)}
 .shape .cv{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
 .shape .tk{stroke:var(--live);stroke-width:3;vector-effect:non-scaling-stroke}
 .grtxt{font:500 10px/1 var(--mono);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.grtxt.warn{color:var(--warn)}
 /* the EQ node: a response display you can drag, the four bands, and the Sweep slide for the selected band */
 .n-eq .fd{grid-template-columns:40px minmax(0,1fr) 58px}
 .fd.off input,.fd.off output{opacity:.3;pointer-events:none}
@@ -754,7 +755,8 @@ const NIH = {
 };
 const MAX_BUS = 4, MAX_DUCK = 4, MAX_EQ = 4, MAX_SAT = 4, MAX_ADE = 2, MAX_MOD = 8, MAX_NT = 8;
 const NODE_W = { clock: 212, machine: 236, bus: 200, out: 236, rec: 264, duck: 236, fx: 236, mst: 280, eq: 280, sat: 280, ade: 280, mod: 248, nt: 224 };
-const MST_LAT = 31;   // frames the Master chain holds the mix back (its 2× oversampling filters), at every sample rate
+const MST_LA = 69;    // the Master's peak limiter looks this many frames ahead (64-frame gain ramp + the true-peak detector's 5)
+const MST_LAT = 31 + MST_LA;   // frames the Master chain holds the mix back (tape oversampling filters + limiter look-ahead), at every sample rate
 // the shared send effects: one of each
 const FXS = ['verb', 'dub'], FXN = { verb: 'Reverb', dub: 'Dub Delay' };
 const PORT_Y = 21;   // every port sits on the header's centre line, so wires never need a layout read
@@ -1063,13 +1065,13 @@ const hasWire = (a, b, k) => st.wires.some(w => w.a === a && w.b === b && (w.k |
 /* ---------- the Master chain's settings ----------
    th / mk / drive / out / ceil / target in dB (target in LUFS), mix 0–1, atk in ms, rel in s (0 = Auto), speed in ips.
    norm: 'target' = each take's mix.wav is set to the target loudness (never past the ceiling), 'heard' = as heard. */
-const mstDefaults = () => ({ cOn: true, th: -18, ratio: 2, atk: 10, rel: 0, mk: 0, mix: 1, hpf: true, tOn: true, drive: 3, speed: 15, out: 6, ceil: -1, target: -14, norm: 'target' });
+const mstDefaults = () => ({ cOn: true, th: -18, ratio: 2, atk: 30, rel: 0, mk: 0, mix: 1, hpf: true, tOn: true, drive: 3, speed: 15, out: 6, ceil: -1, target: -14, norm: 'target', lim: true, mono: 0 });
 {
   const d = mstDefaults(), m = st.mst && typeof st.mst === 'object' ? st.mst : {};
   st.mst = {};
   for (const k in d) { const v = m[k]; st.mst[k] = typeof v === typeof d[k] && (typeof v !== 'number' || isFinite(v)) ? v : d[k]; }
   const one = (k, list) => { if (!list.includes(st.mst[k])) st.mst[k] = d[k]; };
-  one('ratio', [2, 4, 10]); one('atk', [0.1, 0.3, 1, 3, 10, 30]); one('rel', [0, 0.1, 0.3, 0.6, 1.2]); one('speed', [15, 30]); one('ceil', [-1, -0.3]); one('target', [-16, -14, -11, -9]); one('norm', ['target', 'heard']);
+  one('ratio', [2, 4, 10]); one('atk', [0.1, 0.3, 1, 3, 10, 30]); one('rel', [0, 0.1, 0.3, 0.6, 1.2]); one('speed', [15, 30]); one('ceil', [-1, -0.3]); one('target', [-16, -14, -11, -9]); one('norm', ['target', 'heard']); one('mono', [0, 100, 150]);
   const cl = (k, a, b) => { st.mst[k] = clamp(st.mst[k], a, b); };
   cl('th', -36, 0); cl('mk', 0, 12); cl('mix', 0, 1); cl('drive', 0, 18); cl('out', -12, 18);
 }
@@ -2450,13 +2452,22 @@ function luMeter(sr) {
 }
 
 /* ---------- the Master chain: an insert on the Output ----------
-   glue compressor → tape → out gain → ceiling, in one worklet, then the loudness meter on what comes out. You hear
-   it and Rec takes it. Wired in (Output → Master), the fader feeds it instead of the Output's own soft clip.
-   It holds the mix back MST_LAT frames (the tape's 2× oversampling filters); the recorder lines the stems up to that. */
+   DC block → mono lows → glue compressor → tape → out gain → peak limiter (or the old soft clip) at the ceiling, in one
+   worklet, then the loudness meter on what comes out. You hear it and Rec takes it. Wired in (Output → Master), the
+   fader feeds it instead of the Output's own soft clip.
+   It holds the mix back MST_LAT frames (the tape's 2× oversampling filters + the limiter's look-ahead); the recorder
+   lines the stems up to that. */
 const MST_SRC = `/* the Master chain on the rack's Output (ant-master)
-   glue compressor → tape (2× oversampled) → out gain → ceiling, then a BS.1770 meter on what comes out.
+   DC block → mono lows → glue compressor → tape (2× oversampled) → out gain → ceiling, then a BS.1770 meter on what comes out.
+   Ceiling, lim on: a stereo-linked true-peak limiter. The detector sees every sample and three points between samples
+   (4×), the gain it needs is held for the look-ahead and ramped in over 64 frames, so the gain is already down when the
+   peak arrives: no flat tops, no aliasing, no pumping on short hits. Release 60 ms, slower (to 300 ms) while it keeps
+   limiting. lim off: the old soft clip (clean to 3 dB under the ceiling, soft into it).
    Output 0: the master. Output 1: the compressor's gain reduction in dB / 48, for the meter.
-   Delay: ${MST_LAT} frames at every sample rate (the oversampling filters). Skips its DSP after half a second of silence. */
+   Delay: ${MST_LAT} frames at every sample rate (oversampling filters + ${MST_LA} look-ahead). Skips its DSP after half a second of silence. */
+const LA=${MST_LA},LW=LA-5;
+const SC=(v,cg)=>{let a=v<0?-v:v;if(a>.7*cg){a=cg*(.7+.3*TH((a/cg-.7)/.3));v=v<0?-a:a}return v};
+const HC=(v,cg)=>v>cg?cg:v<-cg?-cg:v;
 ${String(kw)}
 ${String(tpCoefs)}
 const TH=x=>{if(x>3)return 1;if(x<-3)return -1;const x2=x*x;return x*(27+x2)/(27+9*x2)};
@@ -2479,20 +2490,26 @@ class AntMaster extends AudioWorkletProcessor{
     this.zd=new Float64Array(4);this.zt=[new Float64Array(6),new Float64Array(6)];this.zk=[new Float64Array(4),new Float64Array(4)];
     this.kw=kw(sr);this.dhp=BQ.hp(90,.71,sr);this.tc=tpCoefs();this.th=[new Float64Array(24),new Float64Array(24)];this.tpi=0;
     this.subN=Math.round(sr/10);this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;
-    this.P={cOn:true,th:-18,ratio:2,atk:10,rel:0,mk:0,mix:1,hpf:true,tOn:true,drive:3,speed:15,out:6,ceil:-1};
+    this.P={cOn:true,th:-18,ratio:2,atk:30,rel:0,mk:0,mix:1,hpf:true,tOn:true,drive:3,speed:15,out:6,ceil:-1,lim:true,mono:0};
+    // DC block (5 Hz), mono lows (the side under P.mono Hz high-passed), and the limiter's state
+    this.dcR=1-2*Math.PI*5/sr;this.dcx=new Float64Array(2);this.dcy=new Float64Array(2);this.zs=new Float64Array(4);this.mw=0;
+    this.dl=[new Float64Array(128),new Float64Array(128)];this.dw=0;this.lh=[new Float64Array(24),new Float64Array(24)];this.lhi=0;
+    this.qv=new Float64Array(128);this.qt=new Int32Array(128);this.qh=0;this.qn=0;this.ln=0;this.bx=new Float64Array(LW);this.bi=0;this.bs=LW;this.bx.fill(1);
+    this.lg=1;this.lsus=0;this.lmin=1;this.lw=1;
     this.env=0;this.sus=0;this.k20=1-Math.exp(-1/(.02*sr));this.kSus=1-Math.exp(-1/sr);
     this.coefs();const T=this.T;this.cw=T.cw;this.mixS=T.mix;this.mkS=T.mk;this.tw=T.tw;this.dg=T.dg;this.og=T.og;this.cg=T.cg;
     this.idle=true;this.quiet=0;
     this._m=e=>{const m=e.data;if(m.c==='set'){Object.assign(this.P,m.p);this.coefs();this.idle=false;this.quiet=0}};this.port.onmessage=e=>{const m=e.data;if(m&&m.c==='flush'){this.Q=[];return}if(m&&m.at>currentFrame){(this.Q||(this.Q=[])).push(m);this.Q.sort((a,b)=>a.at-b.at)}else this._m(e)}}
   coefs(){const P=this.P,sr=this.sr,d=v=>Math.pow(10,v/20);
     this.aA=1-Math.exp(-1/(Math.max(.05,P.atk)*.001*sr));this.slope=1/P.ratio-1;
-    this.tLo=BQ.hp(18,.71,sr);
+    this.tLo=BQ.hp(18,.71,sr);const fm=P.mono>0?P.mono:100;this.shp=BQ.hp(fm,.5412,sr);this.shp2=BQ.hp(fm,1.3066,sr);
     this.tBump=P.speed===30?BQ.pk(45,.9,1.5,sr):BQ.pk(75,1,2,sr);
     this.tTop=BQ.hs(Math.min(sr*.4,10000),P.speed===30?-.6:-1.5,sr);
     this.b=.07;this.tb=TH(this.b);this.ts=(TH(this.b+1e-4)-TH(this.b-1e-4))/2e-4;
-    this.T={cw:P.cOn?1:0,mix:P.mix,mk:d(P.mk),tw:P.tOn?1:0,dg:d(P.drive),og:d(P.out),cg:d(P.ceil)}}
-  clear(){for(const a of [this.X,this.E,this.O,this.zt,this.zk,this.th])for(const b of a)b.fill(0);this.zd.fill(0);this.env=0;this.sus=0}
-  flush(){this.port.postMessage({c:'lu',e:this.acc/this.subN,tp:Math.max(this.mtp,this.msp),sp:this.msp});this.acc=0;this.cnt=0;this.mtp=0;this.msp=0}
+    this.T={cw:P.cOn?1:0,mix:P.mix,mk:d(P.mk),tw:P.tOn?1:0,dg:d(P.drive),og:d(P.out),cg:d(P.ceil),mw:P.mono>0?1:0,lw:P.lim?1:0}}
+  clear(){for(const a of [this.X,this.E,this.O,this.zt,this.zk,this.th,this.dl,this.lh])for(const b of a)b.fill(0);this.zd.fill(0);this.env=0;this.sus=0;
+    this.dcx.fill(0);this.dcy.fill(0);this.zs.fill(0);this.qn=0;this.bx.fill(1);this.bs=LW;this.lg=1;this.lsus=0}
+  flush(){this.port.postMessage({c:'lu',e:this.acc/this.subN,tp:Math.max(this.mtp,this.msp),sp:this.msp,lg:this.lmin<1?-20*Math.log10(this.lmin):0});this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;this.lmin=1}
   process(ins,outs){if(this.Q&&this.Q.length)while(this.Q.length&&this.Q[0].at<currentFrame+128)this._m({data:this.Q.shift()});const o=outs[0],oL=o[0],oR=o[1]||o[0],gO=outs[1]&&outs[1][0],n=oL.length,x=ins[0],iL=x&&x[0],iR=x&&(x[1]||x[0]);
     if(this.idle){let hot=false;if(iL)for(let i=0;i<n;i++){const a=iL[i],b=iR[i];if(a>1e-7||a<-1e-7||b>1e-7||b<-1e-7){hot=true;break}}
       if(!hot){oL.fill(0);if(oR!==oL)oR.fill(0);if(gO)gO.fill(0);if((this.cnt+=n)>=this.subN){const c=this.cnt-this.subN;this.flush();this.cnt=c}return true}
@@ -2500,10 +2517,17 @@ class AntMaster extends AudioWorkletProcessor{
     const P=this.P,sr=this.sr,he=this.he,X=this.X,E=this.E,O=this.O,k20=this.k20,T=this.T,dq=this.dhp,zd=this.zd,tL=this.tLo,tB=this.tBump,tT=this.tTop,K=this.kw,tc=this.tc;
     // release: as set, or Auto (quick after a short hit, slower the longer it has been compressing)
     const rel=P.rel>0?P.rel:.1+1.1*this.sus,aR=1-Math.exp(-1/(rel*sr)),hpf=P.hpf,th=P.th,b=this.b,tb=this.tb;
-    let env=this.env,sus=this.sus,ipk=0,opk=0;
+    let env=this.env,sus=this.sus,ipk=0,opk=0;const kRel=1-Math.exp(-1/((.06+.24*this.lsus)*sr));
     for(let i=0;i<n;i++){
       let l=iL?iL[i]:0,r=iR?iR[i]:0;
       const al=l<0?-l:l,ar=r<0?-r:r;if(al>ipk)ipk=al;if(ar>ipk)ipk=ar;
+      // ---- DC block: a 5 Hz one-pole high-pass, so offsets and infrasonic drift don't eat the headroom
+      {const cx=this.dcx,cy=this.dcy,R=this.dcR;let y=l-cx[0]+R*cy[0];cx[0]=l;cy[0]=y;l=y;y=r-cx[1]+R*cy[1];cx[1]=r;cy[1]=y;r=y}
+      // ---- mono lows: the side signal high-passed (24 dB/oct Butterworth) at P.mono Hz, so the bass sits in the middle and sums to mono cleanly
+      this.mw+=(T.mw-this.mw)*k20;
+      if(this.mw>1e-4){const sh=this.shp,s3=this.shp2,zs=this.zs,m=(l+r)*.5,sd=(l-r)*.5;let y=sh[0]*sd+zs[0];zs[0]=sh[1]*sd-sh[3]*y+zs[1];zs[1]=sh[2]*sd-sh[4]*y;
+        const u=y;y=s3[0]*u+zs[2];zs[2]=s3[1]*u-s3[3]*y+zs[3];zs[3]=s3[2]*u-s3[4]*y;
+        const s2=sd+this.mw*(y-sd);l=m+s2;r=m-s2}
       this.cw+=(T.cw-this.cw)*k20;this.mixS+=(T.mix-this.mixS)*k20;this.mkS+=(T.mk-this.mkS)*k20;this.tw+=(T.tw-this.tw)*k20;
       this.dg+=(T.dg-this.dg)*k20;this.og+=(T.og-this.og)*k20;this.cg+=(T.cg-this.cg)*k20;
       // ---- glue: stereo-linked, feed-forward, 6 dB soft knee. HPF keeps the lows out of the detector, so the kick doesn't pump the mix.
@@ -2532,10 +2556,32 @@ class AntMaster extends AudioWorkletProcessor{
         y=tT[0]*w+z[4];z[4]=tT[1]*w-tT[3]*y+z[5];z[5]=tT[2]*w-tT[4]*y;w=y;
         d+=tw*(w-d);
         // ---- out gain, then the ceiling: clean to 3 dB under it, soft into it, never past it
-        d*=this.og;const cg=this.cg;let ad=d<0?-d:d;
-        if(ad>.7*cg){ad=cg*(.7+.3*TH((ad/cg-.7)/.3));d=d<0?-ad:ad}
+        d*=this.og;
         if(c)v1=d;else v0=d}
       this.p=p===31?0:p+1;
+      // ---- the ceiling. Detector: this sample's peak and three points between samples (4×), centred LA-LW frames back.
+      {const cg=this.cg,lh=this.lh,hi=this.lhi,h2=hi+1;lh[0][hi]=v0;lh[0][hi+12]=v0;lh[1][hi]=v1;lh[1][hi+12]=v1;this.lhi=hi===11?0:hi+1;
+       let pk=0;for(let c=0;c<2;c++){const Hh=lh[c];let a=Hh[h2+5];if(a<0)a=-a;if(a>pk)pk=a;
+         for(let ph=0;ph<36;ph+=12){let s=0;for(let j=0;j<12;j++)s+=tc[ph+j]*Hh[h2+j];if(s<0)s=-s;if(s>pk)pk=s}}
+       const T0=cg*.989,need=pk>T0?T0/pk:1,ln=this.ln++;
+       // the least gain needed over the last LW+1 frames (a running minimum), then a LW-frame average: the ramp down
+       const qv=this.qv,qt=this.qt;let qh=this.qh,qn=this.qn;
+       while(qn>0&&qv[(qh+qn-1)&127]>=need)qn--;qv[(qh+qn)&127]=need;qt[(qh+qn)&127]=ln;qn++;
+       while(qt[qh]<ln-LW){qh=(qh+1)&127;qn--}
+       this.qh=qh;this.qn=qn;
+       const hmin=qv[qh],bx=this.bx,bi=this.bi;this.bs+=hmin-bx[bi];bx[bi]=hmin;this.bi=bi+1===LW?0:bi+1;
+       if(bi===0){let s=0;for(let j=0;j<LW;j++)s+=bx[j];this.bs=s}
+       const bg=this.bs/LW;let g=this.lg;
+       if(bg<g)g=bg;else g+=(bg-g)*kRel;
+       this.lg=g;this.lsus+=((g<.89?1:0)-this.lsus)*this.kSus;
+       // the look-ahead line
+       const dl=this.dl,w=this.dw,rd=(w-LA)&127;dl[0][w]=v0;dl[1][w]=v1;this.dw=(w+1)&127;
+       let y0=dl[0][rd],y1=dl[1][rd];
+       this.lw+=(T.lw-this.lw)*k20;const lw=this.lw,gl=1+lw*(g-1);
+       if(lw>1e-4&&g<this.lmin)this.lmin=g;
+       // lim on: the limited sample, held under the ceiling (a safety stop the limiter almost never reaches).
+       // lim off: the old soft clip, clean to 3 dB under the ceiling, soft into it. Switching crossfades.
+       v0=lw*HC(y0*gl,cg)+(1-lw)*SC(y0,cg);v1=lw*HC(y1*gl,cg)+(1-lw)*SC(y1,cg)}
       oL[i]=v0;if(oR!==oL)oR[i]=v1;
       const b0=v0<0?-v0:v0,b1=v1<0?-v1:v1;if(b0>opk)opk=b0;if(b1>opk)opk=b1;if(b0>this.msp)this.msp=b0;if(b1>this.msp)this.msp=b1;
       // ---- the meter: K-weighted energy, and the points between samples for true peak
@@ -2551,9 +2597,10 @@ class AntMaster extends AudioWorkletProcessor{
     return true}}
 registerProcessor('ant-master',AntMaster);`;
 // What the Master hears from the meter, ten times a second
-const LU = { g: new Gate(), tp: 0, sp: 0, t: 0, i: -Infinity, lra: 0 };
+const LU = { g: new Gate(), tp: 0, sp: 0, t: 0, i: -Infinity, lra: 0, lg: 0, lgT: -1e9 };   // lg: the limiter's deepest reduction (dB) since the panel last read it
 function luReset() { LU.g.reset(); LU.tp = LU.sp = 0; LU.i = -Infinity; LU.lra = 0; }
-function onLu(e) { const m = e.data; if (!m || m.c !== 'lu') return; LU.g.push(m.e); if (m.tp > LU.tp) LU.tp = m.tp; if (m.sp > LU.sp) LU.sp = m.sp; LU.t = performance.now(); }
+function onLu(e) { const m = e.data; if (!m || m.c !== 'lu') return; LU.g.push(m.e); if (m.tp > LU.tp) LU.tp = m.tp; if (m.sp > LU.sp) LU.sp = m.sp; LU.t = performance.now();
+  if (m.lg > LU.lg) LU.lg = m.lg; if (m.lg > 0.5) LU.lgT = LU.t; }
 function makeMst() {
   if (!H.ctx || M.mw || M.mwP) return;
   M.mwP = M.mstP.then(() => {
@@ -5011,8 +5058,11 @@ function buildMaster() {
   x.speed = seg('Tape speed', [[15, '15 ips', 'Fuller head bump, softer top'], [30, '30 ips', 'Tighter low end, more top']], () => c.speed, v => set('speed', v));
   // out
   x.f.out = fader('mout', 'Gain', c.out, -12, 18, 0.1, v => dbS(v) + ' dB', v => set('out', v), 6);
-  x.f.out.title = 'Level after glue and tape, into the ceiling. Starts at +6 dB, the lift the Output’s soft clip gave. Match sets it for you.';
-  x.ceil = seg('Ceiling', [[-1, '−1 dB', 'Peaks stop at −1 dBFS: safe for streaming'], [-0.3, '−0.3 dB', 'Peaks stop at −0.3 dBFS: a little louder, for club files']], () => c.ceil, v => set('ceil', v));
+  x.f.out.title = 'Level after glue and tape, into the limiter. Starts at +6 dB, the lift the Output’s soft clip gave. Match sets it for you. If the limiter reads more than about 3 dB, the mix is being squashed: bring Gain down.';
+  x.ceil = seg('Ceiling', [[-1, '−1 dB', 'Peaks stop at −1 dBTP (true peak): safe for streaming'], [-0.3, '−0.3 dB', 'Peaks stop at −0.3 dBTP: a little louder, for club files']], () => c.ceil, v => set('ceil', v));
+  x.lim = seg('Peaks', [[true, 'Limit', 'A true-peak look-ahead limiter holds the ceiling: the gain is down before the peak arrives, so loud mixes stay clean (no flat tops, no aliasing). 1.4 ms of look-ahead.'], [false, 'Clip', 'The old soft clip: clean to 3 dB under the ceiling, then rounds the peaks off. Grittier when pushed.']], () => c.lim, v => set('lim', v));
+  x.limT = el('span', { class: 'grtxt', title: 'How far the limiter pulled the peaks down (deepest in the last quarter second)' }, '0.0 dB');
+  x.mono = seg('Mono lows', [[0, 'Off', 'Lows stay as wide as the machines make them'], [100, '100 Hz', 'Below 100 Hz the mix is mono: tight, centred bass that sums cleanly on club systems'], [150, '150 Hz', 'Below 150 Hz the mix is mono']], () => c.mono, v => set('mono', v));
   x.norm = seg('Takes', [['target', 'To target', 'Each take’s mix.wav is set to the target loudness, never past the ceiling. Stems stay as heard.'], ['heard', 'As heard', 'Takes keep the level you heard']], () => c.norm, v => set('norm', v));
   x.state = el('div', { class: 'state x' }, '');
   const gap = () => el('span');
@@ -5030,12 +5080,14 @@ function buildMaster() {
     el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Tape'), gap(), gap(), x.tOn),
     x.f.drive,
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Speed'), x.speed),
-    el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), gap(), gap(), gap()),
+    el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), gap(), el('span', { class: 'lbl', title: 'Limiter gain reduction' }, 'Lim'), x.limT),
     x.f.out,
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Ceiling'), x.ceil),
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Peaks'), x.lim),
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Mono lows'), x.mono),
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Takes'), x.norm),
     x.state);
-  return shell('mst', 'Master', 'Glue · Tape · LUFS', body, [port('mst', 'in', 'aud', 'In: wire the Output here'), port('mst', 'out', 'aud', 'To Rec')]);
+  return shell('mst', 'Master', 'Glue · Tape · Limit', body, [port('mst', 'in', 'aud', 'In: wire the Output here'), port('mst', 'out', 'aud', 'To Rec')]);
 }
 // Match: move Gain by however far the master is from the target. From the integrated reading once there are a few
 // seconds of it, else the short-term one. Gain comes after glue and tape, so their sound doesn't change.
@@ -5049,7 +5101,7 @@ function matchTarget() {
   const lean = d > 0 && LU.tp > 0 && 20 * Math.log10(LU.tp) + d > c.ceil + 0.5;
   c.out = out; S.mst.f.out._set(out); sendMst(); save(); luReset(); render();
   toast('Gain ' + dbS(out) + ' dB, aiming at ' + tgtTxt(c.target) + ' LUFS' + (out !== want ? ' (Gain is at its limit)' : '') + '.' +
-    (lean ? ' Peaks will lean on the ceiling: ease Drive or Gain if it starts to crunch.' : '') + ' Give it a few bars, then Match again to fine-tune.');
+    (lean ? (c.lim ? ' Peaks will lean on the limiter: if it reads more than about 3 dB, ease Drive or Gain or pick a lower target.' : ' Peaks will lean on the ceiling: ease Drive or Gain if it starts to crunch.') : '') + ' Give it a few bars, then Match again to fine-tune.');
 }
 function buildNode(id) {
   const ty = typeOf(id);
@@ -7960,7 +8012,7 @@ function renderSlow(now) {
   }
   if (S.mst) {
     const x = S.mst, c = st.mst, on = mstIn();
-    for (const g of [x.tgt, x.ratio, x.atk, x.rel, x.speed, x.ceil, x.norm]) for (const b of g.children) att(b, 'aria-pressed', b._v === g._get());
+    for (const g of [x.tgt, x.ratio, x.atk, x.rel, x.speed, x.ceil, x.norm, x.lim, x.mono]) for (const b of g.children) att(b, 'aria-pressed', b._v === g._get());
     att(x.cOn, 'aria-pressed', c.cOn); txt(x.cOn, c.cOn ? 'On' : 'Off');
     att(x.tOn, 'aria-pressed', c.tOn); txt(x.tOn, c.tOn ? 'On' : 'Off');
     att(x.hpf, 'aria-pressed', c.hpf);
@@ -7973,6 +8025,8 @@ function renderSlow(now) {
       txt(x.vI, luNum(LU.i)); txt(x.vLRA, LU.g.nS ? LU.lra.toFixed(1) : '—'); txt(x.vTP, luNum(tp)); tog(x.tpS, 'warn', tp > 0);
       const m = lv.mst, g = m ? m.pk : 0; if (m) m.pk = 0;
       txt(x.grt, g > 0.004 ? '−' + (g * 12).toFixed(1) + ' dB' : '0.0 dB');
+      const lg = LU.lg; LU.lg = 0;
+      txt(x.limT, !c.lim ? 'off' : lg >= 0.05 ? '−' + lg.toFixed(1) + ' dB' : '0.0 dB'); tog(x.limT, 'warn', c.lim && lg > 3);
     }
     x.match.disabled = !(on && M.ins);
     txt(x.state, !on ? (st.wires.some(w => w.a === 'out') ? 'Bypassed: the Output goes around it. Wire the Output into it.' : 'Wire the Output into it.') : !M.ins ? 'Starts with the audio (Play)' :
@@ -8342,7 +8396,7 @@ function buildMasterStrip() {
   x.root = el('div', { class: 'mst2 m2', role: 'group', 'aria-label': 'Master channel' });
   x.nm = el('div', { class: 'mxn' }, el('b', null, 'Master'), x.cd = el('i', null, ''));
   x.lo = el('div', { class: 'lamp', title: 'Over: the summed mix bus went over 0 dBFS on its way into ' + (mst ? 'the Master' : 'the Output’s clip') + '. Bring the channels or the Mix fader down.' }, 'Over');
-  x.lc = el('div', { class: 'lamp', title: mst ? 'Ceil: the Master’s ceiling is catching peaks. A little is fine; lit all the time means Gain or Drive is pushing too hard.' : 'Soft clip: the Output’s own clip is rounding the peaks (no Master on the Output).' }, mst ? 'Ceil' : 'Soft clip');
+  x.lc = el('div', { class: 'lamp', title: mst ? 'Ceil: the Master’s limiter is pulling peaks down by more than 0.5 dB (or its soft clip is catching them). A little is fine; lit all the time means Gain or Drive is pushing too hard.' : 'Soft clip: the Output’s own clip is rounding the peaks (no Master on the Output).' }, mst ? 'Ceil' : 'Soft clip');
   const parts = [x.nm, el('div', { class: 'lamps' }, x.lo, x.lc)];
   if (mst) {
     x.lu = el('div', { class: 'lu', title: 'Short-term loudness (last 3 s) after the Master; the target is the Master’s' }, x.luN = el('b', null, '−∞'), x.luT = el('small', null, 'LUFS'));
@@ -8462,7 +8516,7 @@ function mixFrame(now, dt) {
     const Tb = tapFor('@bus', M.fader), Tp = tapFor('@post', M.post);
     const pb = Tb ? meterFeed(mx.vb, Tb, dt, now) : 0, pp = Tp ? meterFeed(mx.vp, Tp, dt, now) : 0;
     tog(mx.lo, 'over', !!Tb && now - Tb.clipT < 1500);
-    if (M.ins) { if (pp >= Math.pow(10, (st.mst.ceil - 0.3) / 20)) mx.ceilT = now; tog(mx.lc, 'hot', now - (mx.ceilT || -1e9) < 1500); }
+    if (M.ins) { if (st.mst.lim ? LU.lgT > (mx.ceilT || -1e9) : pp >= Math.pow(10, (st.mst.ceil - 0.3) / 20)) mx.ceilT = st.mst.lim ? LU.lgT : now; tog(mx.lc, 'hot', now - (mx.ceilT || -1e9) < 1500); }
     else { if (pb > 0.75) mx.ceilT = now; tog(mx.lc, 'hot', now - (mx.ceilT || -1e9) < 1500); }
     if (slow && Tp) { txt(mx.pk, pkTxt(Tp.pk)); tog(mx.pk, 'over', Tp.pk > 1); }
     if (mx.gr) {
