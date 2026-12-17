@@ -459,13 +459,13 @@ class Eng{
   anchor(f,p,sl){this.x.tpF=f;this.x.tpP=p;this.x.tpS=sl;this.x.tpOn=true}
   startAt(m){const q=this.q;q.nextTick=m.at*this.sr-this.cf;
     if(m.spf){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}
-    const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick;
+    const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick-sl*.05;/* a start only a few ms late still plays its downbeat (now); the catch-up is for joining mid-song */
     if(late>0){const k=Math.ceil(late/sl),p=this.S.pats[q.cur];q.nextTick+=k*sl;q.tot=k;q.cnt=k%(p?p.len:16)}
     this.x.tpOn=false;this.push({f:q.nextTick,k:'tp',p:q.tp0+q.tot,sl,x:1})}
   stop(){const q=this.q,x=this.x;q.playing=false;const keep=[];for(const e of this.evq)if(e.x&&e.k!=='tp')keep.push(e);this.evq=keep;this.srcOff(1);this.srcOff(4);
     if(x.rec||x.recIn!=null)this.recStop(true);x.tpOn=false;
     if(this.nout)this.emit({t:'nout',k:'off',n:null,v:0,f:this.frame+this.cf});
-    q.aTick=this.frame+8;q.aCnt=0;this.kmQ=[];this.emit({t:'pos',pl:false})}
+    q.aLen=q.rkS||this.sr*60/this.S.bpm/4;/* the stopped arp clocks itself: give it the tempo it ends on */q.aTick=this.frame+8;q.aCnt=0;this.kmQ=[];this.emit({t:'pos',pl:false})}
   genStep(){const q=this.q,S=this.S;
     if(q.cueF!=null&&q.nextTick>=q.cueF-2){q.cur=clamp(q.cueP,0,NPAT-1);q.cueF=null;q.queued=-1;q.cnt=0;this.emit({t:'patsw',i:q.cur})}
     let p=S.pats[q.cur];

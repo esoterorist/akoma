@@ -325,7 +325,7 @@ window.HX = window.HX || {};
     E.cue = function (pos, p) {
       if (!st) return;
       st.after = null;
-      st.pending = { id: ++st.pidSeq, pos: Math.max(pos, Math.ceil(st.frontier - EPS)), pat: p, mode: 'start' };
+      st.pending = { id: ++st.pidSeq, pos: Math.max(pos, Math.ceil(st.maxStep + 1e-6), Math.ceil(st.frontier - EPS)), pat: p, mode: 'start' };   // past any step already played early (negative micro, random direction), as queue() does, or that step plays twice
     };
 
     // Queue a pattern change according to the project's PAT CHANGE mode.

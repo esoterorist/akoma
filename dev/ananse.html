@@ -512,8 +512,9 @@ class Engine{
   push(e){if(this.nout&&!e.x&&this.cf!=null&&(e.k==='on'||e.k==='off'))this.emit({t:'nout',k:e.k,n:this.kpeek(e.n,e.f),v:e.k==='on'?Math.round(clamp(e.v==null?.8:e.v,.05,1)*127):0,f:e.f+this.cf});
     const a=this.evq;let i=a.length;while(i>0&&a[i-1].f>e.f)i--;a.splice(i,0,e)}
   wrap(){const q=this.q,S=this.S;const p=this.pat();q.cnt=0;q.cyc++;this.emit({t:'loop',i:q.cur,cyc:q.cyc});
+    if(q.queued>=0){const n=q.queued;q.queued=-1;this.switchTo(n);return}/* a queued pattern comes in at the loop end in song mode too (it used to wait silently and fire when song mode went off); the chain carries on after the step it stands in for */
     if(q.song&&S.chain.length){q.crep++;const c=S.chain[q.cpos%S.chain.length];if(q.crep>=c.reps){q.cpos=(q.cpos+1)%S.chain.length;q.crep=0;this.switchTo(S.chain[q.cpos].pat);return}}
-    else if(q.queued>=0){const n=q.queued;q.queued=-1;this.switchTo(n);return}
+
     if(p.reset!=='free')q.base=q.lc}
   switchTo(i){const q=this.q;q.cur=i;q.cyc=0;q.base=q.lc;q.pre=true;this.emit({t:'patsw',i,cpos:q.cpos})}
   genStep(){const q=this.q,S=this.S;
@@ -911,7 +912,7 @@ function fixPat(p){const b=blankPattern(p&&p.len||16);if(!p||typeof p!=='object'
   if(!o.mo||typeof o.mo!=='object')o.mo={};
   o.len=clamp(o.len|0||16,1,MAXS);for(const k of LANES)o.L[k]=clamp(o.L[k]|0||o.len,1,MAXS);return o}
 function mergeState(s){const d=defaultState();if(!s||!Array.isArray(s.patterns))return d;
-  const o=Object.assign(d,s);o.P=Object.assign(clone(P0),s.P||{});o.dice=Object.assign(defaultState().dice,s.dice||{});o.x=Object.assign(defaultState().x,s.x||{});
+  const o=Object.assign(d,s);o.P=clone(P0);if(s.P)for(const k in P0){const v=+s.P[k];if(s.P[k]!=null&&Number.isFinite(v))o.P[k]=k==='tune'?clamp(v,-12,12):clamp(v,k==='djf'?-100:0,100)}/* every sound param is a 0-100 fader (Tune ±12, DJ filter ±100): an out-of-range value from an edited project file turned the output to NaN for good */o.dice=Object.assign(defaultState().dice,s.dice||{});o.x=Object.assign(defaultState().x,s.x||{});
   o.pal=Object.assign(defaultState().pal,s.pal||{});o.sc=Object.assign({A:null,B:null,x:0},s.sc||{});
   o.patterns=Array.from({length:NPAT},(_,i)=>fixPat(s.patterns[i]));o.names=Array.from({length:NPAT},(_,i)=>(s.names&&s.names[i])||'');
   o.chain=Array.isArray(s.chain)?s.chain.filter(c=>c&&c.pat>=0&&c.pat<NPAT).map(c=>({pat:c.pat|0,reps:clamp(c.reps|0||1,1,16)})):d.chain;

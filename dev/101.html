@@ -361,7 +361,7 @@ class Core{
     let ph=this.ph,cnt=this.cnt,lph=this.lph,lrnd=this.lrnd,lnz=this.lnz,lfoS=this.lfoS,hf=this.hf;
     let env=this.env,vg=this.vg,bS=this.bS,mS=this.mS,s1=this.s1,s2=this.s2,s3=this.s3,s4=this.s4;
     const cfr=this.cf, rk=this.rk;
-    if(rk){ if(rk.gF==null) rk.gF=rk.f+Math.max(0,Math.ceil((cfr-rk.f)/rk.gS))*rk.gS; else if(rk.gF<cfr-1) rk.gF+=Math.ceil((cfr-rk.gF)/rk.gS)*rk.gS; }
+    if(rk){ if(rk.gF==null) rk.gF=rk.f+Math.max(0,Math.ceil((cfr-rk.f)/rk.gS))*rk.gS; else if(rk.gF<cfr-1){ /* take tempo segments that began while nothing ticked (not ARP, or asleep) before catching up, or the grid lands in the past and ticks every sample */ while(rk.q.length&&rk.q[0].f<=cfr){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; } if(rk.gF<cfr-1) rk.gF+=Math.ceil((cfr-rk.gF)/rk.gS)*rk.gS; } }
     if(this.capAt!=null&&this.capAt<cfr+n&&this.cap){ const at=this.capAt; this.capAt=null; this.capStart(); this.capI=Math.round(cfr-at); }
     const rec=this.capArm===2, cap=this.cap, capT=cap?cap.length:0; let capI=this.capI;
     const eb=this.eb, EL=this.EL; let ew=this.ew,elp=this.elp,edS=this.edS,dx=this.dx,dy=this.dy;

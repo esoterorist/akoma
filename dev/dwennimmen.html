@@ -1151,7 +1151,8 @@ async function startAudio(){
     const w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));w.onmessage=tick;w.postMessage(20);A.worker=w}
   catch(e){setInterval(tick,20)}
   try{await A.ctx.resume()}catch(e){}return true}
-function tick(){if(A.eng)A.eng.idle();if(!A.playing)return;A.clock.fill=A.perf.fill;let u=A.ctx.currentTime+.12;if(A.stopAt!=null){const e=A.stopAt-1e-4;if(A.clock.mGrid>=e&&A.clock.tr.every(x=>x.grid>=e)){stop();return}u=Math.min(u,e)}A.clock.run(u,onEv)}
+function negMicro(p){/* how many master steps a track's early (negative micro) step can come before its grid: one of its own steps */let r=0;if(!p||!p.tracks)return 0;for(const t of p.tracks)if(t&&t.steps&&t.steps.some(x=>x&&x.micro<0))r=Math.max(r,1/(t.speed>0?t.speed:1));return r}
+function tick(){if(A.eng)A.eng.idle();if(!A.playing)return;A.clock.fill=A.perf.fill;let u=A.ctx.currentTime+.12;u+=negMicro(A.clock.gp(A.clock.pat))*A.clock.sd(u);/* a step pulled early by micro-timing plays up to a step before its grid: look that much further ahead */if(A.stopAt!=null){const e=A.stopAt-1e-4;if(A.clock.mGrid>=e&&A.clock.tr.every(x=>x.grid>=e)){stop();return}u=Math.min(u,e)}A.clock.run(u,onEv)}
 function onEv(ev){if(A.uq.length>4000)A.uq.splice(0,A.uq.length-2000);
   if(ev.type==='hit'){if(A.perf.kill&&ev.ti===0)return;const now=A.ctx.currentTime,t=Math.max(ev.t,now+.002);
     const p=prmOf(S.kit,ev.ti,ev.lk);if(A.perf.wash)p.rev=Math.max(p.rev,96);

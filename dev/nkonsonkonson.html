@@ -503,6 +503,7 @@ Param.prototype.prune = function (x) {
 // message from the page: o 0 set · 1 lin · 2 exp · 3 target · 4 cancel · 5 cancel and hold · 6 value=
 Param.prototype.op = function (m, now) {
   const E = this.E;
+  if (E.length && E[0].t <= now) { this.prune(now); if (!E.length) this.c = this.v; }   // a silent track or bus skips run(), so its past events would pile up (and be shifted out one by one on the audio thread later)
   switch (m.o) {
     case 0: this.ins({ k: 0, t: m.t, v: m.v }); break;
     case 1: this.ins({ k: 1, t: m.t, v: m.v, t0: now }); break;
@@ -1254,13 +1255,14 @@ function play(at){ if(at==null&&window.RACK&&RACK.linked()){ ensureCtx(); RACK.t
   T.running=true; T.cue=null; T.master={n:0,next:t}; T.patStart=0; T.barT.clear(); resetTracks(t); T.ev.length=0; T.ph.fill(-1);
   S.lanes.forEach(L=>{ if(L.pend) L.pend=null; L.anchor=0; L._last=null; });
   startTimer(); tick(); refreshTransport(); }
-function stop(){ if(!T.running) return; T.stopAt=null; T.running=false; stopTimer(); silence(); const t=S.ctx.currentTime;
+function stop(){ if(T._st){ clearTimeout(T._st); T._st=0; } if(!T.running) return; T.stopAt=null; T.running=false; stopTimer(); silence(); const t=S.ctx.currentTime;
   S.lanes.forEach(L=>{ L.pend=null; if(L._src) L._src.forEach(s=>{ try{ s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(0,t,0.01); s.src.stop(t+0.08); }catch(e){} }); L._src=[]; });
   if(S.take){ if(S.take.state==='arm') S.take=null; else if(S.take.state!=='done') stopStream(t); }
   T.ph.fill(-1); T.ev.length=0; S.queued=null; refreshTransport(); dirty.grid=true; dirty.ph=true; }
 function tick(){
   if(!T.running) return; let h=S.ctx.currentTime+LOOK; let guard=0;
-  if(T.stopAt!=null){ const e=T.stopAt-1e-4; if(T.master.next>=e&&T.trs.every(x=>x.next>=e)){ stop(); return; } h=Math.min(h,e); }
+  { let ex=0; for(let i=0;i<NT;i++){ const tr=tpat(i); if(tr&&tr.steps&&tr.steps.some(x=>x&&x.micro<0)) ex=Math.max(ex,stepDur()/(tr.scale||1)); } h+=ex; }   // a step pulled early by micro-timing plays up to a step before its grid: look that much further ahead
+  if(T.stopAt!=null){ const e=T.stopAt-1e-4; if(T.master.next>=e&&T.trs.every(x=>x.next>=e)){ /* everything up to the stop is scheduled, but it hasn't sounded yet: stop when the time comes, or silence() cuts the last notes */ if(!T._st) T._st=setTimeout(()=>{ T._st=0; if(T.running&&T.stopAt!=null) stop(); },Math.max(0,(T.stopAt-S.ctx.currentTime)*1000)); return; } h=Math.min(h,e); }
   while(guard++<4000){
     let ti=-1, tn=T.master.next;
     for(let i=0;i<NT;i++){ const x=T.trs[i].next; if(x<tn-1e-9){ tn=x; ti=i; } }
@@ -1294,7 +1296,7 @@ function trackStep(ti,n,t){
   if((c&&c!=='PRE'&&c!=='!PRE')||st.prob<100) ts.pre=ok;
   if(!ok) return;
   const d=stepDur()/tr.scale;
-  let tt=t+(i%2===1?swingOff(d):0)+st.micro/24*d;
+  let tt=t+(n%2===1?swingOff(d):0)+st.micro/24*d;   // swing by the running 16th count, not the step index: an odd-length track would swing the wrong 16ths every other loop
   tt=Math.max(tt,S.ctx.currentTime+0.002);
   const base={vel:st.vel,lk:st.lk,slice:st.slice,stepIdx:i};
   const r=Math.min(ROLLS[st.roll]||0,(window.RACK&&RACK.lean&&RACK.lean())?4:8);   // Lean (rack): rolls capped at 4
@@ -1996,7 +1998,7 @@ if(window.RACK)RACK.register({
   patterns:()=>({n:8,cur:S.pat,label:i=>PATN[i],used:Array.from({length:8},(_,i)=>patHas(i))}),
   cue(i,t){ i=Math.max(0,Math.min(7,i|0)); if(!T.running){ S.pat=i; S.queued=null; S.step=null; dirty.grid=true; refreshAll(); return; } S.queued=null; T.cue={pat:i,t}; refreshAll(); },
   start(t0,p,pat){ ensureCtx(); if(T.running){ T.running=false; stopTimer(); } T.arr=pat!=null; if(pat!=null){ S.pat=Math.max(0,Math.min(7,pat|0)); S.queued=null; S.step=null; dirty.grid=true; } play(t0); },
-  stop(at){ if(!T.running) return; if(at!=null&&at>S.ctx.currentTime+.02){ T.stopAt=at; return; } stop(); },
+  stop(at){ if(!T.running) return; if(at!=null&&at>S.ctx.currentTime+.02){ if(T._st){ clearTimeout(T._st); T._st=0; } T.stopAt=at; return; } stop(); },
   // note wires: 36–43 hit tracks 1–8; 48 and up play slice (note − 48) of the selected track
   noteListen(on){ rkN=!!on; },
   noteIn(k,n,v,t){ if(k!=='on') return; const ctx=ensureCtx(), vel=Math.max(.05,Math.min(1,(v||100)/127)), tt=Math.max(t,ctx.currentTime+0.002);
