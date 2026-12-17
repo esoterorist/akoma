@@ -2536,7 +2536,7 @@ class AntMaster extends AudioWorkletProcessor{
     // DC block (5 Hz), mono lows (the side under P.mono Hz high-passed), and the limiter's state
     this.dcR=1-2*Math.PI*5/sr;this.dcx=new Float64Array(2);this.dcy=new Float64Array(2);this.zs=new Float64Array(4);this.mw=0;
     this.dl=[new Float64Array(128),new Float64Array(128)];this.dw=0;this.lh=[new Float64Array(24),new Float64Array(24)];this.lhi=0;
-    this.qv=new Float64Array(128);this.qt=new Int32Array(128);this.qh=0;this.qn=0;this.ln=0;this.bx=new Float64Array(LW);this.bi=0;this.bs=LW;this.bx.fill(1);
+    this.qv=new Float64Array(128);this.qt=new Float64Array(128);/* frame numbers: an Int32 wrapped after 2^31 frames (12 h) and hung the loop below */this.qh=0;this.qn=0;this.ln=0;this.bx=new Float64Array(LW);this.bi=0;this.bs=LW;this.bx.fill(1);
     this.lg=1;this.lsus=0;this.lmin=1;this.lw=1;
     this.env=0;this.sus=0;this.k20=1-Math.exp(-1/(.02*sr));this.kSus=1-Math.exp(-1/sr);
     this.coefs();const T=this.T;this.cw=T.cw;this.mixS=T.mix;this.mkS=T.mk;this.tw=T.tw;this.dg=T.dg;this.og=T.og;this.cg=T.cg;
@@ -2561,7 +2561,7 @@ class AntMaster extends AudioWorkletProcessor{
     const rel=P.rel>0?P.rel:.1+1.1*this.sus,aR=1-Math.exp(-1/(rel*sr)),hpf=P.hpf,th=P.th,b=this.b,tb=this.tb;
     let env=this.env,sus=this.sus,ipk=0,opk=0;const kRel=1-Math.exp(-1/((.06+.24*this.lsus)*sr));
     for(let i=0;i<n;i++){
-      let l=iL?iL[i]:0,r=iR?iR[i]:0;
+      let l=iL?iL[i]:0,r=iR?iR[i]:0;if(l-l!==0)l=0;if(r-r!==0)r=0;   // a NaN or Inf from upstream would latch every filter state below for good
       const al=l<0?-l:l,ar=r<0?-r:r;if(al>ipk)ipk=al;if(ar>ipk)ipk=ar;
       // ---- DC block: a 5 Hz one-pole high-pass, so offsets and infrasonic drift don't eat the headroom
       {const cx=this.dcx,cy=this.dcy,R=this.dcR;let y=l-cx[0]+R*cy[0];cx[0]=l;cy[0]=y;l=y;y=r-cx[1]+R*cy[1];cx[1]=r;cy[1]=y;r=y}
@@ -2655,7 +2655,7 @@ function makeMst() {
   }).catch(e => { M.mwP = null; console.error(e); });
 }
 function dropMst() {
-  setInsert(false);
+  M.insHeld = false; if (rec.state === 'rec' || rec.state === 'ending') rec.mGone = true; setInsert(false, true);   // the node is going: its worklet can't stay in the path
   setTimeout(() => {
     if (st.nodes.mst || !M.mw) return;
     const w = M.mw; M.mw = null; M.cW = false;
@@ -2663,12 +2663,13 @@ function dropMst() {
     w.connect(M.grave);   // parked: it has an output, nothing pulls it, it never runs again
   }, 150);
 }
-function sendMst(at) { if (M.mw) M.mw.port.postMessage(auAt({ c: 'set', p: Object.assign({}, st.mst, { out: auV('mst:out', st.mst.out) }) }, at)); }
+function sendMst(at) { if (!M.mw) return; const out = auV('mst:out', st.mst.out); M.mw.port.postMessage(auAt({ c: 'set', p: at != null ? { out } : Object.assign({}, st.mst, { out }) }, at)); }   // a timed (automation) message carries Gain only: a queued full snapshot would undo a setting changed meanwhile
 // Put the chain on the Output (or take it off) with a short crossfade, then let go of the path that is out.
-function setInsert(want) {
+function setInsert(want, force) {
   if (!H.ctx) return;
   const on = !!(want && M.mw);
   if (M.ins === on) return;
+  if (!force && (rec.state === 'rec' || rec.state === 'ending')) { if (!M.insHeld) toast('The Master goes ' + (on ? 'in' : 'out') + ' when this take ends.'); M.insHeld = true; return; }   // the take's mix and stems are lined up for the delay it started with
   M.ins = on;
   const t = H.ctx.currentTime;
   if (on && !M.cW) { M.fader.connect(M.mw); M.cW = true; }
@@ -2896,7 +2897,7 @@ function loadMachine(d) {
   d.asleep = true;
   const f = el('iframe', { src: d.src, title: d.name, allow: 'autoplay; midi; microphone' });
   FR[d.id] = f; $('#frames').append(f);
-  f.addEventListener('load', () => themeFrame(f));
+  f.addEventListener('load', () => { themeFrame(f); if (FS.on && FS.fill === d.id) try { f.contentWindow.__rackFill(true); } catch (e) {} });   // full screen entered before the page had loaded
   if (H.ctx && !d.ch) makeCh(d);
 }
 // a machine's page saves an edit it is still holding back (its pagehide handler), before it goes or is copied
@@ -4069,6 +4070,7 @@ function recBegin(t, p) {
   Object.assign(rec, { state: 'rec', t0: t, p0: p, bpm: Math.round(H.map.segP(p).bpm * 10) / 10, sr,   // the tempo on the take's first bar (a Tempo lane may already be ahead of it)
     endP: song ? null : (typeof st.recLen === 'number' && st.recLen > 0 ? p + st.recLen * 16 : null), endSent: false, stems: st.stems, song });
   rec.latF = M.latF;
+  rec.mGone = false;
   rec.mD = M.ins ? MST_LAT : 0;   // the Master chain holds the mix back: the take starts on its bar line, the stems wait for it
   tapOn();
   enc.postMessage({ c: 'begin', sr, stems: st.stems });
@@ -4085,7 +4087,7 @@ function recEnd(p) {
     if (lanes.length) rec.meta.arr.push('  Automation lanes played: ' + lanes.join(', ') + '. They are in mix.wav and the stems (tempo moves in arrangement.mid).');
     rec.meta.extra = [{ name: 'arrangement.mid', bytes: markersMid(secs, rec.p0, p) }];
   }
-  Object.assign(rec.meta, { master: !!rec.mD, norm: !!(st.nodes.mst && st.mst.norm === 'target'), target: st.mst.target, ceil: st.mst.ceil });
+  Object.assign(rec.meta, { master: !!rec.mD && !rec.mGone, norm: !!(rec.mD && !rec.mGone && st.mst.norm === 'target'), target: st.mst.target, ceil: st.mst.ceil });
   enc.postMessage(Object.assign({ c: 'meta', names: DEVS.map(d => d.name).concat(FXS.map(k => FXN[k])) }, rec.meta));
   M.rec.port.postMessage({ c: 'end', e: Math.round(rec.endT * rec.sr) + rec.latF + (rec.mD || 0) });
   render();
@@ -4133,7 +4135,7 @@ function markersMid(list, p0, p1) {
   const n = body.length;
   return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255, ...body]);
 }
-function recAbort() { if (M.rec) M.rec.port.postMessage({ c: 'abort' }); if (enc) enc.postMessage({ c: 'abort' }); tapOff(); rec.state = 'idle'; render(); }
+function recAbort() { if (M.rec) M.rec.port.postMessage({ c: 'abort' }); if (enc) enc.postMessage({ c: 'abort' }); tapOff(); rec.state = 'idle'; insFree(); render(); }
 function onEnc(e) {
   const m = e.data;
   tapOff();
@@ -4144,8 +4146,9 @@ function onEnc(e) {
     const lu = m.lu, luT = lu ? ' Mix at ' + luNum(lu.i) + ' LUFS' + (lu.g ? ' (' + dbS(lu.g) + ' dB' + (lu.held ? ', held by the ceiling' : '') + ')' : '') + '.' : '';
     toast(`Take ${M2.n} ready: ${M2.bars} bar${M2.bars === 1 ? '' : 's'}${m.stems.length ? ' + ' + m.stems.length + ' stem' + (m.stems.length > 1 ? 's' : '') : ''}.${luT}`);
   } else if (m.c === 'fail') toast('The take could not be built: ' + m.msg);
-  rec.state = 'idle'; render();
+  rec.state = 'idle'; insFree(); render();
 }
+function insFree() { if (M.insHeld) { M.insHeld = false; setInsert(mstIn()); } }
 async function saveTake(tk) {
   let dl = null;
   try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
@@ -5106,7 +5109,7 @@ const LUMIN = -36;   // the loudness bar runs from −36 to 0 LUFS
 const luX = L => (isFinite(L) ? clamp((L - LUMIN) / -LUMIN, 0, 1) : 0);
 function buildMaster() {
   const x = S.mst = {}, c = st.mst;
-  const set = (k, v) => { c[k] = v; sendMst(); save(); render(); };
+  const set = (k, v) => { const lvl = c[k] !== v && k !== 'target' && k !== 'norm'; c[k] = v; sendMst(); save(); if (lvl) luReset(); render(); };   // the level changed: what was measured before it would mislead Match
   const seg = (label, opts, get, on, tight) => {
     const g = el('div', { class: 'seg' + (tight ? ' tight' : ''), role: 'group', 'aria-label': label });
     for (const [v, l, t] of opts) { const b = el('button', { type: 'button', title: t || '' }, l); b._v = v; b.onclick = () => on(v); g.append(b); }
@@ -8423,7 +8426,7 @@ function vfader(o) {
   const put = v => { v = clamp(v, o.min, o.max); v = +(Math.round(v / o.step) * o.step).toFixed(5); if (v === f._v) return; mixPut(o.k, v, o.set); show(v); };
   const let_go = () => { clearTimeout(f._kt); f._kt = setTimeout(() => { if (o.k) auUntouch(o.k); }, 600); };
   // a move in dB (wheel, keys): from −∞ it starts at the bottom of the scale
-  const nudge = d => { const cur = f._v <= o.min && o.db ? -60 : db(f._v); put(d > 0 && f._v <= o.min && o.db ? undb(-48) : undb(cur + d)); let_go(); };
+  const nudge = d => { if (o.db && f._v <= o.min && d < 0) return;   /* down from −∞ stays at −∞ (it used to jump to about −61 dB) */ const cur = f._v <= o.min && o.db ? -60 : db(f._v); put(d > 0 && f._v <= o.min && o.db ? undb(-48) : undb(cur + d)); let_go(); };
   let drag = null;
   f.onpointerdown = e => {
     if (e.button > 0 || drag) return;
@@ -8918,7 +8921,7 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { if (tg && tg.closest && tg.closest('.menu,.pick')) return; e.preventDefault(); if (e.repeat) return; ensureCtx(); H.playing ? stop() : play(); return; }
   if (e.repeat) return;
   if (e.key === 'Tab' && !st.open && (tg === document.body || tg === CV)) { e.preventDefault(); const r = CV.getBoundingClientRect(); showAdd(clamp((LM.x || CVW / 2) - r.left, 12, CVW), clamp((LM.y || CVH / 2) - r.top, 12, CVH), !!LM.x); return; }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && SEL && !(tg && tg.closest && tg.closest('.menu'))) { e.preventDefault(); if (SEL.wire) removeWire(SEL.wire); else if (SEL.node) removeNode(SEL.node); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && SEL && !FS.on && !(tg && tg.closest && tg.closest('.menu,#mixp,#arrp,#frames,.dockhead,[role=slider]'))) {   /* not from a fader or panel in the dock: that removed a node hidden behind it */ e.preventDefault(); if (SEL.wire) removeWire(SEL.wire); else if (SEL.node) removeNode(SEL.node); return; }
   if (tg && tg.tagName === 'BUTTON' && e.key === 'Enter') return;
   const k = e.key.toLowerCase();
   if (k === 'enter' && SEL && SEL.node && typeOf(SEL.node) === 'machine') openMachine(SEL.node);

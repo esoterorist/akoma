@@ -227,15 +227,18 @@
       fill = null;
       de.classList.remove('rack-full');
     }
-    try { W.dispatchEvent(new Event('resize')); } catch (e) {}
+    fillBusy = true; try { W.dispatchEvent(new Event('resize')); } catch (e) {} fillBusy = false;
   };
+  // the window grows when the browser goes full screen (after the fill was measured) or is resized: measure again
+  var fillBusy = false, fillT = 0;
+  W.addEventListener('resize', function () { if (fillBusy || !fill) return; clearTimeout(fillT); fillT = setTimeout(function () { if (fill) { W.__rackFill(false); W.__rackFill(true); } }, 150); });
   // Esc inside the machine leaves full screen too (the key never reaches the rack page while the machine has focus)
   W.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || !H.fsOn || !H.fsOn()) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || !H.fsOn || !H.fsOn()) return;   // bubble phase: an Esc the page used (closing its own dialog or menu) doesn't also leave full screen
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     H.fsExit();
-  }, true);
+  });
 
   // tempo moves made on the machine itself go to the whole rack
   setInterval(function () {
