@@ -618,6 +618,80 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 
 @media (max-width:720px){.brand .sub,.hud .long{display:none}.chip.pos{min-width:80px}}
 @media (max-width:520px){#cAud,#cZoom{display:none}.tl .rh{padding-right:6px}.brand h1{font-size:19px}}
+/* ---- phone view: one column of big controls over the same engine (the canvas stays loaded underneath) ---- */
+.phv{position:fixed;inset:0;z-index:6;background:var(--bg);color:var(--ink);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  padding:0 0 calc(24px + env(safe-area-inset-bottom,0px));font:14px -apple-system,BlinkMacSystemFont,sans-serif}
+.app.phone>.bar,.app.phone .hud{display:none}
+.app.phone #dockMax,.app.phone #dockFull,.app.phone .dockhead .grip{display:none}
+.app.phone .dockhead{cursor:default}
+.app.phone .dockhead .mut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.app.phone .dockhead #dockClose{min-height:30px;padding:0 14px;font-size:11px}
+.phv .phtop{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--ink);padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;display:grid;gap:8px}
+.phv .phb{display:flex;align-items:center;gap:8px}
+.phv .phb h1{font:700 17px/1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.04em;margin:0}
+.phv .phb svg{width:24px;height:24px;flex:none}
+.phv .phb .sp{flex:1}
+.phv .phb .chip{padding:4px 9px 3px;font-size:10px}
+.phv .chip.hot{background:var(--sig);color:var(--sig-ink);border-color:var(--sig)}
+.phv .btn{min-height:44px;font-size:11px;padding:0 10px}
+.phv .btn.sm{min-height:36px;font-size:10px}
+.phv .phtr{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}
+.phv .phtp{display:grid;grid-template-columns:48px 1fr 48px 64px;gap:8px;align-items:stretch}
+.phv .phtp .bpm{border:1px solid var(--ink);display:flex;align-items:baseline;justify-content:center;gap:6px;font:700 22px/44px var(--mono);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.phv .phtp .bpm small{font:500 9px var(--mono);letter-spacing:.1em;color:var(--mute)}
+.phv .phtp .btn{font-size:18px}
+.phv .phtp .btn.tap{font-size:11px}
+.phv .phsec{padding:14px 14px 4px;font:500 10px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);display:flex;align-items:center;gap:8px}
+.phv .phsec .sp{flex:1}
+.phv .phsec .btn{min-height:30px;font-size:9px}
+.phv .phl{display:grid;gap:10px;padding:6px 14px}
+.phv .phm{border:1px solid var(--ink);background:var(--surface);padding:10px;display:grid;gap:8px}
+.phv .phm.dim{opacity:.55}
+.phv .phh{display:flex;align-items:center;gap:8px;min-width:0}
+.phv .phn{appearance:none;border:0;background:transparent;color:inherit;padding:0;text-align:left;flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;cursor:pointer;font:inherit}
+.phv .phn b{font:700 16px/1.1 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phv .phn i{font:500 9px/1.2 var(--mono);font-style:normal;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phv .phst{font:500 10px/1.3 var(--mono);letter-spacing:.03em;color:var(--mute)}
+.phv .phst.warn{color:var(--warn)}
+.phv .phm .meter{height:8px}
+.phv .phr{display:grid;grid-template-columns:1fr 44px 44px;gap:8px}
+.phv .phr.thr{grid-template-columns:1fr 44px 44px 64px}
+.phv .phr .launch{min-height:44px}
+.phv .ms{appearance:none;border:1px solid var(--ink);background:transparent;color:inherit;font:700 13px var(--mono);min-height:44px;cursor:pointer}
+.phv .ms[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.phv .ms.s[aria-pressed="true"]{background:var(--sig);color:var(--sig-ink);border-color:var(--sig)}
+.phv .ms.q{animation:blink .5s steps(2) infinite}
+.phv .throw{appearance:none;border:1px solid var(--ink);background:transparent;color:inherit;font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;min-height:44px;touch-action:none;-webkit-user-select:none;user-select:none}
+.phv .throw.on{background:var(--sig);color:var(--sig-ink)}
+.phv .phf{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:10px;align-items:center}
+.phv .phf output{font:500 12px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.phv input[type=range]{height:40px;touch-action:pan-y}
+.phv input[type=range]::-webkit-slider-runnable-track{height:4px}
+.phv input[type=range]::-webkit-slider-thumb{width:26px;height:34px;margin-top:-15px}
+.phv input[type=range]::-moz-range-thumb{width:26px;height:34px}
+.phv .phx{display:none}
+.phv.edit .phx{display:inline-flex}
+.phv .phsc{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;padding:6px 14px}
+.phv .phsc button{appearance:none;border:1px solid var(--ink);background:var(--surface);color:inherit;min-height:52px;font:700 13px -apple-system,BlinkMacSystemFont,sans-serif;text-align:left;padding:6px 10px;border-left:6px solid var(--c,var(--ink));cursor:pointer}
+.phv .phsc button.on{background:var(--sig);color:var(--sig-ink)}
+.phv .phsc button.q{animation:qblink .5s steps(2) infinite}
+.phv .phmst{border:1px solid var(--ink);margin:6px 14px;padding:10px;display:grid;gap:8px;background:var(--surface)}
+.phv .phmst .lu{display:flex;align-items:baseline;gap:6px}
+.phv .phmst .lu b{font:700 24px/1 var(--mono);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.phv .phmst .lu small{font:500 9px var(--mono);color:var(--mute);letter-spacing:.08em}
+.phv .phmst .lbl{font:500 9px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.phv .phtk{display:grid;gap:8px;padding:6px 14px}
+.phv .phtk .take{border:1px solid var(--ink);padding:8px 10px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;background:var(--surface)}
+.phv .phtk .take span{grid-column:1/-1;font:500 10px/1.3 var(--mono);color:var(--mute)}
+.phv .phtk .take .acts{display:flex;gap:6px}
+.phv .empty{font:500 10px/1.4 var(--mono);color:var(--mute);margin:0;padding:4px 0}
+.phv .phmore{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 14px}
+.phv .phadd{border:1px solid var(--ink);margin:6px 14px;background:var(--surface)}
+.phv .phadd button{appearance:none;display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--faint2);background:transparent;color:inherit;padding:10px 12px;cursor:pointer;font:inherit}
+.phv .phadd button:last-child{border-bottom:0}
+.phv .phadd b{font:700 15px/1.1 -apple-system,BlinkMacSystemFont,sans-serif}
+.phv .phadd i{font:500 9px/1.2 var(--mono);font-style:normal;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+.phv .phnote{font:500 10px/1.45 var(--mono);color:var(--mute);padding:10px 14px 0;margin:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 
@@ -658,6 +732,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
       <button class="btn" id="bSess" type="button" title="Start fresh, save this session to a file, or open one">Session</button>
       <button class="btn" id="bAdd" type="button" title="Add a machine or bus (Tab)">+ Add</button>
       <button class="btn" id="bFit" type="button" title="Show everything (F)">Fit</button>
+      <button class="btn" id="bPhone" type="button" title="Phone view: one column of big controls for a small touch screen (transport, each machine’s launch, level, mute and solo, scenes, Rec). The full rack stays one tap away.">Phone</button>
       <button class="chip" id="cZoom" type="button" title="Zoom: click for 100%">100%</button>
     </div>
   </header>
@@ -695,6 +770,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
   </main>
 </div>
 <div class="pick" id="pick" hidden role="dialog"></div>
+<section class="phv" id="ph" hidden aria-label="Phone rack"></section>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="stem.js"></script>
@@ -705,6 +781,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 const $ = (s, r) => (r || document).querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const el = (t, a, ...k) => { const e = document.createElement(t); if (a) for (const n in a) { if (a[n] == null) continue; if (n.startsWith('on')) e[n] = a[n]; else e.setAttribute(n, a[n]); } for (const c of k) if (c != null) e.append(c); return e; };
+const PH = { on: false, edit: false, add: false, x: {}, sig: '' }, PHEL = $('#ph');   // the phone view (see "phone view" below)
 
 const DEVS = [
   // irv: the machine has reverb sends of its own; inside the rack they play into the shared Reverb instead
@@ -4353,7 +4430,11 @@ function insFree() { if (M.insHeld) { M.insHeld = false; setInsert(mstIn()); } }
 async function saveTake(tk) {
   let dl = null;
   try { dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; } catch (e) { dl = null; }
-  if (!dl) { toast('Saving files is not available in this view.'); return; }
+  if (!dl) {   // a plain page (GitHub Pages, a phone): the browser's own download
+    try { const u = URL.createObjectURL(tk.blob), a = el('a', { href: u, download: tk.file }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); toast('Saved ' + tk.file); }
+    catch (e) { toast('Saving files is not available in this view.'); }
+    return;
+  }
   try { await dl.save({ filename: tk.file, data: tk.blob }); toast('Saved ' + tk.file); }
   catch (e) { if (e && e.code === 'declined') return; toast(e && e.message ? e.message : 'The file could not be saved.'); }
 }
@@ -6431,8 +6512,10 @@ function layoutDock() {
   if (!open && st.open) st.open = '';
   if (!open && FS.on) { FS.on = false; fsLeave(); }
   hidePick();
-  const fs = FS.on && open, max = st.dockR >= 0.999, full = fs || max;
-  tog($('.app'), 'fs', fs);
+  const ph = PH.on && open;   // phone view: an open machine always takes the whole screen
+  const fs = FS.on && open, max = st.dockR >= 0.999, full = fs || max || ph;
+  tog($('.app'), 'fs', fs || ph);
+  if (PHEL.hidden !== (!PH.on || open)) PHEL.hidden = !PH.on || open;
   const fh = Math.max(200, Math.round(WH * st.dockR) - 34);
   const ch = open ? (full ? 0 : Math.max(0, WH - fh - 34)) : WH;
   WORK.style.setProperty('--ch', ch + 'px');
@@ -6442,7 +6525,7 @@ function layoutDock() {
   att($('#bArr'), 'aria-pressed', isArr); att($('#bMix'), 'aria-pressed', isMix); leanButtons();
   if (isMix) mixSlow(); else if (MX.T.size || MX.an) mixUnplug();   // the Mixer listens only while it is open
   if (isArr) { arrDirty = true; render(); }
-  CV.style.visibility = ch < 2 ? 'hidden' : '';
+  CV.style.visibility = ch < 2 || PH.on ? 'hidden' : '';   // the phone view covers it: no need to draw it
   for (const d of DL) if (FR[d.id]) tog(FR[d.id], 'on', d.id === st.open);
   for (const id in NODES) tog(NODES[id].el, 'open', id === st.open);
   if (isMix) { txt($('#dockName'), 'Mixer'); txt($('#dockMeta'), mixMeta()); }
@@ -8402,6 +8485,7 @@ function wireLevel(id) {
 let lastPk = 0;
 function renderSlow(now) {
   dirty = false;
+  if (PH.on) phSlow();
   if (st.open === MIX_ID) mixSlow();
   const pb = $('#bPlay'); att(pb, 'aria-pressed', H.playing); txt(pb, H.playing ? 'Playing' : 'Play');
   for (const d of DL) {
@@ -9202,7 +9286,205 @@ function visFrame(t, dt) {
   arrFrame(t);
   laneFrame();
   if (st.open === MIX_ID) mixFrame(t, dt);
+  if (PH.on && !PHEL.hidden) phFrame(t, dt);
 }
+
+/* ---------- phone view ----------
+   A small touch screen gets one column of big controls instead of the canvas: transport and tempo, a card per machine
+   (launch, mute, solo, level, Throw, Open), the scenes, the Master's loudness and Mix level, Rec and its takes. It drives the
+   same engine as the canvas (launch, stripMute, mixPut …), so both views always agree; the canvas stays loaded underneath
+   and the full rack is one tap away. An open machine fills the screen (layoutDock), and Close comes back here.
+   Auto on a narrow touch screen; the choice to switch is remembered (ant.phone); ?phone=1 / ?phone=0 force it. */
+const PHQ = matchMedia('(max-width: 640px) and (pointer: coarse)');
+function phPref() { try { const v = localStorage.getItem('ant.phone'); return v === '1' ? true : v === '0' ? false : null; } catch (e) { return null; } }
+function phWant() {
+  const u = new URLSearchParams(location.search).get('phone');
+  if (u === '1') return true; if (u === '0') return false;
+  const p = phPref(); return p == null ? PHQ.matches : p;
+}
+function setPhone(on, remember) {
+  if (remember) { try { localStorage.setItem('ant.phone', on ? '1' : '0'); } catch (e) {} }
+  if (PH.on === on && (!on || PH.top)) return;
+  PH.on = on;
+  tog($('.app'), 'phone', on);
+  if (on) {
+    hideMenu(); hidePick();
+    if (st.open === MIX_ID || st.open === ARR_ID) { st.open = ''; save(); }
+    if (FS.on) exitFS();
+    if (!PH.top) phBuild();
+    PH.sig = ''; phSlow();
+    PHEL.scrollTop = 0;
+  }
+  CV.style.visibility = on ? 'hidden' : '';
+  layoutDock(); render();
+}
+const phMachines = () => DL.filter(d => st.nodes[d.id]);
+const phSig = () => phMachines().map(d => d.id + (d.frozen ? '*' : '')).join(',') + '|' + (st.nodes.dub ? 'd' : '') + (st.nodes.mst ? 'm' : '') + '|' +
+  (st.arr ? st.arr.scenes.map(s => s.id + ':' + s.name + ':' + s.col).join(',') : '') + '|' + rec.takes.length + '|' + PH.add;
+function phBuild() {
+  const T = PH.top = {};
+  const logo = $('.brand svg').cloneNode(true);
+  T.lu = el('span', { class: 'chip', hidden: '' }, '— LUFS');
+  T.pos = el('span', { class: 'chip' }, '—.—.—');
+  T.play = el('button', { class: 'btn solid', type: 'button', onclick: () => { ensureCtx(); H.playing ? stop() : play(); } }, 'Play');
+  T.stop = el('button', { class: 'btn', type: 'button', onclick: () => { ensureCtx(); stop(); } }, 'Stop');
+  T.rec = el('button', { class: 'btn recbtn', type: 'button', onclick: () => recButton() }, el('span', { class: 'dot' }), 'Rec');
+  T.bpm = el('div', { class: 'bpm', role: 'status', 'aria-label': 'Tempo' }, el('span', null, ''), el('small', null, 'BPM'));
+  const dn = el('button', { class: 'btn', type: 'button', 'aria-label': 'Tempo down 1 BPM', onclick: () => setTempo(Math.round(H.bpm) - 1) }, '−');
+  const up = el('button', { class: 'btn', type: 'button', 'aria-label': 'Tempo up 1 BPM', onclick: () => setTempo(Math.round(H.bpm) + 1) }, '+');
+  const tp = el('button', { class: 'btn tap', type: 'button', title: 'Tap the beat three times or more', onclick: () => tap() }, 'Tap');
+  PHEL.append(el('div', { class: 'phtop' },
+    el('div', { class: 'phb' }, logo, el('h1', null, 'Akoma Ntoaso'), el('span', { class: 'sp' }), T.lu, T.pos),
+    el('div', { class: 'phtr' }, T.play, T.stop, T.rec),
+    el('div', { class: 'phtp' }, dn, T.bpm, up, tp)));
+  PH.body = el('div');
+  PHEL.append(PH.body);
+}
+function phSec(label, ...right) { return el('div', { class: 'phsec' }, el('span', null, label), el('span', { class: 'sp' }), ...right); }
+function phCard(d) {
+  const x = PH.x[d.id] = { d }, c = d.c, k = 'm:' + d.id + ':vol';
+  x.root = el('div', { class: 'phm', role: 'group', 'aria-label': d.name });
+  x.led = el('span', { class: 'led' });
+  x.nm = el('button', { class: 'phn', type: 'button', title: 'Open ' + d.name, onclick: () => phOpen(d) }, el('b', null, d.name), el('i', null, d.code + ' · ' + d.kind));
+  x.open = el('button', { class: 'btn sm', type: 'button', onclick: () => phOpen(d) }, 'Open');
+  x.rm = el('button', { class: 'btn sm phx', type: 'button', 'aria-label': 'Remove ' + d.name, onclick: () => { removeNode(d.id); PH.sig = ''; phSlow(); } }, 'Remove');
+  x.st = el('div', { class: 'phst' }, '');
+  x.meter = el('div', { class: 'meter', 'aria-hidden': 'true' }, x.mi = el('i'), x.mb = el('b'));
+  x.launch = el('button', { class: 'btn launch', type: 'button', onclick: () => (d.aud ? armToggle(d) : launch(d)) }, '—');
+  x.m = el('button', { class: 'ms m', type: 'button', 'aria-label': 'Mute ' + d.name, onclick: () => stripMute({ ty: 'machine', id: d.id, d }) }, 'M');
+  x.s = el('button', { class: 'ms s', type: 'button', 'aria-label': 'Solo ' + d.name, onclick: () => stripSolo({ ty: 'machine', id: d.id, d }) }, 'S');
+  const row = el('div', { class: 'phr' + (st.nodes.dub ? ' thr' : '') }, x.launch, x.m, x.s);
+  if (st.nodes.dub) row.append(throwBtn(d));
+  x.r = el('input', { type: 'range', min: 0, max: 1, step: 0.001, 'aria-label': d.name + ' level' });
+  x.out = el('output', null, '');
+  const get = mixGet(k, () => c.vol);
+  x.r.value = get(); setP(x.r);
+  x.r.oninput = () => { mixPut(k, +x.r.value, v => { c.vol = v; applyMix(); save(); }); setP(x.r); txt(x.out, dbTxt(+x.r.value)); x.r._held = performance.now(); };
+  x.r.onchange = () => auUntouch(k);
+  x.sync = () => { if (performance.now() - (x.r._held || 0) < 250) return; const v = get(); if (+x.r.value !== v) { x.r.value = v; setP(x.r); } txt(x.out, dbTxt(v)); };
+  x.root.append(el('div', { class: 'phh' }, x.led, x.nm, x.rm, x.open), x.st, x.meter, row, el('div', { class: 'phf' }, x.r, x.out));
+  return x.root;
+}
+function phOpen(d) {
+  if (d.frozen) { toast(d.name + ' is frozen. Unfreeze it from the full rack (Full rack, then its Unfreeze button).'); return; }
+  if (!d.loaded) return;
+  openMachine(d.id);
+}
+function phAddList() {
+  const box = el('div', { class: 'phadd' });
+  const put = (label, meta, fn) => box.append(el('button', { type: 'button', onclick: () => { fn(); PH.add = false; PH.sig = ''; phSlow(); } }, el('b', null, label), el('i', null, meta)));
+  for (const d of DEVS) {
+    if (d.aud || d.base) continue;
+    if (!st.nodes[d.id]) { put(d.name, d.code + ' · ' + d.kind, () => addNode(d.id)); continue; }
+    const k = freeCopy(d.id);
+    if (k) put(D[k] ? D[k].name : d.name + ' ' + k.split('_')[1], 'Another ' + d.name + ' · patterns of its own', () => addCopy(d.id, ''));
+  }
+  if (DEVS.some(d => d.aud && !st.nodes[d.id])) put('Audio track', 'Mic, line or a file', () => addNode('audio'));
+  if (!st.nodes.verb) put('Reverb', 'One shared room for every machine', () => addNode('verb'));
+  if (!st.nodes.dub) put('Dub Delay', 'Shared tape echo · Throw on every card', () => addNode('dub'));
+  if (!st.nodes.mst) put('Master', 'Glue · tape · loudness on the Output', () => addNode('mst'));
+  return box;
+}
+function phTakes() {
+  const box = el('div', { class: 'phtk' });
+  if (!rec.takes.length) box.append(el('p', { class: 'empty' }, 'Tap Rec to record. Takes land here: the mix plus a stem per machine.'));
+  for (const tk of rec.takes) {
+    const sv = el('button', { class: 'btn sm solid', type: 'button', onclick: () => saveTake(tk) }, 'Save');
+    const rm = el('button', { class: 'btn sm', type: 'button', 'aria-label': 'Remove ' + tk.name, onclick: () => { rec.takes = rec.takes.filter(t => t !== tk); renderTakes(); PH.sig = ''; phSlow(); } }, '×');
+    box.append(el('div', { class: 'take' }, el('b', null, tk.name + ' · ' + plural(tk.bars, 'bar')), el('div', { class: 'acts' }, sv, rm),
+      el('span', null, tk.bpm + ' BPM · ' + tk.dur.toFixed(1) + ' s · ' + (tk.blob.size / 1048576).toFixed(1) + ' MB')));
+  }
+  return box;
+}
+function phList() {
+  const B = PH.body; B.textContent = '';
+  for (const k in PH.x) delete PH.x[k];
+  PH.sc = null; PH.mst = null;
+  const L = phMachines();
+  const addB = el('button', { class: 'btn sm' + (PH.add ? ' solid' : ''), type: 'button', onclick: () => { PH.add = !PH.add; PH.sig = ''; phSlow(); } }, PH.add ? 'Done' : '+ Add');
+  const edB = el('button', { class: 'btn sm', type: 'button', 'aria-pressed': String(PH.edit), onclick: () => { PH.edit = !PH.edit; tog(PHEL, 'edit', PH.edit); att(edB, 'aria-pressed', PH.edit); } }, 'Edit');
+  B.append(phSec('Machines · ' + L.length, edB, addB));
+  if (PH.add) B.append(phAddList());
+  const list = el('div', { class: 'phl' });
+  if (!L.length) list.append(el('p', { class: 'empty' }, 'No machines yet. Tap + Add.'));
+  for (const d of L) list.append(phCard(d));
+  B.append(list);
+  // scenes: tap one and every machine jumps to its pattern on the next bar (or starts the rack)
+  if (st.arr && st.arr.scenes.length) {
+    B.append(phSec('Scenes'));
+    PH.sc = el('div', { class: 'phsc' });
+    for (const sc of st.arr.scenes) { const b = el('button', { type: 'button', style: '--c:' + SCOL[sc.col % SCOL.length], onclick: () => launchScene(sc.id) }, sc.name); b._id = sc.id; PH.sc.append(b); }
+    B.append(PH.sc);
+  }
+  // master: loudness after the Master and the Mix level
+  B.append(phSec('Master'));
+  const X = PH.mst = {};
+  X.r = el('input', { type: 'range', min: 0, max: 1, step: 0.001, 'aria-label': 'Mix level' });
+  X.out = el('output', null, '');
+  const get = mixGet('out:vol', () => st.master);
+  X.r.value = get(); setP(X.r);
+  X.r.oninput = () => { mixPut('out:vol', +X.r.value, v => { st.master = v; applyMix(); save(); }); setP(X.r); txt(X.out, dbTxt(+X.r.value)); X.r._held = performance.now(); };
+  X.r.onchange = () => auUntouch('out:vol');
+  X.sync = () => { if (performance.now() - (X.r._held || 0) < 250) return; const v = get(); if (+X.r.value !== v) { X.r.value = v; setP(X.r); } txt(X.out, dbTxt(v)); };
+  X.meter = el('div', { class: 'meter', 'aria-hidden': 'true' }, X.mi = el('i'), X.mb = el('b'));
+  const parts = [];
+  if (st.nodes.mst) parts.push(el('div', { class: 'lu' }, X.luN = el('b', null, '−∞'), el('small', null, 'LUFS · short-term')));
+  parts.push(X.meter, el('div', { class: 'lbl' }, 'Mix'), el('div', { class: 'phf' }, X.r, X.out));
+  B.append(el('div', { class: 'phmst' }, ...parts));
+  B.append(phSec('Takes'), phTakes());
+  // the rest of the rack
+  const lean = el('button', { class: 'btn', type: 'button', onclick: () => setLean(!st.lean) }, 'Lean');
+  const sup = el('button', { class: 'btn', type: 'button', onclick: () => setSup(!st.sup) }, 'Super lean');
+  const th = el('button', { class: 'btn', type: 'button', onclick: () => setTheme(THEMES[(THEMES.indexOf(theme) + 1) % 3]) }, '');
+  const full = el('button', { class: 'btn solid', type: 'button', onclick: () => setPhone(false, true) }, 'Full rack');
+  PH.more = { lean, sup, th };
+  B.append(phSec('Rack'), el('div', { class: 'phmore' }, lean, sup, th, full),
+    el('p', { class: 'phnote' }, 'Wiring, effects, the Arranger and the Mixer live in the full rack. Lean or Super lean helps a phone keep up.'));
+  tog(PHEL, 'edit', PH.edit);
+}
+// every 120 ms or on a change
+function phSlow() {
+  if (!PH.top) return;
+  const sg = phSig(); if (sg !== PH.sig) { PH.sig = sg; phList(); }
+  const T = PH.top;
+  txt(T.play, H.playing ? 'Playing' : 'Play'); att(T.play, 'aria-pressed', H.playing);
+  txt(T.bpm.firstChild, H.bpm.toFixed(1));
+  const rb = $('#bRec'); dat(T.rec, 'st', rb.dataset.st || 'idle'); if (T.rec._t !== rb.textContent) { T.rec._t = rb.textContent; T.rec.replaceChildren(el('span', { class: 'dot' }), rb.textContent); }
+  for (const id in PH.x) {
+    const x = PH.x[id], d = x.d; if (!d.loaded) { txt(x.st, 'Loading…'); continue; }
+    const s = stripState(d), air = onAir(d.id);
+    txt(x.launch, s.label); dat(x.launch, 'st', s.st);
+    const dis = d.aud ? !d.adapter : !d.adapter || !d.c.sync || !!(d.vOff && d.vOff()) || (!H.playing && arrOn()); if (x.launch.disabled !== dis) x.launch.disabled = dis;
+    txt(x.st, air ? s.text : s.text + ' · not wired to Output'); tog(x.st, 'warn', (!air && (!!d.adapter || !!d.frozen)) || !!s.warn);
+    cls(x.led, 'led' + (s.led ? ' ' + s.led : ''));
+    att(x.m, 'aria-pressed', d.c.mute); att(x.s, 'aria-pressed', d.c.solo);
+    tog(x.m, 'q', mixPending('m:' + id)); tog(x.s, 'q', mixPending('s:' + id));
+    txt(x.open, d.frozen ? 'Frozen' : 'Open'); x.open.disabled = !!d.frozen;
+    tog(x.root, 'dim', muteF(d) === 0);
+    x.sync();
+  }
+  if (PH.sc) for (const b of PH.sc.children) { tog(b, 'on', SCN.cur === b._id); tog(b, 'q', !!(SCN.pend && SCN.pend.id === b._id && !SCN.pend.sent)); }
+  if (PH.mst) PH.mst.sync();
+  if (PH.more) { att(PH.more.lean, 'aria-pressed', st.lean); att(PH.more.sup, 'aria-pressed', st.sup); txt(PH.more.th, 'Theme: ' + theme[0].toUpperCase() + theme.slice(1)); }
+}
+// every visible frame: meters, position, loudness
+function phFrame(t, dt) {
+  const T = PH.top; if (!T) return;
+  if (H.ctx) {
+    for (const id in PH.x) { const x = PH.x[id], d = x.d; meter('ph:' + id, x, dt, d.ch && !d.asleep ? d.ch.an : null); }
+    if (PH.mst) meter('ph:@out', PH.mst, dt, M.an);
+  }
+  const p = H.playing && H.ctx ? heardPos() : -1;
+  txt(T.pos, p < 0 ? '—.—.—' : (Math.floor(p / 16) + 1) + '.' + (Math.floor((p % 16) / 4) + 1) + '.' + (Math.floor(p % 4) + 1)); tog(T.pos, 'hot', p >= 0);
+  const on = !!(H.ctx && M.ins);
+  if (T.lu.hidden === on) T.lu.hidden = !on;
+  if (on && t - (T.luT || 0) > 150) {
+    T.luT = t; const L = luNow().s, n = luNum(L);
+    txt(T.lu, n + ' LUFS'); if (PH.mst && PH.mst.luN) txt(PH.mst.luN, n);
+  }
+}
+$('#bPhone').onclick = () => setPhone(true, true);
+PHQ.addEventListener('change', () => { if (phPref() == null && !new URLSearchParams(location.search).has('phone')) setPhone(PHQ.matches); });
 
 /* ---------- wiring the page ---------- */
 // a session that was opened before this reload and could not all be stored
@@ -9282,6 +9564,7 @@ for (const d of DL) if (st.nodes[d.id]) { d.c.sync = hasWire('clock', d.id); if 
 buildWires(); updatePorts();
 applyCam();
 renderTempo(); renderSlow(0);
+if (phWant()) setPhone(true);
 requestAnimationFrame(frame);
 })();
 </script>
