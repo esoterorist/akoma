@@ -720,7 +720,7 @@ function load(){const d={bpm:124,oct:3,view:'wave',name:'Init',user:Array(8).fil
     if(Array.isArray(s.user))for(let i=0;i<8;i++)d.user[i]=s.user[i]&&typeof s.user[i]==='object'?s.user[i]:null;
     Object.assign(d.P,s.P||{});d.P.hold=0;fix(d.P);return d}catch(e){return fresh()}}
 const S=load();
-let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{try{const o=JSON.parse(JSON.stringify(S));o.P.hold=0;localStorage.setItem(LS,JSON.stringify(o))}catch(e){}},400)}
+let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{const o=JSON.parse(JSON.stringify(S));o.P.hold=0;localStorage.setItem(LS,JSON.stringify(o))}catch(e){}},400)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{const o=JSON.parse(JSON.stringify(S));o.P.hold=0;localStorage.setItem(LS,JSON.stringify(o))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 const U={playing:false,vu:null,vuT:0,down:new Map(),store:false,hist:[],sqU:[],page:0,sel:0,follow:true,dh:[],di:-1,sqI:-1,sqB:-1,tr:0,cue:null,clip:null,prevGate:'notes',aud:null};
 const A={ctx:null,send:null,starting:null};
 function status(t){$('#status').textContent=t||''}

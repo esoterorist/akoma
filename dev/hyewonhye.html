@@ -2151,7 +2151,9 @@ let clip = null, held = null; // held = step index open in step edit
 
 /* ---------- storage ---------- */
 let saveT = 0;
-function markDirty(){ clearTimeout(saveT); saveT = setTimeout(save,700); }
+function markDirty(){ clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; save(); },700); }
+// an edit still waiting to be saved is kept when the rack takes this machine off or reloads
+addEventListener('pagehide', () => { if (saveT) { clearTimeout(saveT); saveT = 0; save(); } });
 function save(){
   try{ localStorage.setItem(STORE, JSON.stringify({v:1, patterns:S.patterns.map(serPattern), pi:S.pi, bank:S.bank, bpm:S.bpm, song:S.song, master:S.master,
     set:{tempoLock:S.tempoLock, haptics:S.haptics, buffer:S.buffer, ribbon:S.ribbon, kb:S.kb, exp:S.exp}})); }catch(e){}

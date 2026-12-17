@@ -308,8 +308,10 @@
   S.changed = function () {
     listeners.forEach(fn => fn());
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(S.save, 500);
+    saveTimer = setTimeout(() => { saveTimer = null; S.save(); }, 500);
   };
+  // an edit still waiting to be saved is kept when the rack takes this machine off or reloads
+  addEventListener('pagehide', () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; S.save(); } });
   S.save = function () {
     try { localStorage.setItem(C.STORAGE_KEY + (window.RACK ? '.rack' : ''), JSON.stringify(S.project)); } catch (e) { /* storage unavailable */ }
   };

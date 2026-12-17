@@ -439,7 +439,7 @@ class Engine{
     q.cnt=0;q.lc=0;q.base=0;q.tot=0;q.cyc=0;q.pre=true;q.queued=-1;q.cueF=null;q.pos16=0;q.hist=[];
     q.pv={snd:false,sld:false,relF:0};q.stepLen=this.sr*60/S.bpm/4;q.nextTick=this.frame+64;this.evq=[];this.lk={};this.upd();
     this.emit({t:'patsw',i:q.cur,cpos:q.cpos})}
-  stop(){const q=this.q;q.playing=false;this.evq=[];this.v.a.gate=false;q.pv.snd=false;this.lk={};this.upd();q.info=null;
+  stop(){const q=this.q;q.playing=false;this.evq=[];if(this.niq)this.niq=this.niq.filter(m=>m.k!=='on');/* a note-on still queued from before Stop would sound after it, with its off already gone */this.v.a.gate=false;q.pv.snd=false;this.lk={};this.upd();q.info=null;
     if(this.ev&&this._on!=null){this.ev.push({p:q.pos16,k:'off',n:this._on});this._on=null}
     const tk=this.take;if(tk.pend){tk.st=0;tk.pend=false;this.special=-1;this.emit({t:'takeCancel'})}
     else if(tk.st>=2){const bar=16*q.stepLen;tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);this.special=tk.endF;tk.st=3}
@@ -804,7 +804,7 @@ const U={page:0,follow:true,sel:0,tab:'step',vtab:'main',rec:false,quant:true,km
   playing:false,pos:null,posDirty:true,undo:[],redo:[],motArm:false,take:null,takeSt:0,takeSnap:null,clip:null,tr:0,keysDown:new Set(),
   drag:null,paint:null,patDirty:false,lockDrag:false,filtDirty:true,cpos:0,live:{}};
 const A={ctx:null,send:null,mode:'',an:null,dl:undefined,busy:false,starting:null,sr:48000};
-let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}
+let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 const P=()=>S.patterns[S.cur];
 const kbBase=()=>36+12*U.kbOct;
 function hasContent(p){for(let i=0;i<p.L.g;i++)if(p.g[i].g==='n')return true;for(const k of['bd','ch','oh'])for(let i=0;i<p.L[k];i++)if(p[k][i])return true;return false}

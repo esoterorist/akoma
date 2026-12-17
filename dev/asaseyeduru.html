@@ -660,7 +660,7 @@ function loadState(){try{const s=JSON.parse(localStorage.getItem(LS)||'null');if
 let S=loadState()||defaultState();
 const U={playing:false,pos:-1,ppat:0,page:0,follow:true,rec:false,quant:true,edit:false,es:-1,queued:-1,roll:false,rollLatch:false,undo:[],clip:null,held:new Map(),lane:[false,false],sv:[.5,.5]};
 const A={ctx:null,send:null,an:null,buf:null,mode:'',nout:false,dl:undefined};
-let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}
+let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 function status(t,err){const s=$('#status');s.textContent=t||'';s.classList.toggle('err',!!err)}
 const pat=()=>S.pats[S.cur];
 

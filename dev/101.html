@@ -482,7 +482,10 @@ try{
 P.hold=0;
 const ui={play:false,rec:false};
 let saveT=0;
-function save(){clearTimeout(saveT); saveT=setTimeout(()=>{try{localStorage.setItem(window.RACK?'v101.rack':'v101',JSON.stringify({P,seq,patch,name:pname,c:caseC}));}catch(e){}},400);}
+const saveNow=()=>{try{localStorage.setItem(window.RACK?'v101.rack':'v101',JSON.stringify({P,seq,patch,name:pname,c:caseC}));}catch(e){}};
+function save(){clearTimeout(saveT); saveT=setTimeout(()=>{saveT=0;saveNow();},400);}
+// an edit still waiting to be saved is kept when the rack takes this machine off or reloads
+addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;saveNow();}});
 
 /* ===================== Audio setup ===================== */
 let ctx=null, node=null, core=null, sp=null, an=null, ready=false, userOff=false, silentEl=null; const queue=[];

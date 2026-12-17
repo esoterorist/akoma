@@ -271,7 +271,7 @@
     ui();
   }
   async function onSdp(d) {
-    const pc = L.pc; if (!pc) return;
+    const pc = L.pc; if (!pc || !d || typeof d.sdp !== 'string') return;
     const collide = d.type === 'offer' && (L.makingOffer || pc.signalingState !== 'stable');
     if (!L.polite && collide) return;
     try {
@@ -297,35 +297,38 @@
   }
 
   /* ---------- messages ---------- */
+  const fin = v => typeof v === 'number' && isFinite(v);
   function onMsg(m) {
+    if (!m || typeof m !== 'object') return;
     switch (m.c) {
       case 'sdp': onSdp(m.d); break;
       case 'ice': if (L.pc && m.d) L.pc.addIceCandidate(m.d).catch(() => {}); break;
-      case 'ping': send({ c: 'pong', a: m.a, b: wall() }); break;
-      case 'pong': { const c = wall(), rtt = c - m.a; L.samples.push({ rtt, off: m.b - (m.a + c) / 2 }); if (L.samples.length > 12) L.samples.shift();
+      case 'ping': if (fin(m.a)) send({ c: 'pong', a: m.a, b: wall() }); break;
+      case 'pong': { if (!fin(m.a) || !fin(m.b)) break; const c = wall(), rtt = c - m.a; L.samples.push({ rtt, off: m.b - (m.a + c) / 2 }); if (L.samples.length > 12) L.samples.shift();
         const best = L.samples.reduce((x, y) => (y.rtt < x.rtt ? y : x)); L.off = best.off; L.rtt = L.samples.reduce((s, x) => s + x.rtt, 0) / L.samples.length; ui(); break; }
       case 'hello':
-        L.peer.playing = !!m.playing; L.peer.outLat = m.outLat || 0;
+        L.peer.playing = !!m.playing; L.peer.outLat = fin(m.outLat) ? m.outLat : 0;
         // one tempo for both: the host's, unless only the guest is playing
-        if (L.role === 'guest' && !H.playing && isFinite(m.bpm)) A.tempo(m.bpm);
+        if (L.role === 'guest' && !H.playing && fin(m.bpm)) A.tempo(m.bpm);
         sendStreams(); break;
       case 'state':
-        L.peer.playing = !!m.playing; if (isFinite(m.outLat)) L.peer.outLat = m.outLat;
+        L.peer.playing = !!m.playing; if (fin(m.outLat)) L.peer.outLat = m.outLat;
         if (m.a && H.playing) driftCheck(m.a);
         ui(); break;
       case 'play':
         if (H.playing) { sendState(); break; }
-        if (isFinite(m.bpm)) A.tempo(m.bpm);
+        if (fin(m.bpm)) A.tempo(m.bpm);
+        if (!fin(m.at)) break;
         quietly(() => A.play({ p: 0, t: () => ctxAt(theirs(m.at)) }));
         break;
       case 'anchorReq': if (H.playing) send({ c: 'anchor', a: anchor() }); else send({ c: 'state', playing: false, bpm: H.bpm, outLat: outLat() }); break;
       case 'anchor':
-        if (H.playing || !m.a) break;
-        if (isFinite(m.a.bpm)) A.tempo(m.a.bpm);
+        if (H.playing || !m.a || !fin(m.a.at) || !fin(m.a.p)) break;
+        if (fin(m.a.bpm)) A.tempo(m.a.bpm);
         quietly(() => A.play({ p: m.a.p, t: () => ctxAt(theirs(m.a.at)) }));
         break;
       case 'stop': if (H.playing) quietly(() => A.stop()); break;
-      case 'tempo': if (isFinite(m.v)) A.tempo(m.v, m.p); break;
+      case 'tempo': if (fin(m.v)) A.tempo(m.v, fin(m.p) ? m.p : null); break;
       case 'streams': L.streams = m.s || {}; relabel(); break;
       case 'chat': addChat('them', String(m.t || '').slice(0, 500)); break;
       case 'bye': toast('The other rack left.'); hang(); break;
@@ -358,13 +361,16 @@
     send({ c: 'streams', s });
   }
   async function startMic() {
-    if (!linked() || L.mic) return;
+    if (!linked() || L.mic || L.micBusy) return;
+    L.micBusy = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!linked() || !L.pc || L.mic) { stream.getTracks().forEach(t => t.stop()); return; }
       const t = stream.getAudioTracks()[0]; try { t.contentHint = 'speech'; } catch (e) {}
       L.mic = { stream, sender: L.pc.addTrack(t, stream) };
       sendStreams();
     } catch (e) { toast('No microphone: ' + (e && e.name === 'NotAllowedError' ? 'permission was refused.' : (e && e.message) || 'not available here.')); }
+    finally { L.micBusy = false; }
     ui();
   }
   function stopMic() {
@@ -374,14 +380,17 @@
     L.mic = null; sendStreams(); ui();
   }
   async function startCam() {
-    if (!linked() || L.cam) return;
+    if (!linked() || L.cam || L.camBusy) return;
+    L.camBusy = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } });
+      if (!linked() || !L.pc || L.cam) { stream.getTracks().forEach(t => t.stop()); return; }
       const t = stream.getVideoTracks()[0];
       L.cam = { stream, sender: L.pc.addTrack(t, stream) };
       tune(L.cam.sender, 800000);
       sendStreams();
     } catch (e) { toast('No camera: ' + (e && e.name === 'NotAllowedError' ? 'permission was refused.' : (e && e.message) || 'not available here.')); }
+    finally { L.camBusy = false; }
     ui();
   }
   function stopCam(silent) {

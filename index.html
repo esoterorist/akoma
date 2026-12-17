@@ -1198,6 +1198,7 @@ function freeCopy(base) {
   return '';
 }
 function newCopy(base, from) {
+  if (from) flushMachine(D[from]);   // Duplicate copies what is saved: the source's last edit first
   const id = freeCopy(base);
   if (!id) return '';
   if (!D[id]) {
@@ -2891,6 +2892,8 @@ function loadMachine(d) {
   f.addEventListener('load', () => themeFrame(f));
   if (H.ctx && !d.ch) makeCh(d);
 }
+// a machine's page saves an edit it is still holding back (its pagehide handler), before it goes or is copied
+function flushMachine(d) { try { if (d && d.win) d.win.dispatchEvent(new Event('pagehide')); } catch (e) {} }
 function unloadMachine(d) {
   if (!d.loaded) return;
   unlisten(d.id);
@@ -2912,6 +2915,7 @@ function unloadMachine(d) {
   }
   d.pull.clear();
   if (d.killProxy) d.killProxy();
+  flushMachine(d);
   const f = FR[d.id];
   if (f) { try { f.src = 'about:blank'; } catch (e) {} f.remove(); delete FR[d.id]; }
   Object.assign(d, { loaded: false, adapter: null, win: null, rafWin: null, proxy: null, ready: false, prepP: null, q: null, lat: [], latF: 0, asleep: true, vOff: null, fxFn: null, fxOn: null });
@@ -2934,7 +2938,7 @@ async function play(opt) {
   const gen = ++playGen, live = () => H.playing && gen === playGen;   // a Stop (and a new Play) while this one waits cancels it
   // until bar 1 is placed, a provisional map puts it a little ahead: a launch, a scene or Rec pressed meanwhile queues onto
   // bar 1, and the click waits for it (the map from the last Stop would put them at "seconds since Stop")
-  H.map.reset(0, ctx.currentTime + 60, H.bpm); metro.p = 0;   // far enough that no prep or count-in reaches it
+  H.map.reset(0, ctx.currentTime + 60, H.bpm); metro.p = 0; M.pre = true;   // far enough that no prep or count-in reaches it
   AUD.e0 = null; AUD.last = 0; AUD.badT = 0;
   luReset();   // integrated loudness and peaks count from Play
   // song mode: the Arranger decides who plays; otherwise every armed machine on the Clock starts on bar 1
@@ -2950,7 +2954,7 @@ async function play(opt) {
   if (opt) {
     let ta = opt.t(); const pa = opt.p || 0;
     if (!isFinite(ta)) ta = t0;
-    H.map.reset(pa, ta, H.bpm);
+    H.map.reset(pa, ta, H.bpm); M.pre = false;
     let ps = pa;
     if (ta < ctx.currentTime + 0.05) ps = Math.ceil(H.map.posAt(ctx.currentTime + 0.5) / 16 - 1e-9) * 16;
     t0 = H.map.timeAt(ps);
@@ -2973,7 +2977,7 @@ async function play(opt) {
     M.cin = false;
     if (t0 < ctx.currentTime + 0.05) t0 = ctx.currentTime + 0.15;
   }
-  H.map.reset(0, t0, H.bpm);
+  H.map.reset(0, t0, H.bpm); M.pre = false;
   DL.forEach(relink);
   sendMaps();
   if (song) { songBegin(0, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(0); }
@@ -2999,7 +3003,7 @@ function stop() {
   auStop();
   notesStop();
   SCN.cur = ''; SCN.pend = null;
-  H.playing = false; playGen++;
+  H.playing = false; playGen++; M.pre = false;
   Object.assign(SONG, { run: false, pend: null, end: null, next: null }); AX.nowId = null;
   DL.forEach(d => { d.q = null; if (d.adapter && d.c.sync) { try { if (d.adapter.playing()) d.adapter.stop(); } catch (e) { console.error(e); } } });
   if (ctx) { H.map.reset(0, ctx.currentTime, H.bpm); DL.forEach(relink); sendMaps(); }
@@ -3061,8 +3065,13 @@ function tempoApply(v, p) {
   H.bpm = v;
   if (H.ctx) {
     const now = H.ctx.currentTime;
-    if (H.playing) H.map.push(p != null ? p : Math.ceil(H.map.posAt(now + 0.25)), v);
-    else H.map.reset(0, now, v);
+    if (H.playing) {
+      const pp = p != null ? p : Math.ceil(H.map.posAt(now + 0.25));
+      H.map.push(pp, v);
+      // clips (and frozen machines) already playing change speed on the same 16th, so they stay on the grid
+      const tT = Math.max(now, H.map.timeAt(pp) + (M.lat || 0));
+      for (const e of CLP.on.values()) if (e.k && (!e.stopT || e.stopT > tT)) { let r = e.k / (15 / v); if (Math.abs(r - 1) < 2e-4) r = 1; for (const x of e.srcs) try { x.src.playbackRate.setValueAtTime(r, tT); } catch (err) {} }
+    } else H.map.reset(0, now, v);
   } else H.map.reset(0, 0, v);
   DL.forEach(d => { if (d.adapter && d.c.sync) applyTempo(d); });
   sendMaps(); sendFx('dub');
@@ -3286,7 +3295,8 @@ function carryN(key, k) {
   for (let j = k - 1; j >= 0; j--) { const P = ptsOf(j, key); if (P) { const N = secLen(j); let q = P[P.length - 1]; for (let i = P.length - 1; i >= 0 && P[i][0] > N; i--) q = P[i - 1] || P[0]; return q[1]; } }
   const sp = AUS(key); return sp ? sp.nor(sp.get()) : 0;
 }
-const secN = (key, k, x) => { const P = ptsOf(k, key), sp = AUS(key); return P ? ptVal(P, x, !!(sp && sp.disc)) : carryN(key, k); };
+// points past the section's end (it was shortened) are kept, but neither drawn nor played
+const secN = (key, k, x) => { let P = ptsOf(k, key); const sp = AUS(key); if (P && P[P.length - 1][0] > secLen(k)) { const N = secLen(k); P = P.filter(q => q[0] <= N); if (!P.length) P = null; } return P ? ptVal(P, x, !!(sp && sp.disc)) : carryN(key, k); };
 function valN(key, pp) { const pt = songPt(pp); return pt ? secN(key, pt.k, pt.x) : null; }
 const laneHas = key => st.arr.secs.some(s => s.au && s.au[key] && s.au[key].length);
 // every sample point between p0 and p1: the 32nd grid, each point, and both sides of each section line
@@ -3390,7 +3400,7 @@ function auTempo(now) {
   const n = valN('tempo', pN); if (n == null) return;
   const v = clamp(AUS('tempo').den(n), 40, 240);
   AU.val.tempo = v;
-  if (Math.abs(v - H.bpm) >= 0.05) tempoApply(v, pN);
+  if (Math.abs(v - H.bpm) >= 0.05) { tempoApply(v, pN); if (LNK.on()) LNK.tempo(v, pN); }   // a linked rack follows the lane too
 }
 // a group lets go: its params go back to their knobs (the caller runs applyMix when told true)
 function auRelease(g, defer) {
@@ -3398,7 +3408,11 @@ function auRelease(g, defer) {
   AU.act.delete(g);
   const keys = a.keys || [g];
   for (const k of keys) { const f = FD[k], sp0 = AUS(k); if (f && sp0 && f.isConnected) f._set(sp0.get()); }   // its knob shows where you left it again
-  if (g === 'tempo') { AU.tp = -1; delete AU.val.tempo; if (H.bpm !== st.bpm) tempoApply(st.bpm); return false; }
+  if (g === 'tempo') {
+    AU.tp = -1; delete AU.val.tempo;
+    if (H.bpm !== st.bpm) { const lp = H.playing && H.ctx && LNK.on() ? Math.ceil(H.map.posAt(H.ctx.currentTime + 0.25 + LNK.lead())) : null; tempoApply(st.bpm, lp); if (LNK.on()) LNK.tempo(st.bpm, lp); }
+    return false;
+  }
   const now = H.ctx.currentTime, sp = AUS(keys[0]);
   for (const k of keys) delete AU.val[k];
   if (!sp) return false;
@@ -3460,7 +3474,8 @@ function auWrite(k, n, tap) {
     touchClose(T, secLen(T.sec));
     AU.touch[k] = T = touchOpen(k, pt.k, x, n);
   } else {
-    const P = st.arr.secs[T.sec].au[k];
+    const s0 = st.arr.secs[T.sec], P = s0 && s0.au && s0.au[k];
+    if (!P) { auUntouch(k); return; }   // the lane was cleared, or the section went, while the knob was held
     if (x > T.x) cutPts(P, T.x, x + 1e-6);
     putPt(P, x, n); T.x = x;
   }
@@ -4017,6 +4032,7 @@ function recButton() {
       if (!recFed()) { toast(st.nodes.mst && hasWire('mst', 'rec') ? 'Wire Output into the Master (or straight into Rec) to record.' : 'Wire Output into Rec to record.'); return; }
       if (!H.ctx.audioWorklet) { toast('This browser cannot record here (no AudioWorklet).'); return; }
       if (!M.rec && H.playing) { toast('The recorder is still starting. Press Rec again in a moment.'); return; }
+      if (H.playing && M.pre) { rec.state = 'armed'; toast('Armed. Recording starts on bar 1.'); break; }   // bar 1 is not placed yet: Play starts it there
       if (!H.playing) { rec.state = 'armed'; toast(arrOn() && st.recLen === 'song' ? 'Armed. Play records the song from ' + st.arr.secs[st.arr.sel].name + ' to the end.' : 'Armed. Recording starts on bar 1 when the rack plays.'); }
       else { const p = nextBarP(0.12); recBegin(H.map.timeAt(p), p); }
       break;
@@ -4034,7 +4050,7 @@ function recBegin(t, p) {
   const sr = H.ctx.sampleRate;
   const song = arrOn() && st.recLen === 'song';
   Object.assign(rec, { state: 'rec', t0: t, p0: p, bpm: Math.round(H.map.segP(p).bpm * 10) / 10, sr,   // the tempo on the take's first bar (a Tempo lane may already be ahead of it)
-    endP: song ? null : (st.recLen ? p + st.recLen * 16 : null), endSent: false, stems: st.stems, song });
+    endP: song ? null : (typeof st.recLen === 'number' && st.recLen > 0 ? p + st.recLen * 16 : null), endSent: false, stems: st.stems, song });
   rec.latF = M.latF;
   rec.mD = M.ins ? MST_LAT : 0;   // the Master chain holds the mix back: the take starts on its bar line, the stems wait for it
   tapOn();
@@ -6659,7 +6675,7 @@ function clipStart(sg, now) {
     src.start(tS, ph / au.len * dur);
     srcs.push({ src, g });
   }
-  return { srcs, stopT: 0, seen: CLP.tick, m: c.m };
+  return { srcs, stopT: 0, seen: CLP.tick, m: c.m, k: dur / au.len };   // k: seconds of tape per 16th, for tempo changes while it plays
 }
 function gateSet(d, fn) { for (const n of [d.ch.in, d.ch.iRv, d.ch.iDl, d.ch.dIn]) if (n) try { fn(n.gain); } catch (e) {} }
 function clipTick(now) {
@@ -6898,7 +6914,7 @@ async function freeze(ids) {
   if (!tracks.length) { toast('Nothing to freeze: ' + no.join('; ') + '.'); return false; }
   const mb = frames * 8 / 1048576;
   if (mb > FZ_MAXMB) { toast('That is about ' + Math.round(mb) + ' MB of audio, more than a browser tab should hold. Freeze fewer machines, or a shorter song.'); return false; }
-  const R = FZ.run = { tracks, sav: { on: A.on, sel: A.sel }, total, left: 0, fin: false, no, endP: 0, names: tracks.map(t => t.d.name).join(', ') };
+  const R = FZ.run = { tracks, sav: { on: A.on, sel: A.sel, recLen: st.recLen, recPrev: st.recPrev }, total, left: 0, fin: false, no, endP: 0, names: tracks.map(t => t.d.name).join(', ') };
   for (const t of tracks) { R.left += t.regs.length; for (const g of t.regs) R.endP = Math.max(R.endP, g.e); }
   if (!R.left) { fzFinish(R); return true; }   // the tape already covers everything it plays: nothing to record
   A.on = true; A.sel = 0; CLP.rec = null; CLP.sel = null;
@@ -6935,6 +6951,7 @@ function fzTick(now) {
   if (now > H.map.timeAt(R.endP) + (M.lat || 0) + 4) fzAbort('The recording did not come back, so nothing was frozen. Try again.');
 }
 function fzRegStart(R, t, g, sF) {
+  if (FZ.run !== R) return;   // the run was cancelled (by an earlier stretch in this same tick): no recorder for it
   const ctx = H.ctx, d = t.d;
   Object.assign(g, { sF, state: 1, ch: { m: [], rv: [], dl: [] }, ns: [], hot: { rv: false, dl: false }, bpm: Math.round(H.map.segP(g.a).bpm * 10) / 10 });
   if (sF < Math.round(ctx.currentTime * ctx.sampleRate) + 256) { fzAbort('The recorder could not start on the bar, so nothing was frozen. Try again.'); return; }
@@ -7009,7 +7026,7 @@ function fzFinish(R) {
     done.push(d.name);
   }
   fzRebuild();
-  if (A) { if (!done.length) A.on = R.sav.on; A.sel = clamp(R.sav.sel, 0, Math.max(0, A.secs.length - 1)); }
+  if (A) { if (!done.length) { A.on = R.sav.on; st.recLen = R.sav.recLen; st.recPrev = R.sav.recPrev; } A.sel = clamp(R.sav.sel, 0, Math.max(0, A.secs.length - 1)); }
   fzChip(); save(); graphChanged();
   toast(done.length ? done.join(', ') + (done.length > 1 ? ' are' : ' is') + ' frozen: ' + plural(Math.round(bars * 100) / 100, 'bar') + ' of audio (' + (bytes / 1048576).toFixed(1) + ' MB), and unloaded. Song mode plays it. Unfreeze brings the machine back.' + (quiet.length ? ' ' + quiet.join(', ') + ' made no sound: left as it was.' : '')
     : quiet.join(', ') + ' made no sound in the song: nothing was frozen.');
@@ -7019,6 +7036,7 @@ function fzAbort(why) {
   FZ.run = null; R.fin = true;
   for (const t of R.tracks) for (const g of t.regs) { if (g.node) { g.node.port.onmessage = null; try { g.node.port.postMessage({ c: 'abort' }); } catch (e) {} fzFree(g); } g.ch = null; g.au = null; }
   const A = st.arr; if (A) { A.on = R.sav.on; A.sel = clamp(R.sav.sel, 0, Math.max(0, A.secs.length - 1)); }
+  st.recLen = R.sav.recLen; st.recPrev = R.sav.recPrev;   // the Rec length as it was before the freeze
   if (H.playing) stop();
   fzChip(); save(); arrDirty = true; render();
   toast(why || 'Freeze cancelled. Nothing was changed.');

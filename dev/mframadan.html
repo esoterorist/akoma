@@ -475,7 +475,7 @@ class Engine{
     q.stepLen=this.sr*60/S.bpm/4;q.nextTick=this.frame+64;this.evq=[];
     for(const C of this.cl){C.lk=null;C.note=0;this.winFor(C)}
     this.emit({t:'patsw',i:q.cur,cpos:q.cpos})}
-  stop(){const q=this.q;q.playing=false;this.evq=[];for(const C of this.cl){if(C.gate)this.logOff(C.i);C.gate=false}
+  stop(){const q=this.q;q.playing=false;this.evq=[];if(this.niq)this.niq=this.niq.filter(m=>m.k!=='on');/* a note-on still queued from before Stop would sound after it, with its off already gone */for(const C of this.cl){if(C.gate)this.logOff(C.i);C.gate=false}
     const tk=this.take;if(tk.st===1)tk.st=0;
     else if(tk.st===2||tk.st===3){const bar=16*q.stepLen;if(tk.startF>this.frame){tk.st=0;this.emit({t:'takeCancel'})}
       else{tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);tk.st=3}}
@@ -924,7 +924,7 @@ const U={page:0,follow:true,sel:0,tab:'step',ctab:'grain',rtab:0,rec:false,playi
   rp:null,rpDirty:true,winDirty:true,srcs:[],midi:null,dig:{},waveDrag:false};
 const A={ctx:null,send:null,mode:'',an:null,dl:undefined,busy:false,starting:null,sr:48000,node:null,lsn:null,vizOn:false};
 const RD=[null,null,null,null];   // reel data on the page: {L,R,sr,name,pk}
-let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}
+let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 const P=()=>S.patterns[S.cur];
 const C=()=>S.P.c[S.sel];
 

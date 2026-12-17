@@ -1098,7 +1098,7 @@ function fixState(s){const d=defaultState();if(!s||s.v!==1||!Array.isArray(s.pat
   for(const p of s.patterns){if(!p.acc)p.acc=Array(MAXS).fill(false);for(const tr of p.tracks){while(tr.steps.length<MAXS)tr.steps.push(null)}}
   return s}
 let S=loadState();
-let saveT=0;function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}
+let saveT=0;function save(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 
 const U={sel:0,step:null,page:0,tab:'track',mode:'toggle',follow:true,quant:true,rec:false,latch:false,rate:2,euc:{},clipP:null,clipT:null,
   exp:{range:'pattern',loops:4,tail:'ring',bits:24,sr:48000,master:true,stems:true,midi:true,kit:false,proj:true},resetArm:0};

@@ -984,7 +984,7 @@ function fixState(){const d=defState();for(const k in d)if(S[k]==null)S[k]=d[k];
   S.G=Object.assign(d.G,S.G);S.mix=Object.assign(d.mix,S.mix);S.exp=Object.assign(d.exp,S.exp);S.auto=Object.assign(d.auto,S.auto);
   S.bank=(S.bank||[]).concat(Array(16).fill(null)).slice(0,16);S.style=clamp(S.style|0,0,STYLES.length-1);
   if(!S.code||!S.I){const o={st:0,ch:25,lock:[0,0,0,0],seed:START_SEED};S.code=rollCode(null,o);S.I=genIdea(S.code);S.hist=[{code:clone(S.code),I:S.I,t:'seed'}];S.hpos=0;S.tag='seed'}rackFix(S.I)}
-function save(){clearTimeout(save.t);save.t=setTimeout(()=>{try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},400)}
+function save(){clearTimeout(save.t);save.t=setTimeout(()=>{save.t=0;try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},400)}addEventListener('pagehide',()=>{if(save.t){clearTimeout(save.t);save.t=0;try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 function load(){try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.I&&j.code){S=j;fixState();return}}catch(e){}S=defState();fixState()}
 const scName=I=>SCALES[I.sc][0];
 const keyName=I=>NOTE[I.root]+' '+scName(I);
