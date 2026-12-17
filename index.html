@@ -2413,15 +2413,21 @@ function kw(sr) {
   return r;
 }
 function tpCoefs() {
-  // true peak: three points (¼ ½ ¾) between the 6th and 7th of the last 12 samples, windowed sinc, each phase summing to 1
-  const c = new Float64Array(36);
-  for (let p = 1; p < 4; p++) {
-    let s = 0;
-    for (let j = 0; j < 12; j++) {
-      const t = p / 4 - (j - 5), w = Math.abs(t) >= 6.5 ? 0 : 0.42 + 0.5 * Math.cos(Math.PI * t / 6.5) + 0.08 * Math.cos(2 * Math.PI * t / 6.5);
-      const v = (t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t)) * w; c[(p - 1) * 12 + j] = v; s += v;
+  // true peak: five points (⅙ … ⅚) between the 6th and 7th of the last 12 samples. Each phase is a least-squares
+  // fractional delay, flat (±0.2 dB) to 88% of Nyquist, then lifted 0.2 dB so it never under-reads there. Same 12 taps
+  // and the same delay as before (no added latency); the old windowed sinc lost 1.3 dB near 19 kHz and let peaks past the ceiling.
+  const N = 12, NP = 5, wc = 0.88 * Math.PI, c = new Float64Array(N * NP), lift = Math.pow(10, 0.2 / 20);
+  const I = m => (m === 0 ? wc : Math.sin(wc * m) / m);
+  for (let p = 1; p <= NP; p++) {
+    const d = p / (NP + 1), A = [], b = [];
+    for (let j = 0; j < N; j++) { A.push([]); for (let k = 0; k < N; k++) A[j].push(I(j - k)); b.push(I(j - 5 - d)); }
+    for (let i = 0; i < N; i++) {
+      let mx = i; for (let r = i + 1; r < N; r++) if (Math.abs(A[r][i]) > Math.abs(A[mx][i])) mx = r;
+      let t = A[i]; A[i] = A[mx]; A[mx] = t; t = b[i]; b[i] = b[mx]; b[mx] = t;
+      for (let r = i + 1; r < N; r++) { const f = A[r][i] / A[i][i]; for (let k = i; k < N; k++) A[r][k] -= f * A[i][k]; b[r] -= f * b[i]; }
     }
-    for (let j = 0; j < 12; j++) c[(p - 1) * 12 + j] /= s;
+    for (let i = N - 1; i >= 0; i--) { let v = b[i]; for (let k = i + 1; k < N; k++) v -= A[i][k] * c[(p - 1) * N + k]; c[(p - 1) * N + i] = v / A[i][i] * 1; }
+    for (let j = 0; j < N; j++) c[(p - 1) * N + j] *= lift;
   }
   return c;
 }
@@ -2470,7 +2476,7 @@ class Gate {
 function luMeter(sr) {
   const k = kw(sr), c = tpCoefs(), g = new Gate(), N = Math.round(sr / 10), z = new Float64Array(8), hl = new Float64Array(24), hr = new Float64Array(24);
   let acc = 0, cnt = 0, hp = 0, tp = 0, sp = 0;
-  const tpk = (h, q) => { let m = 0; for (let p = 0; p < 36; p += 12) { let v = 0; for (let j = 0; j < 12; j++) v += c[p + j] * h[q + j]; if (v < 0) v = -v; if (v > m) m = v; } return m; };
+  const tpk = (h, q) => { let m = 0; for (let p = 0; p < c.length; p += 12) { let v = 0; for (let j = 0; j < 12; j++) v += c[p + j] * h[q + j]; if (v < 0) v = -v; if (v > m) m = v; } return m; };
   return {
     feed(b, lo, ro, n) {
       for (let i = 0; i < n; i++) {
@@ -2604,7 +2610,7 @@ class AntMaster extends AudioWorkletProcessor{
       // ---- the ceiling. Detector: this sample's peak and three points between samples (4×), centred LA-LW frames back.
       {const cg=this.cg,lh=this.lh,hi=this.lhi,h2=hi+1;lh[0][hi]=v0;lh[0][hi+12]=v0;lh[1][hi]=v1;lh[1][hi+12]=v1;this.lhi=hi===11?0:hi+1;
        let pk=0;for(let c=0;c<2;c++){const Hh=lh[c];let a=Hh[h2+5];if(a<0)a=-a;if(a>pk)pk=a;
-         for(let ph=0;ph<36;ph+=12){let s=0;for(let j=0;j<12;j++)s+=tc[ph+j]*Hh[h2+j];if(s<0)s=-s;if(s>pk)pk=s}}
+         for(let ph=0;ph<tc.length;ph+=12){let s=0;for(let j=0;j<12;j++)s+=tc[ph+j]*Hh[h2+j];if(s<0)s=-s;if(s>pk)pk=s}}
        const T0=cg*.989,need=pk>T0?T0/pk:1,ln=this.ln++;
        // the least gain needed over the last LW+1 frames (a running minimum), then a LW-frame average: the ramp down
        const qv=this.qv,qt=this.qt;let qh=this.qh,qn=this.qn;
@@ -2631,7 +2637,7 @@ class AntMaster extends AudioWorkletProcessor{
       for(let c=0;c<2;c++){const z=this.zk[c],v=c?v1:v0;let y=K[0]*v+z[0];z[0]=K[1]*v-K[3]*y+z[1];z[1]=K[2]*v-K[4]*y;
         const y2=y+z[2];z[2]=K[6]*y-K[8]*y2+z[3];z[3]=K[7]*y-K[9]*y2;kk+=y2*y2;
         const H=this.th[c];H[ti]=v;H[ti+12]=v;
-        for(let ph=0;ph<36;ph+=12){let s=0;for(let j=0;j<12;j++)s+=tc[ph+j]*H[q2+j];if(s<0)s=-s;if(s>this.mtp)this.mtp=s}}
+        for(let ph=0;ph<tc.length;ph+=12){let s=0;for(let j=0;j<12;j++)s+=tc[ph+j]*H[q2+j];if(s<0)s=-s;if(s>this.mtp)this.mtp=s}}
       this.tpi=ti===11?0:ti+1;
       this.acc+=kk;if(++this.cnt>=this.subN)this.flush()}
     this.env=env;this.sus=sus;
@@ -5123,7 +5129,7 @@ function buildMaster() {
   x.band = el('span', { class: 'tg' }); x.bi = el('i'); x.bb = el('b');
   x.bar = el('div', { class: 'lubar', title: 'Fill: momentary (400 ms) · blue line: short-term (3 s) · yellow: the target ±1 LU' }, x.band, x.bi, x.bb);
   x.vM = el('b', null, '−∞'); x.vI = el('b', null, '−∞'); x.vTP = el('b', null, '−∞'); x.vLRA = el('b', null, '0.0');
-  x.tpS = el('span', { title: 'True peak since Play, between the samples (4× oversampled), in dBTP' }, 'TP ', x.vTP);
+  x.tpS = el('span', { title: 'True peak since Play, between the samples (6× oversampled), in dBTP' }, 'TP ', x.vTP);
   x.tgt = seg('Target loudness', [[-16, '−16', 'Quiet: ambient, listening, podcasts'], [-14, '−14', 'Streaming: Spotify, YouTube, Apple Music, Bandcamp'], [-11, '−11', 'Loud'], [-9, '−9', 'Club: DJ-ready dance masters']], () => c.target, v => set('target', v));
   x.match = el('button', { class: 'btn sm solid', type: 'button', title: 'Sets Gain so the master lands on the target (from what has played since Play)' }, 'Match');
   x.match.onclick = matchTarget;
