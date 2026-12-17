@@ -875,6 +875,13 @@ if (saved && Array.isArray(saved.copies)) for (const id of saved.copies) if (typ
 const st = Object.assign({ lean: false, sup: false, bpm: 124, click: false, stems: true, recLen: 0, master: 0.8, buf: 'normal', ch: {}, bus: {}, duck: {}, fx: {}, nodes: null, wires: null, cam: null, open: '', dockR: 0.64 },
   old ? { bpm: old.bpm, master: old.master, buf: old.buf, click: old.click, stems: old.stems, recLen: old.recLen, ch: old.ch || {} } : {}, saved || {});
 st.bpm = clamp(+st.bpm || 124, 40, 240);
+// levels from a saved patch or a session file: numbers in their range, or the default (a string or a huge value would throw in
+// the audio graph or blast the speakers)
+const num01 = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, 0, 1) : d);
+st.master = num01(st.master, 0.8);
+if (!st.ch || typeof st.ch !== 'object' || Array.isArray(st.ch)) st.ch = {};
+if (!st.bus || typeof st.bus !== 'object' || Array.isArray(st.bus)) st.bus = {};
+if (!st.fx || typeof st.fx !== 'object' || Array.isArray(st.fx)) st.fx = {};
 st.copies = DEVS.filter(d => d.base).map(d => d.id);
 const BUFS = { low: 'interactive', normal: 'balanced', safe: 'playback' };
 if (!BUFS[st.buf]) st.buf = 'normal';
@@ -983,10 +990,18 @@ const fxDefaults = {
   dub: () => ({ q: 3, fb: 0.5, tone: 0.542, low: 0.511, wob: 0.3, mode: 'ping', toRv: 0, vol: 0.8, mute: false, hold: false }),
 };
 if (!st.fx || typeof st.fx !== 'object') st.fx = {};
-for (const k of FXS) { st.fx[k] = Object.assign(fxDefaults[k](), st.fx[k] || {}); st.fx[k].frz = false; st.fx[k].hold = false; }
+for (const k of FXS) {
+  const df = fxDefaults[k](), o = st.fx[k], c = st.fx[k] = Object.assign(df, o && typeof o === 'object' ? o : {}); c.frz = false; c.hold = false;
+  for (const f in fxDefaults[k]()) { const d0 = fxDefaults[k]()[f]; if (typeof d0 === 'number' && !(Number.isFinite(+c[f]) && c[f] !== null && c[f] !== '')) c[f] = d0; else if (typeof d0 === 'number') c[f] = +c[f]; }
+  c.vol = num01(c.vol, 0.8); c.mute = !!c.mute;
+}
+for (const k in st.bus) { const o = st.bus[k]; if (!/^bus[1-4]$/.test(k) || !o || typeof o !== 'object') { delete st.bus[k]; continue; } o.vol = num01(o.vol, 0.8); o.mute = !!o.mute; }
 // rv / dl: this machine's send levels (after its fader); rvOwn: keep its own reverb even when the rack has a Reverb
 // kf: the machine follows the rack key (and section keys)
-DEVS.forEach(d => { st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true }, st.ch[d.id] || {}); });
+DEVS.forEach(d => {
+  const o = st.ch[d.id], c = st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true }, o && typeof o === 'object' ? o : {});
+  c.vol = num01(c.vol, 0.45); c.rv = num01(c.rv, 0); c.dl = num01(c.dl, 0); c.pan = Number.isFinite(+c.pan) && c.pan !== null ? clamp(+c.pan, -1, 1) : 0;
+});
 /* Audio tracks: what each one listens to. dev = the input device (''= the system's), mode = st | l | r (which side of the input),
    gain in dB, mon = hear the input through the track, rt = the measured round trip in ms (null = the browser's own figures),
    trim = ms added to that by hand, on = the input was open last time. st.cin = count-in bars before a recording from Stop. */
@@ -1074,7 +1089,11 @@ st.dockR = clamp(+st.dockR || 0.64, 0.3, 1);
 // the Mixer: q = where mute / solo land (0 now, 4 beat, 16 bar), tilt = spectrum dB/oct, focus = the strip drawn over the mix
 { const m = st.mix && typeof st.mix === 'object' ? st.mix : {}; st.mix = { q: [0, 4, 16].includes(m.q) ? m.q : 0, tilt: [0, 3, 4.5].includes(m.tilt) ? m.tilt : 3, focus: typeof m.focus === 'string' ? m.focus : '' }; }
 let saveT = 0, noSave = false;   // noSave: a session is being replaced, so nothing may write the old one back
-const save = () => { if (noSave) return; clearTimeout(saveT); saveT = setTimeout(() => { if (!noSave) try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} }, 300); };
+const save = () => { if (noSave) return; clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; if (!noSave) try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} }, 300); };
+// a reload or a closed tab within the 300 ms still keeps the last change
+const saveNow = () => { if (saveT && !noSave) { clearTimeout(saveT); saveT = 0; try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} } };
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 const hasWire = (a, b, k) => st.wires.some(w => w.a === a && w.b === b && (w.k || '') === (k || ''));
 /* ---------- the Master chain's settings ----------
    th / mk / drive / out / ceil / target in dB (target in LUFS), mix 0–1, atk in ms, rel in s (0 = Auto), speed in ips.
@@ -1783,9 +1802,10 @@ function setEqChain(ch, ids) {
 function eqPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (typeOf(w.b) === 'eq') o.push(w.b); n = w.b; } return o; }
 // every insert (EQ or Saturator) on a node's way out, nearest first: the order its channel runs through their copies
 function insPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (isIns(typeOf(w.b))) o.push(w.b); n = w.b; } return o; }
+let GONE = null;   // the node removeNode is taking out: not to be built again while it is still in st.nodes
 function syncEqs() {
   if (!H.ctx) return;
-  for (const id in st.nodes) { const t = typeOf(id); if (t === 'eq' && !EQ[id]) makeEq(id); else if (t === 'sat' && !SAT[id]) makeSat(id); else if (t === 'ade' && !ADE[id]) makeAde(id); }
+  for (const id in st.nodes) { if (id === GONE) continue; const t = typeOf(id); if (t === 'eq' && !EQ[id]) makeEq(id); else if (t === 'sat' && !SAT[id]) makeSat(id); else if (t === 'ade' && !ADE[id]) makeAde(id); }
   const live = ids => ids.filter(k => insReg(k));
   for (const d of DL) if (d.ch && d.ch.eqc) setEqChain(d.ch, d.loaded ? live(insPath(d.id)) : []);
   for (const id in FX) if (FX[id].eqc) setEqChain(FX[id], st.nodes[id] ? live(insPath(id)) : []);
@@ -2901,15 +2921,20 @@ function unloadMachine(d) {
 
 /* ---------- transport ---------- */
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const nextBarP = lead => Math.ceil(H.map.posAt(H.ctx.currentTime + lead) / 16 - 1e-9) * 16;
+const nextBarP = lead => Math.max(0, Math.ceil(H.map.posAt(H.ctx.currentTime + lead) / 16 - 1e-9) * 16);
 
 // opt (from Link): { p, t: () => ctx time } — the rack's position p sits at that time, shared with the other rack.
 // When that time is already past (joining a rack that plays, or a slow prep), machines come in on the next bar.
+let playGen = 0;
 async function play(opt) {
   const ctx = ensureCtx();
   if (H.playing) return;
   if (!opt && LNK.want()) { LNK.req(); return; }   // linked: both racks start together (Link decides when)
   H.playing = true; render();
+  const gen = ++playGen, live = () => H.playing && gen === playGen;   // a Stop (and a new Play) while this one waits cancels it
+  // until bar 1 is placed, a provisional map puts it a little ahead: a launch, a scene or Rec pressed meanwhile queues onto
+  // bar 1, and the click waits for it (the map from the last Stop would put them at "seconds since Stop")
+  H.map.reset(0, ctx.currentTime + 60, H.bpm); metro.p = 0;   // far enough that no prep or count-in reaches it
   AUD.e0 = null; AUD.last = 0; AUD.badT = 0;
   luReset();   // integrated loudness and peaks count from Play
   // song mode: the Arranger decides who plays; otherwise every armed machine on the Clock starts on bar 1
@@ -2919,7 +2944,7 @@ async function play(opt) {
   const pend = list.filter(d => !d.ready).map(prep);
   if (rec.state === 'armed' && !M.rec && M.tapP) pend.push(M.tapP);
   if (pend.length) await Promise.race([Promise.all(pend), sleep(3000)]);
-  if (!H.playing) return;
+  if (!live()) return;
   updateLatency(true);   // fresh figures before bar 1 (they may shrink here): compensation in place for the first hit, and the take starts on the true bar line
   let t0 = ctx.currentTime + 0.15;
   if (opt) {
@@ -2930,8 +2955,8 @@ async function play(opt) {
     if (ta < ctx.currentTime + 0.05) ps = Math.ceil(H.map.posAt(ctx.currentTime + 0.5) / 16 - 1e-9) * 16;
     t0 = H.map.timeAt(ps);
     DL.forEach(relink); sendMaps();
-    if (song) { songBegin(ps, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(ps); } else if (CLP.rec) CLP.rec = null;
-    else list.forEach(d => { d.q = null; try { d.adapter.start(t0, ps); } catch (e) { console.error(e); } });
+    if (song) { songBegin(ps, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(ps); }
+    else { CLP.rec = null; list.forEach(d => { d.q = null; try { d.adapter.start(t0, ps); } catch (e) { console.error(e); } }); }
     metro.p = ps;
     if (rec.state === 'armed') { if (M.rec) recBegin(t0, ps); else { rec.state = 'idle'; toast('The recorder could not start in this browser.'); } }
     LNK.started();
@@ -2942,17 +2967,17 @@ async function play(opt) {
     const beat = 60 / H.bpm, n = st.cin * 4, c0 = ctx.currentTime + 0.12;
     t0 = c0 + n * beat; M.cin = true;
     toast('Count-in: ' + plural(st.cin, 'bar') + '. Recording starts on bar 1.');
-    for (let i = 0; i < n && H.playing; i++) { const tc = c0 + i * beat; while (H.playing && ctx.currentTime < tc - 0.25) await sleep(25); if (H.playing) click(tc, i % 4 === 0); }
-    while (H.playing && ctx.currentTime < t0 - 0.2) await sleep(20);
+    for (let i = 0; i < n && live(); i++) { const tc = c0 + i * beat; while (live() && ctx.currentTime < tc - 0.25) await sleep(25); if (live()) click(tc, i % 4 === 0); }
+    while (live() && ctx.currentTime < t0 - 0.2) await sleep(20);
+    if (!live()) return;
     M.cin = false;
-    if (!H.playing) return;
     if (t0 < ctx.currentTime + 0.05) t0 = ctx.currentTime + 0.15;
   }
   H.map.reset(0, t0, H.bpm);
   DL.forEach(relink);
   sendMaps();
-  if (song) { songBegin(0, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(0); } else if (CLP.rec) CLP.rec = null;
-  else list.forEach(d => { d.q = null; try { d.adapter.start(t0, 0); } catch (e) { console.error(e); } });
+  if (song) { songBegin(0, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(0); }
+  else { CLP.rec = null; list.forEach(d => { d.q = null; try { d.adapter.start(t0, 0); } catch (e) { console.error(e); } }); }
   metro.p = 0;
   if (rec.state === 'armed') { if (M.rec) recBegin(t0, 0); else { rec.state = 'idle'; toast('The recorder could not start in this browser.'); } }
   LNK.started();
@@ -2974,7 +2999,7 @@ function stop() {
   auStop();
   notesStop();
   SCN.cur = ''; SCN.pend = null;
-  H.playing = false;
+  H.playing = false; playGen++;
   Object.assign(SONG, { run: false, pend: null, end: null, next: null }); AX.nowId = null;
   DL.forEach(d => { d.q = null; if (d.adapter && d.c.sync) { try { if (d.adapter.playing()) d.adapter.stop(); } catch (e) { console.error(e); } } });
   if (ctx) { H.map.reset(0, ctx.currentTime, H.bpm); DL.forEach(relink); sendMaps(); }
@@ -3052,7 +3077,7 @@ function tap() { const t = performance.now(); taps = taps.filter(x => t - x < 25
    comes in starts on it with its pattern; one that changes pattern starts the new one from its top on it. A machine that
    keeps the same pattern just keeps going, so odd-length and polymetric loops run on across the line. */
 const LEAD = 0.6;
-const SONG = { run: false, id: '', k: 0, p0: 0, bars: 0, pend: null, next: null, end: null, stopT: 0, cur: {}, log: [] };
+const SONG = { run: false, id: '', k: 0, p0: 0, bars: 0, pend: null, next: null, end: null, cur: {}, log: [] };
 const arrOn = () => !!(st.arr && st.arr.on && st.arr.secs.length);
 const songMachines = () => DL.filter(d => d.loaded && d.adapter && d.c.sync && st.nodes[d.id]);
 // a section or a scene: what machine d plays there (-1 = off, -2 = on as set, else a pattern index)
@@ -3089,10 +3114,10 @@ function songBegin(p, fresh) {
 function songTick(now) {
   const A = st.arr;
   if (!A || !A.secs.length) { SONG.run = false; return; }
-  if (SONG.end) { if (now >= SONG.stopT && !FZ.run) { SONG.run = false; stop(); } return; }   // a freeze stops the song itself, once its recordings are in
+  if (SONG.end) { if (now >= H.map.timeAt(SONG.end.stopP) + (M.lat || 0) + 0.08 && !FZ.run) { SONG.run = false; stop(); } return; }   // a freeze stops the song itself, once its recordings are in
   if (SONG.pend) {
     if (now < H.map.timeAt(SONG.pend.p)) return;
-    Object.assign(SONG, { id: SONG.pend.id, p0: SONG.pend.p, bars: SONG.pend.bars, pend: null });
+    Object.assign(SONG, { id: SONG.pend.id, k: SONG.pend.k, p0: SONG.pend.p, bars: SONG.pend.bars, pend: null });
     render();
   }
   let k = secIx(SONG.id);
@@ -3116,14 +3141,13 @@ function songTick(now) {
   if (nk < 0) {
     for (const d of songMachines()) songSet(d, -1, pEnd);
     const stopP = pEnd + A.tail * 16;
-    SONG.end = { p: pEnd, stopP };
-    SONG.stopT = H.map.timeAt(stopP) + (M.lat || 0) + 0.08;   // the transport stops once the tail is out
+    SONG.end = { p: pEnd, stopP };   // the transport stops once the tail is out (timed live: a tempo change in the tail moves it)
     SONG.log.push({ id: '', name: 'End', p: pEnd, end: true });
     if (songTake) rec.endP = stopP;
   } else {
     const s = A.secs[nk];
     for (const d of songMachines()) songSet(d, wantS(s, d), pEnd);
-    SONG.pend = { id: s.id, p: pEnd, bars: s.bars };
+    SONG.pend = { id: s.id, p: pEnd, bars: s.bars, k: nk };
     keyAtSec(s, pEnd);
     SONG.log.push({ id: s.id, name: s.name, p: pEnd, k: effKey(s) });
     if (SONG.log.length > 400) SONG.log.shift();
@@ -3664,15 +3688,15 @@ function noteRoute(from, ev) {
   for (const w of st.wires) {
     if (w.k !== 'note' || w.a !== from || !st.nodes[w.b]) continue;
     if (ev.k === 'on') NFL[w.a + '>' + w.b] = performance.now();
-    noteDeliver(w.b, ev);
+    noteDeliver(w.b, Object.assign({}, ev, { from: from }));
   }
 }
-const NDST = {};    // per destination machine: u → the note it is playing for it
+const NDST = {};    // per destination machine: u → { n: the note it is playing for it, from: the wire's source }
 function noteDeliver(id, ev) {
   if (typeOf(id) === 'nt') { ntIn(id, ev); return; }
   const d = D[id]; if (!d || !d.loaded) return;
   const M0 = NDST[id] || (NDST[id] = new Map());
-  if (ev.k === 'on') M0.set(ev.u, ev.n); else if (!M0.has(ev.u)) return; else M0.delete(ev.u);
+  if (ev.k === 'on') M0.set(ev.u, { n: ev.n, from: ev.from }); else if (!M0.has(ev.u)) return; else M0.delete(ev.u);
   if (!d.adapter || !d.adapter.noteIn) return;
   if (d.asleep) wake(d);
   d.srcT = performance.now();
@@ -3683,13 +3707,27 @@ function noteDeliver(id, ev) {
 function ntPanic(id) {
   const S1 = NTS[id]; if (!S1 || !H.ctx) return;
   const t = H.ctx.currentTime + 0.005;
-  for (const [, outs] of S1.m) for (const o of outs) noteRoute(id, { k: 'off', n: o.n, v: 0, t, u: o.u });
+  for (const [, outs] of S1.m) for (const o of outs) noteRoute(id, { k: 'off', n: o.n, v: 0, t: Math.max(t, (o.t || 0) + 0.005), u: o.u });   // an echo still to come is closed just after its own on
   S1.m.clear(); if (S1.arp) S1.arp.held = [];
+}
+// a note wire a → b going away (the wire, or either end of it): the notes it opened in b are closed now, since their offs
+// can no longer travel along it (a note node closes what it sent on; an Arp lets go of the keys it held from a)
+function noteCut(a, b) {
+  if (!H.ctx) return;
+  const t = H.ctx.currentTime + 0.005;
+  if (typeOf(b) === 'nt') {
+    const S1 = NTS[b]; if (!S1) return;
+    for (const [u, outs] of [...S1.m]) if (outs.from === a) ntOff(b, { u, t }, o => Math.max(t, (o.t || 0) + 0.005));   // an echo still to come is closed just after its own on
+    for (const h of S1.arp.held) if (h.from === a && h.t1 > t) h.t1 = t;
+    return;
+  }
+  const M0 = NDST[b], d = D[b]; if (!M0) return;
+  for (const [u, o] of [...M0]) if (o.from === a) { M0.delete(u); if (d && d.adapter && d.adapter.noteIn) try { d.adapter.noteIn('off', o.n, 0, t); } catch (e) { console.error(e); } }
 }
 const ntS = id => NTS[id] || (NTS[id] = { m: new Map(), arp: { held: [], p: null, i: 0, dir: 1 }, last: null, lastT: 0, cnt: 0 });
 function ntOut(id, ins, outs) {   // record what an incoming note became, and send it on
   const S1 = ntS(id);
-  if (outs.length) S1.m.set(ins.u, outs);
+  if (outs.length) { outs.from = ins.from; S1.m.set(ins.u, outs); }
   for (const o of outs) noteRoute(id, { k: 'on', n: o.n, v: o.v, t: o.t, u: o.u });
 }
 function ntOff(id, ev, shift) {
@@ -3727,7 +3765,7 @@ function ntIn(id, ev) {
     case 'ar': {
       const A = S1.arp;
       A.held = A.held.filter(h => h.t1 > ev.t - 0.05);
-      A.held.push({ n: ev.n, v: ev.v, t0: ev.t, t1: Infinity, u: ev.u });
+      A.held.push({ n: ev.n, v: ev.v, t0: ev.t, t1: Infinity, u: ev.u, from: ev.from });
       // a new run starts on the next grid line at or after the first note
       if (A.p == null || tAt(A.p) < ev.t - 0.05) { const p = pAt(ev.t), r = Math.round(p / c.ad) * c.ad; A.p = Math.abs(p - r) < 0.25 ? r : Math.ceil(p / c.ad) * c.ad; A.i = 0; A.dir = 1; }
       break;
@@ -3766,7 +3804,7 @@ function arpTick(now) {
 function notesStop() {
   if (!H.ctx) return;
   const t = H.ctx.currentTime + 0.005;
-  for (const id in NDST) { const d = D[id], M0 = NDST[id]; if (d && d.adapter && d.adapter.noteIn) for (const [, n] of M0) try { d.adapter.noteIn('off', n, 0, t); } catch (e) {} M0.clear(); }
+  for (const id in NDST) { const d = D[id], M0 = NDST[id]; if (d && d.adapter && d.adapter.noteIn) for (const [, o] of M0) try { d.adapter.noteIn('off', o.n, 0, t); } catch (e) {} M0.clear(); }
   for (const id in NTS) { NTS[id].m.clear(); NTS[id].arp.held = []; NTS[id].arp.p = null; }
   for (const id in NSRC) NSRC[id].clear();
 }
@@ -5229,7 +5267,7 @@ function connect(a, b, k) {
   graphChanged();
   if (tb === 'duck' && hasWire(a, b, 'key')) toast(D[a].name + ' is this Duck’s key: it goes through, unducked.');
 }
-function removeWire(w, quiet) { if (w.k === 'snd') { unSend(w); return; } st.wires = st.wires.filter(x => x !== w); if (w.k === 'plug' && st.nodes[w.a] && !audioWire(w.a)) { st.wires.push({ a: w.a, b: 'out' }); if (!quiet) toast(nameOf(w.a) + ' goes straight to the Output again.'); } if (SEL && SEL.wire === w) SEL = null; if (!quiet) graphChanged(); }
+function removeWire(w, quiet) { if (w.k === 'snd') { unSend(w); return; } if (w.k === 'note') noteCut(w.a, w.b); st.wires = st.wires.filter(x => x !== w); if (w.k === 'plug' && st.nodes[w.a] && !audioWire(w.a)) { st.wires.push({ a: w.a, b: 'out' }); if (!quiet) toast(nameOf(w.a) + ' goes straight to the Output again.'); } if (SEL && SEL.wire === w) SEL = null; if (!quiet) graphChanged(); }
 /* Plug wires need two things from the rack. The machine they go into must have its audio started and be awake, also when it is
    off the clock or not armed (otherwise what is plugged in has nowhere to go and is silent). And when a machine is unplugged,
    the machine it played through is told (adapter.unplugged), so it can drop the echoes, tails and held loops it still has of it. */
@@ -5451,13 +5489,24 @@ function freeSpot(w, h, x, y) {
 function removeNode(id) {
   const ty = typeOf(id);
   if (ty === 'clock' || ty === 'out' || ty === 'rec') { toast('Clock, Output and Rec are part of the rack and stay on the canvas.'); return; }
+  GONE = id;
+  try { removeNode1(id, ty); } finally { GONE = null; }
+}
+function removeNode1(id, ty) {
   // a Duck taken out hands its machines on to where it was going, so nothing goes silent
   const dOut = ty === 'duck' ? audioWire(id) : null, dIns = ty === 'duck' ? st.wires.filter(w => !w.k && w.b === id).map(w => w.a) : [];
   const eOut = isIns(ty) ? audioWire(id) : null, eIns = isIns(ty) ? st.wires.filter(w => !w.k && w.b === id).map(w => w.a) : [];
   const mRec = ty === 'mst' && hasWire('mst', 'rec');
   const pIns = st.wires.filter(w => w.k === 'plug' && w.b === id).map(w => w.a);   // machines plugged into it go straight to the Output again
+  // notes in flight: a note node closes what it sent on while its wires are still there, and every note wire out of it is cut
+  if (ty === 'nt') ntPanic(id);
+  for (const w of st.wires) if (w.k === 'note' && w.a === id) noteCut(id, w.b);
+  if (NSRC[id]) NSRC[id].clear();
+  delete NDST[id];
+  const bIns = ty === 'bus' ? st.wires.filter(w => !w.k && w.b === id).map(w => w.a) : [];   // a bus taken out hands its machines to the Output
   st.wires = st.wires.filter(w => w.a !== id && w.b !== id);
   for (const a of pIns) st.wires.push({ a, b: 'out' });
+  for (const a of bIns) st.wires.push({ a, b: 'out' });
   if (ty === 'mst') {
     if (mRec && !st.wires.some(w => w.a === 'out')) st.wires.push({ a: 'out', b: 'rec' });
     dropMst();
@@ -5488,17 +5537,18 @@ function removeNode(id) {
     dropAde(id);
     toast(nameOf(id) + ' removed.' + (eIns.length ? ' What went into it goes straight to ' + [...new Set(to)].map(nameOf).join(' and ') + ', dry.' : ''));
   }
-  if (ty === 'nt') { ntPanic(id); delete st.nt[id]; delete NTS[id]; toast(nameOf(id).replace(/ \d+$/, '') + ' removed.'); }
+  if (ty === 'nt') { delete st.nt[id]; delete NTS[id]; toast(nameOf(id).replace(/ \d+$/, '') + ' removed.'); }
   if (ty === 'mod') { delete st.mod[id]; dropModEnv(id); toast(nameOf(id).replace(/ \d+$/, '') + ' removed. Its knobs are back where they were set.'); }
   for (const k in st.mod) if (st.mod[k].src === id) st.mod[k].src = '';
   if (SEL && SEL.node === id) SEL = null;
   if (ty === 'machine') { const wasFz = !!st.fz[id]; if (wasFz) fzDrop(id); unloadMachine(D[id]); toast(wasFz ? D[id].name + ' removed. Its frozen audio is gone; its patterns are kept and come back when you add it again.' : D[id].aud ? D[id].name + ' removed. Its clips stay in the song: add it again from + Add and they are back on its row.' : D[id].name + ' removed and unloaded. Its patterns are kept: add it again from + Add.'); }
   if (ty === 'fx') { dropFx(id); toast(id === 'verb' ? 'Reverb removed. Machines are back on their own reverbs.' : 'Dub Delay removed.'); }
+  if (ty === 'bus') delete st.bus[id];
   if (ty === 'bus' && B[id]) {
     const b = B[id]; delete B[id];
     applyGraph();
     setTimeout(() => { try { b.xf.disconnect(); b.in.disconnect(); } catch (e) {} }, 60);
-    toast('Bus ' + id.slice(3) + ' removed. Its machines are no longer wired to Output.');
+    toast('Bus ' + id.slice(3) + ' removed.' + (bIns.length ? ' Its machines go straight to the Output.' : ''));
   }
   if (NODES[id]) { NODES[id].el.remove(); delete NODES[id]; delete S[id]; }
   delete st.nodes[id];
@@ -5832,6 +5882,7 @@ const SESS_LS = ['ant07.v1', 'ant06.v1', 'dwn09.rack.v1', 'akb03.rack.v1', 'hext
 const SESS_IDB = [
   { db: 'nkn-08-rack', stores: ['kv', 'smp'], whole: true },
   { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' },
+  { db: 'matemasie', stores: ['tape'], pre: 'mms01.rack.v1.' },   // its 4-track tape (the standalone page's rows stay)
   { db: 'ant07-clips', stores: ['a'], whole: true },   // the Arranger's clip recordings
 ];
 // copies of machines (see copyDef) keep their state under localStorage keys starting 'ant.cp.<id>:' and in databases '<db>@<id>'
@@ -5959,7 +6010,8 @@ function openSession() {
   inp.onchange = async () => {
     const f = inp.files && inp.files[0]; if (!f) return;
     let snap = null; try { snap = JSON.parse(await f.text()); } catch (e) {}
-    if (!snap || snap.app !== 'akoma-ntoaso' || !snap.ls || !snap.ls[LS]) { toast('That file is not an Akoma Ntoaso session.'); return; }
+    let pat = null; try { pat = snap && snap.ls && JSON.parse(snap.ls[LS]); } catch (e) {}
+    if (!snap || snap.app !== 'akoma-ntoaso' || !pat || typeof pat !== 'object' || Array.isArray(pat)) { toast('That file is not an Akoma Ntoaso session.'); return; }
     const when = snap.saved ? new Date(snap.saved).toLocaleString() : 'an earlier session';
     showMenu(CVW / 2 - 150, 60, 'Open ' + f.name + '?', [
       { text: 'Saved ' + when + '. It replaces the patch and everything in every machine here.' },
