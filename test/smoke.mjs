@@ -29,7 +29,7 @@ for (const m of machines) await step('add:' + m, async () => {
   const ok = await ev(m => !!(RACK_HOST._dbg().D[m] && RACK_HOST._dbg().D[m].loaded), m);
   if (!ok) errs.push(`[add:${m}] not loaded after 15s`);
 });
-for (const k of ['bus','duck','eq','sat','ade','mst','verb','dub','lfo','rnd','env','mac','nt:tr','nt:ar','nt:cd']) await step('node:' + k, () => ev(k => RACK_HOST._dbg().addNode(k), k));
+for (const k of ['bus','duck','eq','sat','cmp','ade','mst','verb','dub','lfo','rnd','env','mac','nt:tr','nt:ar','nt:cd']) await step('node:' + k, () => ev(k => RACK_HOST._dbg().addNode(k), k));
 await step('play', async () => { await ev(() => RACK_HOST._dbg().play()); await page.waitForTimeout(4000); });
 await step('tempo', async () => { await ev(() => RACK_HOST._dbg().setTempo(140)); await page.waitForTimeout(1500); });
 for (const m of machines.slice(0, 4)) await step('open:' + m, async () => { await ev(m => RACK_HOST._dbg().openMachine(m), m); await page.waitForTimeout(800); await page.keyboard.press('Escape'); });

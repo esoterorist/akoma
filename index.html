@@ -134,7 +134,7 @@ button.chip:hover{background:var(--faint2)}
 .node.open .nh{background:var(--ink);color:var(--bg)}
 .node.open .nh i{color:var(--sig)}
 .node.open .nh .led{border-color:var(--bg)}
-.nb{padding:10px 12px 12px;display:grid;gap:8px}
+.nb{padding:10px 12px 12px;display:grid;gap:8px}.nb0{display:grid;gap:8px}.nb0[hidden]{display:none}
 .kind{font:500 8.5px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 .two{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start}
 .led.rec{background:var(--warn);border-color:var(--warn);animation:blink 1s steps(2) infinite}
@@ -767,8 +767,8 @@ const NIH = {
   abusuapa: 'GM drum notes hit its voices (36 kick, 38 snare, 41 / 45 / 48 toms, 37 rim, 56 cowbell, 39 clap, 54 tambourine, 42 / 46 hats, 49 crash, 51 ride)',
   mmeredane: 'below C4 (60) hit voice A, C4 and up hit voice B (or A / B / Both, set on its page); a voice with Key on follows the note (A from C3, B from C4)',
 };
-const MAX_BUS = 4, MAX_DUCK = 4, MAX_EQ = 4, MAX_SAT = 4, MAX_ADE = 2, MAX_MOD = 8, MAX_NT = 8;
-const NODE_W = { clock: 212, machine: 236, bus: 200, out: 236, rec: 264, duck: 236, fx: 236, mst: 280, eq: 280, sat: 280, ade: 280, mod: 248, nt: 224 };
+const MAX_BUS = 4, MAX_DUCK = 4, MAX_EQ = 4, MAX_SAT = 4, MAX_CMP = 4, MAX_ADE = 2, MAX_MOD = 8, MAX_NT = 8;
+const NODE_W = { clock: 212, machine: 236, bus: 200, out: 236, rec: 264, duck: 236, fx: 236, mst: 280, eq: 280, sat: 280, cmp: 280, ade: 280, mod: 248, nt: 224 };
 const MST_LA = 69;    // the Master's peak limiter looks this many frames ahead (64-frame gain ramp + the true-peak detector's 5)
 const MST_LAT = 31 + MST_LA;   // frames the Master chain holds the mix back (tape oversampling filters + limiter look-ahead), at every sample rate
 // the shared send effects: one of each
@@ -789,6 +789,7 @@ function typeOf(id) {
   if (/^duck[1-4]$/.test(id)) return 'duck';
   if (/^eq[1-4]$/.test(id)) return 'eq';
   if (/^sat[1-4]$/.test(id)) return 'sat';
+  if (/^cmp[1-4]$/.test(id)) return 'cmp';
   if (/^ade[1-2]$/.test(id)) return 'ade';
   if (/^mod[1-8]$/.test(id)) return 'mod';
   if (/^nt[1-8]$/.test(id)) return 'nt';
@@ -799,7 +800,7 @@ const MODT = { lfo: 'LFO', rnd: 'Random', env: 'Envelope', mac: 'Macro' };
 const modName = id => { const c = st.mod && st.mod[id]; return (c ? MODT[c.t] : 'Mod') + ' ' + id.slice(3); };
 const NTT = { tr: 'Transpose', fl: 'Filter', ch: 'Chance', sc: 'Scale', cd: 'Chord', ar: 'Arp', dl: 'Echo' };
 const ntName = id => { const c = st.nt && st.nt[id]; return (c ? NTT[c.t] : 'Notes') + ' ' + id.slice(2); };
-const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'ade' ? 'Adinkrahene' + (id === 'ade1' ? '' : ' ' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
+const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'cmp' ? 'Compressor ' + id.slice(3) : typeOf(id) === 'ade' ? 'Adinkrahene' + (id === 'ade1' ? '' : ' ' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
 // What may connect to what: Clock → machine (sync), machine → bus, Duck or Output, Duck → bus or Output, bus → Output,
 // Output → Rec, or Output → Master → Rec (the Master chain is an insert on the Output: you hear it and Rec takes it). Key wires (k: 'key') run from a machine to a Duck's Key: they listen, they carry no sound.
 // Send wires (k: 'snd') run from a machine into a shared effect (and from the Dub Delay into the Reverb). They are not
@@ -820,6 +821,7 @@ function modKeysOf(id) {
   if (ty === 'duck') return ['dk:' + id + ':depth'];
   if (ty === 'eq') { const o = []; for (let i = 0; i < 4; i++) o.push('eq:' + id + ':f' + i, 'eq:' + id + ':g' + i); return o; }
   if (ty === 'sat') return ['sa:' + id + ':drv', 'sa:' + id + ':mix'];
+  if (ty === 'cmp') return ['thr', 'prs', 'mix'].map(f => 'cp:' + id + ':' + f);
   if (ty === 'ade') return ['rate', 'fb', 'ev', 'sv'].map(f => 'ad:' + id + ':' + f);
   if (ty === 'mst') return ['mst:out'];
   if (ty === 'out') return ['out:vol'];
@@ -836,7 +838,7 @@ function noteLoops(a, b) {
   return false;
 }
 function loops(a, b) { let n = b, g = 0; while (n && g++ < 32) { if (n === a) return true; const w = audioWire(n); n = w ? w.b : ''; } return false; }
-const isIns = t => t === 'eq' || t === 'sat' || t === 'ade';   // inserts: EQ, Saturator, Adinkrahene
+const isIns = t => t === 'eq' || t === 'sat' || t === 'ade' || t === 'cmp';   // inserts: EQ, Saturator, Adinkrahene, Compressor
 /* Plug wires (k: 'plug'): a machine's audio out → the In of a machine that has one (ain). The plugged machine's sound, after
    its own fader, mute, Duck, EQ and Saturator, goes into that machine and nowhere else; it is heard, recorded and stemmed
    as part of the machine it is plugged into. */
@@ -845,7 +847,7 @@ const plugOf = id => st.wires.find(w => w.a === id && w.k === 'plug');
 function canWire(a, b, k) {
   const ta = typeOf(a), tb = typeOf(b);
   if (!ta || !tb || a === b) return false;
-  if (k === 'key') return ta === 'machine' && tb === 'duck';
+  if (k === 'key') return ta === 'machine' && (tb === 'duck' || tb === 'cmp');
   if (k === 'plug') return ta === 'machine' && isThru(b) && !isThru(a);
   if (k === 'mod') return ta === 'mod' && modKeysOf(b).length > 0;
   if (k === 'note') return nOut(a) && nIn(b) && !noteLoops(a, b);
@@ -965,6 +967,23 @@ function normSat(c) {
 if (!st.sat || typeof st.sat !== 'object') st.sat = {};
 for (const k in st.sat) if (!st.nodes[k] || typeOf(k) !== 'sat') delete st.sat[k];
 for (const k in st.nodes) if (typeOf(k) === 'sat') st.sat[k] = normSat(st.sat[k]);
+/* Compressor nodes (see 'Compressor' below): m 0 Clean (mda Dynamics) / 1 Glue (Airwindows Pressure4), sum (true: once on
+   everything wired in; false: a copy per channel), thr dB, rt ratio knob 0–1, at / rl attack / release knobs 0–1, out makeup
+   dB, lim limiter knob (1 = off), gt gate knob (0 = off), ga / gr gate attack / release knobs, prs Pressure 0–1, spd Speed
+   0–1, mew Mewiness 0–1 (0.5 = 0), go Glue output dB, clip (Pressure4's sine output stage), mix, hp key high-pass knob, on. */
+const cmpDefaults = () => ({ m: 0, sum: true, thr: -16, rt: 0.4, at: 0.18, rl: 0.55, out: 0, lim: 1, gt: 0, ga: 0.1, gr: 0.5, prs: 0.3, spd: 0.2, mew: 1, go: 0, clip: true, mix: 1, hp: 0, on: true });
+function normCmp(c) {
+  const d = cmpDefaults(); if (!c || typeof c !== 'object') return d;
+  const num = (v, a, b, dv) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : dv);
+  d.m = c.m === 1 ? 1 : 0; d.sum = c.sum !== false; d.thr = num(c.thr, -40, 0, -16); d.out = num(c.out, 0, 40, 0); d.go = num(c.go, -24, 0, 0);
+  for (const k of ['rt', 'at', 'rl', 'lim', 'gt', 'ga', 'gr', 'prs', 'spd', 'mew', 'mix', 'hp']) d[k] = num(c[k], 0, 1, d[k]);
+  d.clip = c.clip !== false; d.on = c.on !== false;
+  return d;
+}
+const cmpHz = v => 20 * Math.pow(25, v);   // key high-pass knob → 20 … 500 Hz
+if (!st.cmp || typeof st.cmp !== 'object') st.cmp = {};
+for (const k in st.cmp) if (!st.nodes[k] || typeOf(k) !== 'cmp') delete st.cmp[k];
+for (const k in st.nodes) if (typeOf(k) === 'cmp') st.cmp[k] = normCmp(st.cmp[k]);
 /* Adinkrahene nodes (the RE-201, see 'Adinkrahene' below): mode 0–11 (the RE-201's 1–12), rate 0–1 (Repeat Rate: motor
    speed, 0 slow … 1 fast), sync 0 = free or a note length in 16ths for head 3 (on the Clock), fb Intensity 0–1, ev Echo
    volume 0–1, sv Spring volume 0–1, bass / treb ±12 dB, inp Input dB, wow / flt / age / hiss 0–1 (the tape), spr 0–1
@@ -1236,7 +1255,7 @@ async function copyIdb(from, id) {
   }
   a.close(); b.close();
 }
-Object.defineProperty(H, '_dbg', { value: () => ({ D, M, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
+Object.defineProperty(H, '_dbg', { value: () => ({ D, M, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
 H.linked = id => !!(D[id] && D[id].c.sync);
 H.outDelay = () => M.lat || 0;   // seconds every machine's sound is held back to line up with the slowest
@@ -1570,6 +1589,7 @@ function ensureCtx() {
   if (st.nodes.mst) makeMst();
   for (const id in st.nodes) if (typeOf(id) === 'eq') makeEq(id);
   for (const id in st.nodes) if (typeOf(id) === 'sat') makeSat(id);
+  for (const id in st.nodes) if (typeOf(id) === 'cmp') makeCmp(id);
   for (const id in st.nodes) if (typeOf(id) === 'ade') makeAde(id);
   for (const id in st.nodes) if (typeOf(id) === 'bus') makeBus(id);
   for (const id in st.nodes) if (typeOf(id) === 'duck') makeDuck(id);
@@ -1703,6 +1723,7 @@ function syncDucks() {
     setDuckSrc(d.ch, dk && DK[dk] && DK[dk].env && !hasWire(d.id, dk, 'key') ? DK[dk].env : null);
   }
   for (const id in FX) { const dk = st.nodes[id] ? duckOf(id) : ''; setDuckSrc(FX[id], dk && DK[dk] && DK[dk].env ? DK[dk].env : null); }
+  syncCmpKeys();
 }
 function setDuckSrc(ch, env) {
   if (ch.dkWant === env) return;
@@ -1779,12 +1800,12 @@ function eqCopy(id) {
   return c;
 }
 const applyEq = id => { const e = EQ[id]; if (e && H.ctx) for (const c of e.copies) eqSet(c, EQ_RAMP); };
-const insReg = id => (typeOf(id) === 'sat' ? SAT[id] : typeOf(id) === 'ade' ? ADE[id] : EQ[id]);
+const insReg = id => (typeOf(id) === 'sat' ? SAT[id] : typeOf(id) === 'ade' ? ADE[id] : typeOf(id) === 'cmp' ? CMP[id] : EQ[id]);
 function dropChain(ch) {
   try { ch.head.disconnect(); ch.tail.disconnect(); } catch (e) {}
   for (const c of ch.copies) {
     const e = insReg(c.id); if (e) e.copies.delete(c);
-    if (c.sat || c.ade) { c.dead = true; try { c.in.disconnect(); c.out.disconnect(); if (c.wk) { c.wk.disconnect(); c.wk.port.onmessage = null; c.wk.port.close(); } } catch (e) {} continue; }
+    if (c.sat || c.ade || c.cmp) { c.dead = true; try { c.in.disconnect(); c.out.disconnect(); if (c.wk) { if (c.cmp && CMP[c.id]) { try { CMP[c.id].key.disconnect(c.wk); } catch (x) {} } c.wk.disconnect(); c.wk.port.onmessage = null; c.wk.port.close(); } } catch (e) {} continue; }
     try { c.in.disconnect(); c.n.forEach(n => n.disconnect()); c.wet.disconnect(); c.dry.disconnect(); c.out.disconnect(); } catch (e) {}
   }
 }
@@ -1794,7 +1815,7 @@ function setEqChain(ch, ids) {
   if (ch.eqc && ch.eqc.sig === sig) return;
   const t = H.ctx.currentTime, old = ch.eqc, head = gainNode(1), tail = gainNode(old ? 0 : 1), copies = [];
   let p = head;
-  for (const id of ids) { const e = insReg(id); if (!e) continue; const t = typeOf(id), c = t === 'sat' ? satCopy(id) : t === 'ade' ? adeCopy(id) : eqCopy(id); e.copies.add(c); copies.push(c); p.connect(c.in); p = c.out; }
+  for (const id of ids) { const e = insReg(id); if (!e) continue; const t = typeOf(id), c = t === 'sat' ? satCopy(id) : t === 'ade' ? adeCopy(id) : t === 'cmp' ? cmpCopy(id) : eqCopy(id); e.copies.add(c); copies.push(c); p.connect(c.in); p = c.out; }
   p.connect(tail); tail.connect(ch.po); ch.dk.connect(head);
   ch.eqc = { sig, head, tail, copies };
   if (!old) return;
@@ -1806,14 +1827,16 @@ function setEqChain(ch, ids) {
 // The EQs on a node's way out, nearest first.
 function eqPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (typeOf(w.b) === 'eq') o.push(w.b); n = w.b; } return o; }
 // every insert (EQ or Saturator) on a node's way out, nearest first: the order its channel runs through their copies
-function insPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (isIns(typeOf(w.b))) o.push(w.b); n = w.b; } return o; }
+// A Compressor on Sum runs once at its own node, so a channel's copies stop there: the node's own chain carries the inserts after it.
+function insPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (cmpSum(w.b)) break; if (isIns(typeOf(w.b))) o.push(w.b); n = w.b; } return o; }
 let GONE = null;   // the node removeNode is taking out: not to be built again while it is still in st.nodes
 function syncEqs() {
   if (!H.ctx) return;
-  for (const id in st.nodes) { if (id === GONE) continue; const t = typeOf(id); if (t === 'eq' && !EQ[id]) makeEq(id); else if (t === 'sat' && !SAT[id]) makeSat(id); else if (t === 'ade' && !ADE[id]) makeAde(id); }
+  for (const id in st.nodes) { if (id === GONE) continue; const t = typeOf(id); if (t === 'eq' && !EQ[id]) makeEq(id); else if (t === 'sat' && !SAT[id]) makeSat(id); else if (t === 'ade' && !ADE[id]) makeAde(id); else if (t === 'cmp' && !CMP[id]) makeCmp(id); }
   const live = ids => ids.filter(k => insReg(k));
   for (const d of DL) if (d.ch && d.ch.eqc) setEqChain(d.ch, d.loaded ? live(insPath(d.id)) : []);
   for (const id in FX) if (FX[id].eqc) setEqChain(FX[id], st.nodes[id] ? live(insPath(id)) : []);
+  for (const id in CMP) { if (CMP[id].eqc) setEqChain(CMP[id], st.nodes[id] && cmpSum(id) ? live(insPath(id)) : []); cmpWire(id); }
 }
 function makeEq(id) {
   if (!H.ctx || EQ[id]) return;
@@ -2050,6 +2073,172 @@ function satPeak(id) {
   const now = performance.now(); let p = 0;
   for (const k of s.copies) if (now - k.pkT < 400 && k.pk > p) p = k.pk;
   return p / dbG(auV('sa:' + id + ':drv', c.drv));
+}
+
+/* ---------- Compressor (CMP): two open-source compressors as an insert node ----------
+   Clean = mda Dynamics by Paul Kellett (MIT licence, (c) 2008 Paul Kellett): peak compressor with threshold, ratio (down
+   to upward expansion, past Limit into over-compression), attack, release, makeup, an output limiter and a gate.
+   Glue = Airwindows Pressure4 by Chris Johnson (MIT licence, (c) 2016 airwindows): a vari-mu style program-dependent
+   compressor (Pressure, Speed, Mewiness) with its sine-shaped output stage. Both are ported as written (same coefficient
+   formulas, same per-sample maths), stereo linked, and add no latency. Around them: a Key input (sidechain, with a high-pass
+   on what the detector hears), Dry/Wet, a smooth bypass, and two ways to sit in the patch:
+   Sum = runs once on everything wired into it (bus glue; stems are taken before it), Each = every channel through it gets
+   its own copy (like an EQ or Saturator; the stems carry it). Licence texts: THIRD-PARTY-NOTICES.md. */
+const CMP = {};
+const CMP_SRC = `
+class AntCmp extends AudioWorkletProcessor{
+  constructor(){super();this.g=null;this.first=true;this.reset();this.sth=1;this.str=1;this.sy=0;this.sgt=1;this.sw=0;this.hk=null;
+    this.quiet=0;this.vis=false;this.gr=1;this.pkN=0;
+    this._m=e=>{const m=e.data;if(m.c==='vis'){this.vis=!!m.on;return}if(m.c==='set')this.set(m)};
+    this.port.onmessage=e=>{const m=e.data;if(m&&m.c==='flush'){this.Q=[];return}if(m&&m.at>currentFrame){(this.Q||(this.Q=[])).push(m);this.Q.sort((a,b)=>a.at-b.at)}else this._m(e)}}
+  reset(){this.e=0;this.e2=0;this.ge=0;this.mc=1;this.ms=10000;this.hz=[0,0,0,0]}
+  set(m){if(this.g&&this.g.m!==m.m)this.reset();this.g=m;
+    if(m.hp>0){const w=2*Math.PI*Math.min(m.hp,sampleRate*.45)/sampleRate,cs=Math.cos(w),al=Math.sin(w)*Math.SQRT1_2,a0=1+al;
+      this.hk=[(1+cs)/2/a0,-(1+cs)/a0,(1+cs)/2/a0,-2*cs/a0,(1-al)/a0]}else this.hk=null;
+    if(this.first){this.first=false;this.sth=m.th;this.str=m.tr;this.sy=m.y;this.sgt=m.gth;this.sw=m.on?1:0}}
+  process(ins,outs){
+    if(this.Q&&this.Q.length)while(this.Q.length&&this.Q[0].at<currentFrame+128)this._m({data:this.Q.shift()});
+    const I=ins[0],K=ins[1],O=outs[0],g=this.g,OL=O[0],OR=O[1]||O[0];
+    if(!I||!I.length||!g){OL.fill(0);OR.fill(0);return true}
+    const L=I[0],R=I[1]||I[0],n=L.length,kd=!!(g.kd&&K&&K.length),KL=kd?K[0]:L,KR=kd?(K[1]||K[0]):R;
+    let pk=0;for(let i=0;i<n;i++){const a=L[i]<0?-L[i]:L[i],b=R[i]<0?-R[i]:R[i];if(a>pk)pk=a;if(b>pk)pk=b;if(kd){const c=KL[i]<0?-KL[i]:KL[i],d=KR[i]<0?-KR[i]:KR[i];if(c>pk)pk=c;if(d>pk)pk=d}}
+    if(pk<1e-9){this.quiet+=n;if(this.quiet>sampleRate*2){OL.fill(0);OR.fill(0);this.gr=1;this.report();return true}}else this.quiet=0;   // 2 s of silence: rest (the state has settled; it carries on from there)
+    const hk=this.hk,z=this.hz,sk=1-Math.exp(-1/(.01*sampleRate)),wt=g.on?1:0;
+    let sw=this.sw,gmin=this.gr;
+    if(g.m===0){
+      // mda Dynamics, processReplacing (comp / gate / limiter branch)
+      let e=this.e,e2=this.e2,ge=this.ge,sth=this.sth,str=this.str,sy=this.sy;
+      const ra=g.ra,re=g.re,at=g.at,ga=g.gat,xth=g.xth,xr=g.xrat,lth=g.lth,th=g.th,tr=g.tr,y=g.y,gate=xth>0;
+      for(let k=0;k<n;k++){
+        let a=KL[k],b=KR[k];
+        if(hk){let v=hk[0]*a+z[0];z[0]=hk[1]*a-hk[3]*v+z[1];z[1]=hk[2]*a-hk[4]*v;a=v;v=hk[0]*b+z[2];z[2]=hk[1]*b-hk[3]*v+z[3];z[3]=hk[2]*b-hk[4]*v;b=v}
+        let i=a<0?-a:a;const j=b<0?-b:b;if(j>i)i=j;
+        const l=L[k],r=R[k];let p=l<0?-l:l;const q=r<0?-r:r;if(q>p)p=q;
+        sth+=(th-sth)*sk;str+=(tr-str)*sk;sy+=(y-sy)*sk;sw+=(wt-sw)*sk;
+        e=(i>e)?e+at*(i-e):e*re;
+        e2=(p>e2)?p:e2*re;
+        let gg=(e>sth)?str/(1+ra*((e/sth)-1)):str;
+        if(gg<0)gg=0;
+        if(gg*e2>lth)gg=lth/e2;
+        if(gate)ge=(e>xth)?ge+ga-ga*ge:ge*xr;else ge=1;
+        const red=str>0?gg*ge/str:1;if(red<gmin)gmin=red;
+        const v=(gg*ge+sy)*sw+(1-sw);
+        OL[k]=l*v;OR[k]=r*v}
+      this.e=e<1e-10?0:e;this.e2=e2<1e-10?0:e2;this.ge=ge<1e-10?0:ge;this.sth=sth;this.str=str;this.sy=sy;
+    }else{
+      // Airwindows Pressure4, processReplacing (its flip stays false, so the B side runs)
+      let mc=this.mc,ms=this.ms,sgt=this.sgt;
+      const gth=g.gth,rel=g.rel,fastest=Math.sqrt(rel),og=g.og,wet=g.wet,dry=1-wet,clip=g.clip;
+      let mew=g.mew*2-1;const pos=mew>=0;if(!pos)mew=-mew;const un=1-mew;
+      for(let k=0;k<n;k++){
+        sgt+=(gth-sgt)*sk;sw+=(wt-sw)*sk;
+        const thr=sgt,mu=1/thr;
+        let a=KL[k],b=KR[k];
+        if(hk){let v=hk[0]*a+z[0];z[0]=hk[1]*a-hk[3]*v+z[1];z[1]=hk[2]*a-hk[4]*v;a=v;v=hk[0]*b+z[2];z[2]=hk[1]*b-hk[3]*v+z[3];z[3]=hk[2]*b-hk[4]*v;b=v}
+        let s=(a<0?-a:a);const t=(b<0?-b:b);if(t>s)s=t;s*=mu;
+        if(s>thr){const vary=thr/s,att=Math.sqrt(ms<0?-ms:ms);mc=mc*(att-1);mc+=vary<thr?thr:vary;mc/=att}
+        else{mc=mc*((ms*ms)-1);mc+=1;mc/=(ms*ms)}
+        ms=(ms*(ms-1)+(s*rel<0?-s*rel:s*rel)+fastest)/ms;
+        let co=pos?mc*mc:Math.sqrt(mc);co=co*mew+mc*un;
+        if(co<gmin)gmin=co;
+        const l=L[k],r=R[k],gm=mu*co*og;
+        let wl=l*gm,wr=r*gm;
+        if(clip){let x=wl<0?-wl:wl;x=x>1.57079633?1:Math.sin(x);wl=wl>0?x:-x;x=wr<0?-wr:wr;x=x>1.57079633?1:Math.sin(x);wr=wr>0?x:-x}
+        const ol=wl*wet+l*dry,or=wr*wet+r*dry;
+        OL[k]=ol*sw+l*(1-sw);OR[k]=or*sw+r*(1-sw)}
+      this.mc=mc;this.ms=ms;this.sgt=sgt;
+    }
+    this.sw=sw;this.gr=gmin;this.report();return true}
+  report(){if(!this.vis)return;if(++this.pkN<10)return;this.pkN=0;this.port.postMessage({c:'gr',g:this.gr});this.gr=1}}
+registerProcessor('ant-cmp',AntCmp);`;
+const cmpSum = id => typeOf(id) === 'cmp' && !!(st.cmp[id] && st.cmp[id].sum);
+const cmpKeyed = id => st.wires.some(w => w.k === 'key' && w.b === id && D[w.a] && D[w.a].loaded && D[w.a].ch);
+function cmpMsg(id, at) {
+  const c = st.cmp[id], sr = H.ctx ? H.ctx.sampleRate : 48000;
+  const thr = auV('cp:' + id + ':thr', c.thr), prs = auV('cp:' + id + ':prs', c.prs), mix = auV('cp:' + id + ':mix', c.mix);
+  // Clean: mda Dynamics' setParameter, with its normalised knobs (rt, at, rl, lim, gt, ga, gr are its 0–1 values)
+  let ra = 2.5 * c.rt - 0.5; if (ra > 1) ra = 1 + 16 * (ra - 1) * (ra - 1); if (ra < 0) ra = 0.6 * ra;
+  const th = dbG(thr); if (ra < 0 && th < 0.1) ra *= th * 15;
+  return auAt({ c: 'set', m: c.m, on: c.on, kd: cmpKeyed(id), hp: c.hp < 0.02 ? 0 : cmpHz(c.hp),
+    th, ra, tr: dbG(c.out) * mix, y: 1 - mix, at: Math.pow(10, -0.002 - 2 * c.at), re: 1 - Math.pow(10, -2 - 3 * c.rl),
+    lth: c.lim > 0.98 ? 1000 : 0.99 * Math.pow(10, Math.trunc(30 * c.lim - 20) / 20),
+    xth: c.gt < 0.02 ? 0 : Math.pow(10, 3 * c.gt - 3), gat: Math.pow(10, -0.002 - 3 * c.ga), xrat: 1 - Math.pow(10, -2 - 3.3 * c.gr),
+    // Glue: Pressure4's processReplacing set-up (A = Pressure, B = Speed, C = Mewiness, D = Output)
+    gth: 1 - prs * 0.95, rel: Math.pow(1.28 - c.spd, 5) * 32768 / (sr / 44100), mew: c.mew, og: dbG(c.go), clip: c.clip, wet: mix }, at);
+}
+const cmpWks = id => { const s = CMP[id], o = []; if (!s) return o; if (s.wk) o.push(s.wk); for (const c of s.copies) if (c.wk) o.push(c.wk); return o; };
+function sendCmp(id, at) { if (!CMP[id] || !st.cmp[id]) return; const m = cmpMsg(id, at); for (const w of cmpWks(id)) w.port.postMessage(m); }
+const cmpPort = id => (CMP[id] ? { port: { postMessage: m => { for (const w of cmpWks(id)) w.port.postMessage(m); } } } : null);
+function cmpNode(c) {
+  const w = new AudioWorkletNode(H.ctx, 'ant-cmp', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+  w.port.onmessage = e => { const m = e.data; if (m && m.c === 'gr') { c.gr = m.g; c.grT = performance.now(); } };
+  w.port.postMessage(cmpMsg(c.id)); if (CMP[c.id] && CMP[c.id].vis) w.port.postMessage({ c: 'vis', on: true });
+  return w;
+}
+function cmpWk(c) {
+  const s = CMP[c.id]; if (c.dead || c.wk || !s) return;
+  c.wk = cmpNode(c); s.key.connect(c.wk, 0, 1);
+  c.in.connect(c.wk); c.wk.connect(c.out);
+  if (c.thru) { try { c.in.disconnect(c.out); } catch (e) {} c.thru = false; }
+}
+function cmpCopy(id) {
+  const c = { id, cmp: true, in: gainNode(1), out: gainNode(1), wk: null, dead: false, thru: false, gr: 1, grT: 0 };
+  if (M.cmpOk) cmpWk(c);
+  else { c.in.connect(c.out); c.thru = true; M.cmpP.then(() => cmpWk(c)).catch(() => {}); }
+  return c;
+}
+// Sum: In → the node's own worklet → the inserts after it (its own chain) → on. Each: In → straight on (the copies did it).
+function cmpWire(id) {
+  const s = CMP[id]; if (!s) return;
+  const want = cmpSum(id) && !!s.wk ? 'sum' : 'thru';
+  if (s.how === want) return;
+  s.how = want;
+  try { s.in.disconnect(s.dk); } catch (e) {} try { s.in.disconnect(s.wk); } catch (e) {} try { if (s.wk) s.wk.disconnect(); } catch (e) {}
+  if (want === 'sum') { s.in.connect(s.wk); s.wk.connect(s.dk); } else s.in.connect(s.dk);
+}
+function makeCmp(id) {
+  if (!H.ctx || CMP[id]) return;
+  if (!st.cmp[id]) st.cmp[id] = cmpDefaults();
+  if (!M.cmpP) { M.cmpP = H.ctx.audioWorklet ? H.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([CMP_SRC], { type: 'application/javascript' }))) : Promise.reject(new Error('no AudioWorklet')); M.cmpP.then(() => { M.cmpOk = true; }).catch(e => console.error(e)); }
+  const s = CMP[id] = { id, in: gainNode(1), dk: gainNode(1), po: gainNode(1), xf: gainNode(0), key: gainNode(1), an: H.ctx.createAnalyser(), dest: undefined, copies: new Set(), keys: new Set(), wk: null, how: '', vis: false, visT: 0, gr: 1, grT: 0 };
+  s.an.fftSize = 1024;
+  s.po.connect(s.xf); s.po.connect(s.an);
+  setEqChain(s, []);
+  cmpWire(id);
+  const mk = () => { if (CMP[id] !== s || s.wk) return; s.wk = cmpNode(s); s.key.connect(s.wk, 0, 1); cmpWire(id); };
+  if (M.cmpOk) mk(); else M.cmpP.then(mk).catch(() => {});
+  reroute(s, destNode(id));
+}
+function dropCmp(id) {
+  const s = CMP[id]; if (!s) return;
+  delete CMP[id];
+  syncEqs();
+  reroute(s, null);
+  setTimeout(() => {
+    try { s.in.disconnect(); s.key.disconnect(); s.dk.disconnect(); s.po.disconnect(); } catch (x) {}
+    if (s.eqc) dropChain(s.eqc);
+    if (s.wk) { try { s.wk.disconnect(); s.wk.port.onmessage = null; s.wk.port.close(); } catch (x) {} }
+    for (const m of s.keys) if (D[m] && D[m].ch) { try { D[m].ch.pan.disconnect(s.key); } catch (x) {} }
+  }, 120);
+}
+// Key wires: the machines a Compressor listens to (after their fader and pan, before mute, like a Duck's key).
+function syncCmpKeys() {
+  for (const id in CMP) {
+    const s = CMP[id], want = new Set();
+    for (const w of st.wires) if (w.k === 'key' && w.b === id && D[w.a] && D[w.a].loaded && D[w.a].ch) want.add(w.a);
+    let ch = false;
+    for (const m of s.keys) if (!want.has(m)) { try { D[m].ch.pan.disconnect(s.key); } catch (e) {} s.keys.delete(m); ch = true; }
+    for (const m of want) if (!s.keys.has(m)) { D[m].ch.pan.connect(s.key); s.keys.add(m); ch = true; }
+    if (ch || s.kd !== want.size > 0) { s.kd = want.size > 0; sendCmp(id); }
+  }
+}
+function cmpVis(id, on) { const s = CMP[id]; if (!s || s.vis === on) return; s.vis = on; for (const w of cmpWks(id)) w.port.postMessage({ c: 'vis', on }); }
+// the deepest gain reduction right now, across the node's own worklet and every copy, in dB (≥ 0)
+function cmpGR(id) {
+  const s = CMP[id]; if (!s) return 0;
+  const now = performance.now(); let g = 1;
+  for (const k of [s, ...s.copies]) if (now - k.grT < 400 && k.gr < g) g = k.gr;
+  return g >= 1 ? 0 : g <= 1e-6 ? 120 : -20 * Math.log10(g);
 }
 
 /* ---------- Adinkrahene (ADK-201): a Roland RE-201 Space Echo, as an insert node ----------
@@ -2698,6 +2887,7 @@ function destNode(id) {
   if (typeOf(w.b) === 'eq') { if (!EQ[w.b]) makeEq(w.b); return EQ[w.b] ? EQ[w.b].in : null; }
   if (typeOf(w.b) === 'sat') { if (!SAT[w.b]) makeSat(w.b); return SAT[w.b] ? SAT[w.b].in : null; }
   if (typeOf(w.b) === 'ade') { if (!ADE[w.b]) makeAde(w.b); return ADE[w.b] ? ADE[w.b].in : null; }
+  if (typeOf(w.b) === 'cmp') { if (!CMP[w.b]) makeCmp(w.b); return CMP[w.b] ? CMP[w.b].in : null; }
   return null;
 }
 function onAir(id) {
@@ -3278,6 +3468,10 @@ function AUS(k) {
     const id = a[1], f = a[2], c = () => st.sat[id] || satDefaults(), on = () => !!(st.nodes[id] && SAT[id]), grp = 'Saturator ' + id.slice(3);
     s = f === 'drv' ? Object.assign(lin(-36, 36, 0.1), { grp, name: 'Drive', kind: 'm', tgt: 'sa:' + id, fd: 'sdrv-' + id, fmt: v => dbS(v) + ' dB', get: () => c().drv, on })
                     : Object.assign(lin(0, 1), { grp, name: 'Dry/Wet', kind: 'm', tgt: 'sa:' + id, fd: 'smix-' + id, fmt: pctTxt, get: () => c().mix, on });
+  } else if (a[0] === 'cp') {
+    const id = a[1], f = a[2], c = () => st.cmp[id] || cmpDefaults(), on = () => !!(st.nodes[id] && CMP[id]), grp = nameOf(id), tgt = 'cp:' + id;
+    s = f === 'thr' ? Object.assign(lin(-40, 0, 0.1), { grp, name: 'Thresh', kind: 'm', tgt, fd: 'cthr-' + id, fmt: v => dbS(v) + ' dB', get: () => c().thr, on })
+      : Object.assign(lin(0, 1), { grp, name: f === 'prs' ? 'Pressure' : 'Dry/Wet', kind: 'm', tgt, fd: 'c' + f + '-' + id, fmt: pctTxt, get: () => c()[f], on });
   } else if (a[0] === 'ad') {
     const id = a[1], f = a[2], c = () => st.ade[id] || adeDefaults(), on = () => !!(st.nodes[id] && ADE[id]), grp = nameOf(id), tgt = 'ad:' + id, fd = 'a' + f + '-' + id;
     s = f === 'rate' ? Object.assign(lin(0, 1), { grp, name: 'Rate', kind: 'm', tgt, fd, fmt: v => adeMs(adeRateS(v)), get: () => c().rate, on })
@@ -3366,8 +3560,9 @@ function sendGroup(g, t) {
   else if (g.startsWith('dk:')) sendDuck(g.slice(3), t);
   else if (g.startsWith('sa:')) { sendSat(g.slice(3), t); const x = S[g.slice(3)]; if (x) x._k = ''; }
   else if (g.startsWith('ad:')) sendAde(g.slice(3), t);
+  else if (g.startsWith('cp:')) sendCmp(g.slice(3), t);
 }
-const grpPort = g => (g === 'fx:verb' ? FX.verb && FX.verb.wk : g === 'fx:dub' ? FX.dub && FX.dub.wk : g === 'mst' ? M.mw : g.startsWith('dk:') ? DK[g.slice(3)] && DK[g.slice(3)].env : g.startsWith('sa:') ? satPort(g.slice(3)) : g.startsWith('ad:') ? adePort(g.slice(3)) : null);
+const grpPort = g => (g === 'fx:verb' ? FX.verb && FX.verb.wk : g === 'fx:dub' ? FX.dub && FX.dub.wk : g === 'mst' ? M.mw : g.startsWith('dk:') ? DK[g.slice(3)] && DK[g.slice(3)].env : g.startsWith('sa:') ? satPort(g.slice(3)) : g.startsWith('ad:') ? adePort(g.slice(3)) : g.startsWith('cp:') ? cmpPort(g.slice(3)) : null);
 // which groups should be playing now, each with its lanes
 function auWant() {
   const out = new Map();
@@ -4984,6 +5179,85 @@ function satFrame(id, x, now) {
   txt(x.pkT, 'in ' + dbS(20 * Math.log10(Math.max(p, 1e-6))) + ' dBFS');
 }
 function satChanged(id, slow) { sendSat(id); satUi(id); drawSat(id); save(); if (slow) render(); }
+// The Compressor node: Model (Clean / Glue), Sum / Each, the gain reduction, then the model's own knobs, Dry/Wet, the key's high-pass.
+const cmpSr = () => (H.ctx ? H.ctx.sampleRate : 48000);
+const cmpUs = us => (us < 995 ? Math.round(us) + ' µs' : us < 999500 ? (us / 1000).toFixed(us < 9950 ? 1 : 0) + ' ms' : (us / 1e6).toFixed(2) + ' s');
+const cmpRatio = p => { if (p > 0.58 && p < 0.62) return 'Limit'; let r = 2.5 * p - 0.5; if (r > 1) return '−' + (1 + 16 * (r - 1) * (r - 1)).toFixed(1) + ' : 1'; if (p < 0.2) return (0.5 + 2.5 * p).toFixed(2) + ' : 1'; return (1 / (1 - r)).toFixed(1) + ' : 1'; };
+const cmpAtT = p => cmpUs(-301030.1 / (cmpSr() * Math.log10(1 - Math.pow(10, -0.002 - 2 * p))));
+const cmpRlT = p => cmpUs(-301030.1 / (cmpSr() * Math.log10(1 - Math.pow(10, -2 - 3 * p))));
+const cmpGaT = p => cmpUs(-301030.1 / (cmpSr() * Math.log10(1 - Math.pow(10, -0.002 - 3 * p))));
+const cmpGrT = p => cmpUs(-1806000 / (cmpSr() * Math.log10(1 - Math.pow(10, -2 - 3.3 * p))));
+const cmpLimT = p => (p > 0.98 ? 'off' : Math.trunc(30 * p - 20) + ' dB');
+const cmpGtT = p => (p < 0.02 ? 'off' : Math.trunc(60 * p - 60) + ' dB');
+const cmpHpT = v => (v < 0.02 ? 'off' : hzTxt(cmpHz(v)));
+function buildCmp(id) {
+  const x = S[id] = {}, c = st.cmp[id] || (st.cmp[id] = cmpDefaults());
+  const set = (k, v, slow) => { c[k] = v; cmpChanged(id, slow); };
+  const dbT = v => dbS(v) + ' dB';
+  const seg = (label, opts, on) => { const g = el('div', { class: 'seg', role: 'group', 'aria-label': label }); for (const [v, l, t] of opts) { const b = el('button', { type: 'button', title: t }, l); b._v = v; b.onclick = () => on(v); g.append(b); } return g; };
+  x.kt = el('span', { class: 'kt' }, '—');
+  x.model = seg('Model', [[0, 'Clean', 'mda Dynamics (Paul Kellett, MIT): a clean peak compressor with ratio, attack, release, makeup, a limiter and a gate'],
+    [1, 'Glue', 'Airwindows Pressure4 (Chris Johnson, MIT): a vari-mu style compressor that reacts to the music, with a soft sine output stage']], v => set('m', v, true));
+  x.how = seg('Acts on', [[true, 'Sum', 'Once on everything wired into it: bus glue, they pump together. Stems are taken before it.'],
+    [false, 'Each', 'Every machine through it gets its own copy, as if it sat on each of their tracks. The stems carry it.']], v => set('sum', v, true));
+  x.gi = el('i'); x.gb = el('b'); x.gr = el('div', { class: 'meter gr', 'aria-hidden': 'true', title: 'Gain reduction right now (scale 24 dB)' }, x.gi, x.gb);
+  x.grt = el('span', { class: 'grtxt' }, '0.0 dB');
+  meterEl(x);
+  x.f = {};
+  const fd = (k, l, v, a, b, s, fmt, dflt, t, key) => { const f = fader((key || 'c' + k) + '-' + id, l, v, a, b, s, fmt, v2 => set(k, v2), dflt); if (t) f.title = t; x.f[k] = f; return f; };
+  x.clean = el('div', { class: 'nb0' },
+    fd('thr', 'Thresh', c.thr, -40, 0, 0.1, dbT, -16, 'Compression starts above this level'),
+    fd('rt', 'Ratio', c.rt, 0, 1, 0.005, cmpRatio, 0.4, 'Under 1 : 1 = upward expansion; Limit; past it the loud parts go down further than they came in (over-compression)'),
+    fd('at', 'Attack', c.at, 0, 1, 0.005, cmpAtT, 0.18),
+    fd('rl', 'Release', c.rl, 0, 1, 0.005, cmpRlT, 0.55),
+    fd('out', 'Makeup', c.out, 0, 40, 0.1, dbT, 0, 'Gain after the compressor'),
+    fd('lim', 'Limiter', c.lim, 0, 1, 0.005, cmpLimT, 1, 'An output limiter after the makeup (all the way up = off)'),
+    el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Gate'), el('span'), el('span'), el('span')),
+    fd('gt', 'Thresh', c.gt, 0, 1, 0.005, cmpGtT, 0, 'Closes below this level (all the way down = off). With a Key wired in, the key opens it: a trance gate.', 'cgt'),
+    fd('ga', 'Open', c.ga, 0, 1, 0.005, cmpGaT, 0.1),
+    fd('gr', 'Close', c.gr, 0, 1, 0.005, cmpGrT, 0.5));
+  x.clip = el('button', { class: 'ms', type: 'button', title: 'Pressure4’s sine output stage: rounds the peaks, never past 0 dB. Off = the compressor alone.' }, 'Clip');
+  x.clip.onclick = () => set('clip', !c.clip, true);
+  x.glue = el('div', { class: 'nb0' },
+    fd('prs', 'Pressure', c.prs, 0, 1, 0.005, pctTxt, 0.3, 'How hard it squeezes (it lowers its threshold and adds the gain back)'),
+    fd('spd', 'Speed', c.spd, 0, 1, 0.005, pctTxt, 0.2, 'How fast it lets go; it also gets faster on its own when pushed hard'),
+    fd('mew', 'Mewiness', c.mew, 0, 1, 0.005, v => Math.round((v * 2 - 1) * 100) + '', 1, '+ = more vari-mu bite on the loud parts, − = gentler, 0 = in between'),
+    fd('go', 'Output', c.go, -24, 0, 0.1, dbT, 0),
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Shape'), x.clip));
+  fd('mix', 'Dry/Wet', c.mix, 0, 1, 0.01, pctTxt, 1, 'Clean under the compressed sound: parallel (New York) compression. No latency, so no phasing.');
+  fd('hp', 'Key HP', c.hp, 0, 1, 0.005, cmpHpT, 0, 'High-pass on what the detector hears (not on the sound): up = the kick’s lows pump it less');
+  x.on = el('button', { class: 'ms', type: 'button', title: 'Bypass: hear it without the Compressor, settings kept' }, 'On'); x.on.onclick = () => set('on', !c.on, true);
+  x.state = el('div', { class: 'state x' }, '');
+  const body = el('div', { class: 'nb' },
+    el('div', { class: 'keyrow' }, el('span', { class: 'lbl' }, 'Key'), x.kt),
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Model'), x.model),
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Acts on'), x.how),
+    el('div', { class: 'two x', style: 'align-items:center' }, x.gr, x.grt),
+    x.clean, x.glue, x.f.mix, x.f.hp,
+    el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), x.meter, el('span'), el('span')),
+    el('div', { class: 'msrow' }, x.on), x.state);
+  x.root = shell(id, nameOf(id), 'Clean · Glue', body,
+    [port(id, 'in', 'aud', 'In: machines, effect returns, Ducks, buses, EQs or other inserts'), port(id, 'in', 'key', 'Key: wire a machine here and it does the pushing (sidechain). With none, it listens to its own sound.'), port(id, 'out', 'aud', 'Out: to Output, a bus or another insert')]);
+  cmpUi(id);
+  return x.root;
+}
+function cmpUi(id) {
+  const x = S[id], c = st.cmp[id]; if (!x || !c) return;
+  for (const b of x.model.children) att(b, 'aria-pressed', b._v === c.m);
+  for (const b of x.how.children) att(b, 'aria-pressed', b._v === c.sum);
+  att(x.on, 'aria-pressed', c.on); txt(x.on, c.on ? 'On' : 'Off'); att(x.clip, 'aria-pressed', c.clip);
+  for (const k in x.f) if (!['thr', 'prs', 'mix'].includes(k) || !AU.act.has('cp:' + id)) x.f[k]._set(c[k]);
+  const lay = String(c.m);
+  if (x._lay !== lay) { x._lay = lay; x.clean.hidden = c.m !== 0; x.glue.hidden = c.m !== 1; if (NODES[id]) NODES[id].h = NODES[id].el.offsetHeight; }
+  tog(x.root, 'byp', !c.on);
+}
+function cmpFrame(id, x, now, dt) {
+  const s = CMP[id]; if (!s) return;
+  s.visT = now; if (!s.vis) cmpVis(id, true);
+  const g = cmpGR(id); grMeter(id + ':gr', x, dt, clamp(g / 24, 0, 1));
+  if (now - (x._grT || 0) > 200) { x._grT = now; const m = lv[id + ':gr'], p = m ? m.pk : 0; if (m) m.pk = 0; txt(x.grt, p > 0.002 ? '−' + (p * 24).toFixed(1) + ' dB' : '0.0 dB'); }
+}
+function cmpChanged(id, slow) { sendCmp(id); if (slow) syncEqs(); if (CMP[id]) cmpWire(id); cmpUi(id); save(); if (slow) render(); }
 // The Adinkrahene node (RE-201 Space Echo): the tape loop with its erase, record and three playback heads, lit by the
 // Mode and by what each head is playing (drag across = Repeat Rate, up / down = Intensity), then the Mode selector and
 // the panel in the hardware's order (Rate, Intensity, Echo, Spring, Bass, Treble, Input), the tape, and the extras.
@@ -5200,7 +5474,7 @@ function matchTarget() {
 }
 function buildNode(id) {
   const ty = typeOf(id);
-  const root = ty === 'machine' ? buildMachine(D[id]) : ty === 'clock' ? buildClock() : ty === 'out' ? buildOut() : ty === 'rec' ? buildRec() : ty === 'duck' ? buildDuck(id) : ty === 'fx' ? buildFx(id) : ty === 'mst' ? buildMaster() : ty === 'eq' ? buildEq(id) : ty === 'sat' ? buildSat(id) : ty === 'ade' ? buildAde(id) : ty === 'mod' ? buildMod(id) : ty === 'nt' ? buildNt(id) : buildBus(id);
+  const root = ty === 'machine' ? buildMachine(D[id]) : ty === 'clock' ? buildClock() : ty === 'out' ? buildOut() : ty === 'rec' ? buildRec() : ty === 'duck' ? buildDuck(id) : ty === 'fx' ? buildFx(id) : ty === 'mst' ? buildMaster() : ty === 'eq' ? buildEq(id) : ty === 'sat' ? buildSat(id) : ty === 'cmp' ? buildCmp(id) : ty === 'ade' ? buildAde(id) : ty === 'mod' ? buildMod(id) : ty === 'nt' ? buildNt(id) : buildBus(id);
   NODES[id] = { el: root, w: NODE_W[ty], h: 0 };
   WORLD.append(root);
   placeNode(id);
@@ -5300,6 +5574,7 @@ function connect(a, b, k) {
     graphChanged();
     if (st.duck[b] && st.duck[b].mode !== 'key') { st.duck[b].mode = 'key'; sendDuck(b); }
     if (duckOf(a) === b) toast(D[a].name + ' is this Duck’s key and goes through it: it stays unducked.');
+    if (typeOf(b) === 'cmp') toast(nameOf(b) + ' now listens to ' + nameOf(a) + ' (sidechain).');
     return;
   }
   const ta = typeOf(a), tb = typeOf(b);
@@ -5336,6 +5611,7 @@ function applyGraph() {
   if (!H.ctx) return;
   for (const id in EQ) if (st.nodes[id]) reroute(EQ[id], destNode(id));
   for (const id in SAT) if (st.nodes[id]) reroute(SAT[id], destNode(id));
+  for (const id in CMP) if (st.nodes[id]) reroute(CMP[id], destNode(id));
   for (const id in ADE) if (st.nodes[id]) reroute(ADE[id], destNode(id));
   for (const id in B) if (st.nodes[id]) reroute(B[id], destNode(id));
   for (const id in DK) if (st.nodes[id]) reroute(DK[id], destNode(id));
@@ -5380,6 +5656,7 @@ function addNode(kind, wx, wy, bare) {
   if (kind === 'duck') { id = ''; for (let i = 1; i <= MAX_DUCK; i++) if (!st.nodes['duck' + i]) { id = 'duck' + i; break; } if (!id) { toast('Four Ducks is the limit.'); return; } }
   if (kind === 'eq') { id = ''; for (let i = 1; i <= MAX_EQ; i++) if (!st.nodes['eq' + i]) { id = 'eq' + i; break; } if (!id) { toast('Four EQs is the limit.'); return; } }
   if (kind === 'sat') { id = ''; for (let i = 1; i <= MAX_SAT; i++) if (!st.nodes['sat' + i]) { id = 'sat' + i; break; } if (!id) { toast('Four Saturators is the limit.'); return; } }
+  if (kind === 'cmp') { id = ''; for (let i = 1; i <= MAX_CMP; i++) if (!st.nodes['cmp' + i]) { id = 'cmp' + i; break; } if (!id) { toast('Four Compressors is the limit.'); return; } }
   if (kind === 'ade') { id = ''; for (let i = 1; i <= MAX_ADE; i++) if (!st.nodes['ade' + i]) { id = 'ade' + i; break; } if (!id) { toast('Two Adinkrahenes is the limit.'); return; } }
   if (kind === 'audio') { id = ''; for (let i = 1; i <= 4; i++) if (!st.nodes['audio' + i]) { id = 'audio' + i; break; } if (!id) { toast('Four audio tracks is the limit.'); return; } }
   if (st.nodes[id]) { flyTo(id); return; }
@@ -5391,7 +5668,7 @@ function addNode(kind, wx, wy, bare) {
     if (r.x >= o.x && r.x < wx + NODE_W.mst + 60) { r.x = wx + NODE_W.mst + 70; placeNode('rec'); }
     [wx, wy] = freeSpot(NODE_W.mst, 660, wx, wy);
   }
-  if (wx == null) { const c = toWorld(CVW / 2, CVH / 2); [wx, wy] = freeSpot(NODE_W[ty], ty === 'duck' ? 330 : ty === 'fx' ? 420 : ty === 'mst' ? 660 : ty === 'eq' ? 480 : ty === 'sat' ? 600 : ty === 'ade' ? 700 : ty === 'mod' ? 320 : ty === 'nt' ? 220 : 240, c[0] - NODE_W[ty] / 2, c[1] - 80); }
+  if (wx == null) { const c = toWorld(CVW / 2, CVH / 2); [wx, wy] = freeSpot(NODE_W[ty], ty === 'duck' ? 330 : ty === 'fx' ? 420 : ty === 'mst' ? 660 : ty === 'eq' ? 480 : ty === 'sat' ? 600 : ty === 'cmp' ? 560 : ty === 'ade' ? 700 : ty === 'mod' ? 320 : ty === 'nt' ? 220 : 240, c[0] - NODE_W[ty] / 2, c[1] - 80); }
   st.nodes[id] = { x: Math.round(wx), y: Math.round(wy) };
   if (ty === 'nt') {
     st.nt[id] = ntDefaults(mt || 'tr');
@@ -5436,6 +5713,10 @@ function addNode(kind, wx, wy, bare) {
     st.sat[id] = satDefaults();
     if (!bare) { st.wires.push({ a: id, b: 'out' }); toast(nameOf(id) + ' added. Drag machines (one, several or all) into its In, then turn up Drive. Each machine gets its own copy, so the stems carry it.'); }
     if (H.ctx) makeSat(id);
+  } else if (ty === 'cmp') {
+    st.cmp[id] = cmpDefaults();
+    if (!bare) { st.wires.push({ a: id, b: 'out' }); toast(nameOf(id) + ' added. Drag machines, a bus or a Duck into its In. Sum squeezes them together; wire a kick into its Key for sidechain.'); }
+    if (H.ctx) makeCmp(id);
   } else if (ty === 'ade') {
     st.ade[id] = adeDefaults();
     if (!bare) { st.wires.push({ a: id, b: 'out' }); toast(nameOf(id) + ' added. Drag a machine (or a bus) into its In and turn the Mode dial. Each machine gets its own tape, so the stems carry their echoes.'); }
@@ -5496,11 +5777,11 @@ function unDuck(id) {
 // One step from a node's menu: put an EQ (or a Saturator) between it and where its sound was going.
 const insertEq = src => insertIns(src, 'eq');
 function insertIns(src, kind) {
-  const ts = typeOf(src); if (!['machine', 'fx', 'duck', 'bus', 'eq', 'sat', 'ade'].includes(ts)) return;
-  const prev = audioWire(src), dest = prev ? prev.b : 'out', what = kind === 'sat' ? 'Saturator' : kind === 'ade' ? 'Adinkrahene' : 'EQ';
+  const ts = typeOf(src); if (!['machine', 'fx', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp'].includes(ts)) return;
+  const prev = audioWire(src), dest = prev ? prev.b : 'out', what = kind === 'sat' ? 'Saturator' : kind === 'ade' ? 'Adinkrahene' : kind === 'cmp' ? 'Compressor' : 'EQ';
   if (prev && prev.k === 'plug') { toast(nameOf(src) + ' plays through ' + nameOf(dest) + ': put the ' + what + ' after ' + nameOf(dest) + ' (right-click it).'); return; }
-  if (typeOf(dest) === 'duck') { toast(nameOf(src) + ' goes into ' + nameOf(dest) + ': put the ' + what + ' after the Duck (right-click the Duck → Insert ' + (kind === 'sat' ? 'a Saturator' : kind === 'ade' ? 'an Adinkrahene' : 'an EQ') + ').'); return; }
-  const H0 = kind === 'sat' ? 600 : kind === 'ade' ? 700 : 480;
+  if (typeOf(dest) === 'duck') { toast(nameOf(src) + ' goes into ' + nameOf(dest) + ': put the ' + what + ' after the Duck (right-click the Duck → Insert ' + (kind === 'sat' ? 'a Saturator' : kind === 'ade' ? 'an Adinkrahene' : kind === 'cmp' ? 'a Compressor' : 'an EQ') + ').'); return; }
+  const H0 = kind === 'sat' ? 600 : kind === 'ade' ? 700 : kind === 'cmp' ? 560 : 480;
   const n = st.nodes[src], nw = NODE_W[ts], dn = st.nodes[dest], gap = dn ? dn.x - (n.x + nw) : 0;
   const at = freeSpot(NODE_W[kind], H0, ...(gap > NODE_W[kind] + 60 ? [n.x + nw + (gap - NODE_W[kind]) / 2, n.y] : [n.x + 30, n.y + ((NODES[src] && NODES[src].h) || 220) + 50]));
   const id = addNode(kind, at[0], at[1], true); if (!id) return;
@@ -5516,12 +5797,12 @@ function satAll(id) {
   const moved = [];
   for (const w of st.wires) {
     if (w.k || w.b !== 'out' || w.a === id) continue;
-    const t = typeOf(w.a); if (!['machine', 'duck', 'bus', 'eq', 'sat', 'ade'].includes(t) || !canWire(w.a, id)) continue;
+    const t = typeOf(w.a); if (!['machine', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp'].includes(t) || !canWire(w.a, id)) continue;
     w.b = id; moved.push(nameOf(w.a));
   }
   if (!audioWire(id)) st.wires.push({ a: id, b: 'out' });
   graphChanged();
-  toast(moved.length ? moved.join(', ') + ' now go' + (moved.length > 1 ? '' : 'es') + ' through ' + nameOf(id) + ' (each machine its own copy). The Reverb and Dub Delay returns stay clean.' : 'Nothing was going straight to the Output.');
+  toast(moved.length ? moved.join(', ') + ' now go' + (moved.length > 1 ? '' : 'es') + ' through ' + nameOf(id) + (cmpSum(id) ? ' (together).' : ' (each machine its own copy).') + ' The Reverb and Dub Delay returns stay clean.' : 'Nothing was going straight to the Output.');
 }
 // The nearest empty patch of canvas to (x, y), searched in widening rings, so a new node never lands on top of another.
 function freeSpot(w, h, x, y) {
@@ -5574,6 +5855,13 @@ function removeNode1(id, ty) {
     delete st.sat[id];
     dropSat(id);
     toast(nameOf(id) + ' removed.' + (eIns.length ? ' What went into it goes straight to ' + [...new Set(to)].map(nameOf).join(' and ') + ', clean.' : ''));
+  }
+  if (ty === 'cmp') {
+    const to = []; for (const a of eIns) { const b = eOut && canWire(a, eOut.b) ? eOut.b : 'out'; st.wires.push({ a, b }); to.push(b); }
+    st.wires = st.wires.filter(w => !(w.k === 'key' && w.b === id));
+    delete st.cmp[id];
+    dropCmp(id);
+    toast(nameOf(id) + ' removed.' + (eIns.length ? ' What went into it goes straight to ' + [...new Set(to)].map(nameOf).join(' and ') + '.' : ''));
   }
   if (ty === 'ade') {
     const to = []; for (const a of eIns) { const b = eOut && canWire(a, eOut.b) ? eOut.b : 'out'; st.wires.push({ a, b }); to.push(b); }
@@ -5823,6 +6111,7 @@ CV.addEventListener('contextmenu', e => {
       const n = Object.keys(st.nodes).filter(k => typeOf(k) === 'eq').length, w = audioWire(id);
       if (n < MAX_EQ) items.push({ label: 'Insert an EQ', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertEq(id) });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'sat').length < MAX_SAT) items.push({ label: 'Insert a Saturator', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'sat') });
+      if (Object.keys(st.nodes).filter(k => typeOf(k) === 'cmp').length < MAX_CMP) items.push({ label: 'Insert a Compressor', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'cmp') });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'Insert an Adinkrahene', meta: 'RE-201 tape echo + spring · between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'ade') });
     }
     if (ty === 'ade') {
@@ -5830,6 +6119,12 @@ CV.addEventListener('contextmenu', e => {
       items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Nothing new onto the tape · the echoes ring out' : 'Back in', on: () => { c.on = !c.on; adeChanged(id, true); } });
       items.push({ label: 'Echo everything', meta: 'Every machine, Duck, bus and insert going to Output (each its own tape)', on: () => satAll(id) });
       items.push({ label: 'Reset', meta: 'Mode 9, 42% Intensity, free rate', on: () => { st.ade[id] = adeDefaults(); adeChanged(id, true); } });
+    }
+    if (ty === 'cmp') {
+      const c = st.cmp[id];
+      items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Hear it without the Compressor' : 'Back in', on: () => { c.on = !c.on; cmpChanged(id, true); } });
+      items.push({ label: 'Compress everything', meta: 'Every machine, Duck, bus and insert going to Output', on: () => satAll(id) });
+      items.push({ label: 'Reset', meta: 'Clean, −16 dB, 2 : 1, Sum', on: () => { st.cmp[id] = cmpDefaults(); const x = S[id]; if (x) x._lay = ''; cmpChanged(id, true); } });
     }
     if (ty === 'sat') {
       const c = st.sat[id];
@@ -5857,7 +6152,7 @@ CV.addEventListener('contextmenu', e => {
     return;
   }
   const [wx, wy] = toWorld(sx, sy), w = hitWire(wx, wy);
-  if (w) { setSel({ wire: w }); showMenu(sx, sy, w.k === 'key' ? 'Key wire' : w.k === 'snd' ? 'Send' : 'Wire', [{ label: 'Remove wire', meta: w.k === 'key' ? 'The Duck stops listening to it' : w.k === 'snd' ? (w.b === 'verb' && D[w.a] && D[w.a].irv ? 'Back to its own reverb · send off' : 'Turns the send off') : 'Delete', on: () => removeWire(w) }]); return; }
+  if (w) { setSel({ wire: w }); showMenu(sx, sy, w.k === 'key' ? 'Key wire' : w.k === 'snd' ? 'Send' : 'Wire', [{ label: 'Remove wire', meta: w.k === 'key' ? (typeOf(w.b) === 'cmp' ? 'The Compressor listens to its own sound again' : 'The Duck stops listening to it') : w.k === 'snd' ? (w.b === 'verb' && D[w.a] && D[w.a].irv ? 'Back to its own reverb · send off' : 'Turns the send off') : 'Delete', on: () => removeWire(w) }]); return; }
   showAdd(sx, sy, true);
 });
 
@@ -5896,6 +6191,7 @@ function showAdd(sx, sy, atPoint) {
   const ne = Object.keys(st.nodes).filter(k => typeOf(k) === 'eq').length;
   if (ne < MAX_EQ) items.push({ label: 'EQ', meta: '4 bands · sweepable · on anything', on: () => addNode('eq', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'sat').length < MAX_SAT) items.push({ label: 'Saturator', meta: '8 curves · Color · on one machine or all', on: () => addNode('sat', at && at[0], at && at[1]) });
+  if (Object.keys(st.nodes).filter(k => typeOf(k) === 'cmp').length < MAX_CMP) items.push({ label: 'Compressor', meta: 'Clean (mda) · Glue (Airwindows) · sidechain · gate', on: () => addNode('cmp', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'Adinkrahene', meta: 'ADK-201 · RE-201 tape echo + spring · an insert', on: () => addNode('ade', at && at[0], at && at[1]) });
   if (!st.nodes.verb) items.push({ label: 'Reverb', meta: 'One shared room · machine reverbs move into it', on: () => addNode('verb', at && at[0], at && at[1]) });
   if (!st.nodes.dub) items.push({ label: 'Dub Delay', meta: 'Shared tape echo on the Clock', on: () => addNode('dub', at && at[0], at && at[1]) });
@@ -7913,6 +8209,7 @@ function lanePick(anchor) {
   for (const id in st.nodes) if (typeOf(id) === 'duck') grp(nameOf(id), ['dk:' + id + ':depth']);
   for (const id in st.nodes) if (typeOf(id) === 'eq') grp(nameOf(id), [0, 1, 2, 3].flatMap(i => ['eq:' + id + ':f' + i, 'eq:' + id + ':g' + i]));
   for (const id in st.nodes) if (typeOf(id) === 'sat') grp(nameOf(id), ['sa:' + id + ':drv', 'sa:' + id + ':mix']);
+  for (const id in st.nodes) if (typeOf(id) === 'cmp') grp(nameOf(id), (st.cmp[id] && st.cmp[id].m ? ['prs', 'mix'] : ['thr', 'mix']).map(f => 'cp:' + id + ':' + f));
   for (const id in st.nodes) if (typeOf(id) === 'ade') grp(nameOf(id), ['rate', 'fb', 'ev', 'sv'].map(f => 'ad:' + id + ':' + f));
   if (st.nodes.mst) grp('Master', ['mst:out']);
   grp('Output', ['out:vol']);
@@ -8097,6 +8394,7 @@ function wireLevel(id) {
   if (ty === 'fx') return FX[id] ? peakOf(FX[id].an) : 0;
   if (ty === 'eq') return EQ[id] ? peakOf(EQ[id].an) : 0;
   if (ty === 'sat') return SAT[id] ? peakOf(SAT[id].an) : 0;
+  if (ty === 'cmp') return CMP[id] ? peakOf(CMP[id].an) : 0;
   if (ty === 'ade') return ADE[id] ? peakOf(ADE[id].an) : 0;
   if (ty === 'out' || ty === 'mst') return M.an ? peakOf(M.an) : 0;
   return 0;
@@ -8159,6 +8457,21 @@ function renderSlow(now) {
     cls(x.led, 'led' + (lv[id] && lv[id].v > 0.05 ? ' on' : ''));
     satUi(id); drawSat(id);
     if (s && s.vis && performance.now() - s.visT > 600) satVis(id, false);   // scrolled off: the copies stop reporting
+  }
+  for (const id in st.nodes) {
+    if (typeOf(id) !== 'cmp' || !S[id]) continue;
+    const x = S[id], c = st.cmp[id], w = audioWire(id), ins = st.wires.filter(v => !v.k && v.b === id).map(v => nameOf(v.a)), s = CMP[id];
+    const keys = st.wires.filter(v => v.k === 'key' && v.b === id).map(v => nameOf(v.a));
+    txt(x.kt, keys.length ? keys.join(' + ') : 'its own sound · wire a machine here');
+    let t = !ins.length ? 'Nothing in yet' : ins.join(' · ');
+    if (ins.length) t += !w ? ' · not wired out' : !onAir(id) ? ' → ' + nameOf(w.b) + ' · not wired out' : ' → ' + nameOf(w.b);
+    if (s && !c.sum && s.copies.size) t += ' · ' + s.copies.size + (s.copies.size > 1 ? ' copies' : ' copy');
+    if (c.sum && ins.length) t += ' · together · stems before it';
+    if (!c.on) t = 'Bypassed · ' + t;
+    txt(x.state, t); tog(x.state, 'warn', !!ins.length && !onAir(id));
+    cls(x.led, 'led' + (lv[id] && lv[id].v > 0.05 ? ' on' : ''));
+    cmpUi(id);
+    if (s && s.vis && performance.now() - s.visT > 600) cmpVis(id, false);
   }
   for (const id in st.nodes) {
     if (typeOf(id) !== 'ade' || !S[id]) continue;
@@ -8868,6 +9181,7 @@ function visFrame(t, dt) {
       if (ty === 'mst') { mstFrame(x, dt); continue; }   // its loudness stays readable when zoomed out
       if (ty === 'eq') { if (!WORLD._far) { meter(id, x, dt, EQ[id] && EQ[id].an); eqFrame(id, x, t); } continue; }
       if (ty === 'sat') { if (!WORLD._far) { meter(id, x, dt, SAT[id] && SAT[id].an); satFrame(id, x, performance.now()); } continue; }
+      if (ty === 'cmp') { if (!WORLD._far) { meter(id, x, dt, CMP[id] && CMP[id].an); cmpFrame(id, x, performance.now(), dt); } continue; }
       if (ty === 'ade') { if (!WORLD._far) { meter(id, x, dt, ADE[id] && ADE[id].an); adeFrame(id, x, performance.now(), dt); } continue; }
       if (ty === 'mod') { if (!WORLD._far) modFrame(id, x, t); continue; }
       if (ty === 'nt') { if (!WORLD._far) ntFrame(id, x); continue; }
