@@ -361,6 +361,13 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 .dockhead .nm{font:800 15px/1 var(--display);letter-spacing:-.02em;text-transform:none;font-stretch:88%}
 .dockhead .mut{color:var(--mute);overflow:hidden;text-overflow:ellipsis;min-width:0}
 .dockhead .btn{cursor:pointer}
+/* full screen: the open machine, Mixer or Arranger takes the whole screen. The rack's top bar steps away; the dock bar
+   stays as a thin title strip with Exit, so nothing floats over the machine's own controls */
+.app.fs>.bar{display:none}
+.app.fs .dockhead{cursor:default}
+.app.fs .dockhead .grip,.app.fs #dockMax{display:none}
+.dockhead #dockFull[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dockhead #dockFull[aria-pressed="true"]:hover{background:var(--sig);color:var(--sig-ink);border-color:var(--sig-ink)}
 .frames{position:absolute;left:0;right:0;bottom:0;height:var(--fh,60%);z-index:1;visibility:hidden;pointer-events:none;contain:strict}
 .frames.on{visibility:visible;pointer-events:auto;z-index:3}
 .frames iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg);visibility:hidden}
@@ -529,15 +536,15 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 .mixp{position:absolute;left:0;right:0;bottom:0;height:var(--fh,60%);z-index:3;background:var(--bg);display:flex;flex-direction:column;min-height:0}
 .mtb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-block:7px;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));border-bottom:1px solid var(--ink);background:var(--surface)}
 .mtb .hint{font:500 8.5px/1.3 var(--mono);letter-spacing:.06em;color:var(--mute)}
-.mxspec{position:relative;flex:none;height:clamp(96px,27%,210px);border-bottom:1px solid var(--ink);background:var(--surface);contain:strict;touch-action:none}
+.mxspec{position:relative;flex:none;height:clamp(64px,19%,190px);border-bottom:1px solid var(--ink);background:var(--surface);contain:strict;touch-action:none}
 .mxspec canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .mxspec .cap{position:absolute;left:8px;top:5px;padding:2px 4px;background:color-mix(in srgb,var(--surface) 82%,transparent);font:600 8.5px/1.3 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);pointer-events:none;white-space:nowrap}
 .mxspec .cap b{color:var(--ink);font-weight:600}
 .mxspec .cap i{font-style:normal;color:var(--live)}
 .mxs{flex:1;min-height:0;display:flex;align-items:stretch;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding-left:max(0px,env(safe-area-inset-left,0px))}
 .mxs .gap{flex:1;min-width:0}
-.mst2{flex:none;width:96px;display:flex;flex-direction:column;gap:6px;padding:8px 8px 10px;border-right:1px solid var(--faint2);min-height:0;position:relative}
-.mst2.m2{width:212px;border-left:1px solid var(--ink);border-right:0;background:var(--surface);position:sticky;right:0;z-index:1}
+.mst2{flex:none;width:124px;display:flex;flex-direction:column;gap:6px;padding:8px 8px 10px;border-right:1px solid var(--faint2);min-height:0;position:relative}
+.mst2.m2{width:260px;border-left:1px solid var(--ink);border-right:0;background:var(--surface);position:sticky;right:0;z-index:1}
 .mst2.fx{background:linear-gradient(var(--faint),var(--faint))}
 .mst2.dim .vfw,.mst2.dim .mxsl{opacity:.45}
 .mst2.foc{box-shadow:inset 0 3px 0 var(--live)}
@@ -555,37 +562,43 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 .lamp{flex:1;min-width:0;height:16px;border:1px solid var(--faint2);font:700 7.5px/14px var(--mono);letter-spacing:.08em;text-transform:uppercase;text-align:center;color:var(--mute);white-space:nowrap;overflow:hidden}
 .lamp.hot{background:var(--sig);border-color:var(--sig);color:var(--sig-ink)}
 .lamp.over{background:var(--warn);border-color:var(--warn);color:#fff}
-.mxsl{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;gap:3px}
-.mxsl label{font:500 7.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
-.mxsl input[type=range]{height:18px}
-.mxsl input[type=range]::-webkit-slider-thumb{width:8px;height:16px;margin-top:-6.5px}
-.mxsl input[type=range]::-moz-range-thumb{width:8px;height:16px}
+.mxsl{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:4px}
+.mxsl label{font:500 8px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.mxsl input[type=range]{height:24px}
+.mxsl input[type=range]::-webkit-slider-thumb{width:12px;height:22px;margin-top:-9.5px}
+.mxsl input[type=range]::-moz-range-thumb{width:12px;height:22px}
 .throw{appearance:none;border:1px solid var(--ink);background:transparent;min-height:22px;font:600 8.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
 .throw:hover{background:var(--faint2)}
 .throw.on{background:var(--sig);color:var(--sig-ink);border-color:var(--sig-ink)}
 .throw:disabled{opacity:.3;pointer-events:none}
 /* the fader well: meter (L R) on the left, fader with its scale on the right */
-.vfw{flex:1;min-height:90px;display:flex;gap:5px;align-items:stretch}
-.vmt{position:relative;width:13px;flex:none;display:flex;gap:1px;border:1px solid var(--faint2);background:var(--faint);contain:strict;will-change:transform}
+.vfw{flex:1;min-height:150px;display:flex;gap:5px;align-items:stretch}
+.vmt{position:relative;width:16px;flex:none;display:flex;gap:1px;border:1px solid var(--faint2);background:var(--faint);contain:strict;will-change:transform}
 .vmt span{position:relative;flex:1;overflow:hidden}
 .vmt i{position:absolute;inset:0;background:var(--ink);transform:translateY(100%)}
 .vmt b{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--ink);transform:translateY(0)}
 .vmt span.over i,.vmt span.over b{background:var(--warn)}
 .vmt .z{position:absolute;left:0;right:0;height:1px;background:var(--warn);z-index:1}
 .vmt .tk{position:absolute;left:0;right:0;height:1px;background:var(--faint2);z-index:1}
-.vf{position:relative;flex:1;min-width:30px;cursor:ns-resize;touch-action:none;outline:none;--v:.8}
-.vf .vt{position:absolute;left:9px;top:14px;bottom:14px;width:3px;background:var(--faint2)}
+.vf{position:relative;flex:1;min-width:48px;cursor:ns-resize;touch-action:none;outline:none;--v:.8}
+.vf .vt{position:absolute;left:16px;top:22px;bottom:22px;width:5px;background:var(--faint2)}
 .vf .vt i{position:absolute;left:0;right:0;bottom:0;height:calc(var(--v) * 100%);background:var(--ink)}
-.vf .sc{position:absolute;left:16px;right:0;top:14px;bottom:14px;pointer-events:none}
-.vf .sc span{position:absolute;left:0;transform:translateY(-50%);font:500 7.5px/1 var(--mono);color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.vf .sc{position:absolute;left:39px;right:0;top:22px;bottom:22px;pointer-events:none}
+.vf .sc span{position:absolute;left:0;transform:translateY(-50%);font:500 8.5px/1 var(--mono);color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
 .vf .sc span::before{content:"";display:inline-block;width:4px;height:1px;background:var(--mute);vertical-align:middle;margin-right:2px}
 .vf .sc span.u{color:var(--ink);font-weight:700}
-.vf .cap{position:absolute;left:0;width:21px;height:28px;top:calc((1 - var(--v)) * (100% - 28px));background:var(--surface);border:1.5px solid var(--ink);box-shadow:0 2px 0 var(--faint2)}
-.vf .cap::after{content:"";position:absolute;left:2px;right:2px;top:12px;height:2px;background:var(--ink)}
+.vf .cap{position:absolute;left:0;width:37px;height:44px;top:calc((1 - var(--v)) * (100% - 44px));background:var(--surface);border:1.5px solid var(--ink);box-shadow:0 2px 0 var(--faint2)}
+.vf .cap::after{content:"";position:absolute;left:3px;right:3px;top:20px;height:2px;background:var(--ink)}
+.vf .cap::before{content:"";position:absolute;left:3px;right:3px;top:9px;bottom:9px;background:repeating-linear-gradient(var(--faint2) 0 1px,transparent 1px 4px);opacity:.9}
+.vf.fine .cap{box-shadow:0 0 0 3px var(--live)}
 .vf.act .cap,.vf:focus-visible .cap{background:var(--sig);border-color:var(--sig-ink)}
-.vf.lane .cap::before{content:"";position:absolute;right:-5px;top:-5px;width:7px;height:7px;border-radius:50%;background:var(--live)}
+.vf.lane .cap{outline:3px solid var(--live);outline-offset:1px}
 .vf.off{opacity:.35;pointer-events:none}
-.mxv{display:flex;justify-content:space-between;gap:4px;font:600 9px/1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mxv{display:flex;justify-content:space-between;align-items:center;gap:4px;font:600 10px/1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mxv .vin{appearance:none;border:1px solid transparent;background:transparent;padding:2px 3px;margin:-3px;font:inherit;color:inherit;cursor:text;min-width:0}
+.mxv .vin:hover{border-color:var(--faint2)}
+.mxv input.vin{width:58px;border-color:var(--ink);background:var(--surface);outline:none;-moz-appearance:textfield}
+.mxv input.vin::-webkit-inner-spin-button{-webkit-appearance:none}
 .mxv .pk{appearance:none;border:0;background:transparent;padding:0;font:inherit;color:var(--mute);cursor:pointer}
 .mxv .pk.over{color:var(--warn)}
 .mst2 .msrow .ms{flex:1;min-height:30px}
@@ -601,7 +614,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 .m2 .lu.ok b{color:inherit;box-shadow:inset 0 -3px 0 var(--sig)}
 .m2 .grr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center}
 .m2 .meter.gr{height:6px}
-@media (max-width:640px){.mst2{width:84px;padding:6px 6px 8px}.mst2.m2{width:180px}.mtb .hint{display:none}}
+@media (max-width:640px){.mst2{width:104px;padding:6px 6px 8px}.mst2.m2{width:220px}.mtb .hint{display:none}}
 
 @media (max-width:720px){.brand .sub,.hud .long{display:none}.chip.pos{min-width:80px}}
 @media (max-width:520px){#cAud,#cZoom{display:none}.tl .rh{padding-right:6px}.brand h1{font-size:19px}}
@@ -665,7 +678,8 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
       <span class="grip" aria-hidden="true"></span>
       <span class="nm" id="dockName">—</span><span class="mut" id="dockMeta"></span>
       <span class="sp"></span>
-      <button class="btn sm" id="dockFull" type="button" aria-pressed="false">Full</button>
+      <button class="btn sm" id="dockMax" type="button" aria-pressed="false" title="Make the dock as tall as the rack (drag the bar to set any height)">Max</button>
+      <button class="btn sm" id="dockFull" type="button" aria-pressed="false" title="Full screen: this panel fills the whole screen (Esc or Exit to come back)">Full screen</button>
       <button class="btn sm" id="dockClose" type="button" title="Back to the canvas (Esc)">Close</button>
     </div>
     <div class="frames" id="frames"></div>
@@ -5982,33 +5996,62 @@ function openMachine(id) {
   layoutDock(); wake(d); render();
   requestAnimationFrame(() => { if (!VIEW.has(id) && CVH > 60) flyTo(id); });
 }
-function closeDock() { if (!st.open) return; st.open = ''; save(); layoutDock(); render(); CV.focus({ preventScroll: true }); }
+function closeDock() { if (!st.open) return; st.open = ''; FS.on = false; fsLeave(); save(); layoutDock(); render(); CV.focus({ preventScroll: true }); }
+/* full screen: the open panel (a machine, the Mixer or the Arranger) covers the whole screen. The browser goes full screen
+   too where it lets us; if it refuses (or Esc takes it out), the panel still fills the window. A machine's page lets go of
+   its max-width column so it spreads edge to edge (rack-client.js __rackFill). */
+const FS = { on: false, fill: '' };
+function enterFS() {
+  if (!st.open) return;
+  FS.on = true; layoutDock();
+  const de = document.documentElement;
+  if (!document.fullscreenElement && de.requestFullscreen) { try { de.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (e) {} }
+}
+const fsLeave = () => { if (document.fullscreenElement && document.exitFullscreen) { try { document.exitFullscreen().catch(() => {}); } catch (e) {} } };
+function exitFS() {
+  if (!FS.on) return;
+  FS.on = false; fsLeave();
+  layoutDock();
+}
+function fsFill(id) {
+  if (FS.fill === id) return;
+  const put = (k, on) => { const f = k && FR[k]; try { if (f && f.contentWindow && f.contentWindow.__rackFill) f.contentWindow.__rackFill(on); } catch (e) {} };
+  put(FS.fill, false); FS.fill = id; put(id, true);
+}
+H.fsOn = () => FS.on;
+H.fsExit = () => exitFS();
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && FS.on) exitFS(); });
 function layoutDock() {
   if (!WH) return;
   const isArr = st.open === ARR_ID && !!st.arr, isMix = st.open === MIX_ID;
   const open = isArr || isMix || (!!st.open && !!D[st.open] && D[st.open].loaded && !D[st.open].frozen);
   if (!open && st.open) st.open = '';
+  if (!open && FS.on) { FS.on = false; fsLeave(); }
   hidePick();
-  const full = st.dockR >= 0.999;
+  const fs = FS.on && open, max = st.dockR >= 0.999, full = fs || max;
+  tog($('.app'), 'fs', fs);
   const fh = Math.max(200, Math.round(WH * st.dockR) - 34);
   const ch = open ? (full ? 0 : Math.max(0, WH - fh - 34)) : WH;
   WORK.style.setProperty('--ch', ch + 'px');
   WORK.style.setProperty('--fh', (full ? WH - 34 : fh) + 'px');
-  DH.hidden = !open; tog(FRAMES, 'on', open && !isArr && !isMix); ARRP.hidden = !isArr; MIXP.hidden = !isMix; $('.hud').hidden = open;
+  DH.hidden = !open;
+  fsFill(fs && !isArr && !isMix ? st.open : ''); tog(FRAMES, 'on', open && !isArr && !isMix); ARRP.hidden = !isArr; MIXP.hidden = !isMix; $('.hud').hidden = open;
   att($('#bArr'), 'aria-pressed', isArr); att($('#bMix'), 'aria-pressed', isMix); leanButtons();
   if (isMix) mixSlow(); else if (MX.T.size || MX.an) mixUnplug();   // the Mixer listens only while it is open
   if (isArr) { arrDirty = true; render(); }
   CV.style.visibility = ch < 2 ? 'hidden' : '';
   for (const d of DL) if (FR[d.id]) tog(FR[d.id], 'on', d.id === st.open);
   for (const id in NODES) tog(NODES[id].el, 'open', id === st.open);
-  if (isMix) { txt($('#dockName'), 'Mixer'); txt($('#dockMeta'), mixMeta()); att($('#dockFull'), 'aria-pressed', full); txt($('#dockFull'), full ? 'Split' : 'Full'); }
-  else if (isArr) { txt($('#dockName'), 'Arranger'); txt($('#dockMeta'), arrMeta()); att($('#dockFull'), 'aria-pressed', full); txt($('#dockFull'), full ? 'Split' : 'Full'); }
-  else if (open) { const d = D[st.open]; txt($('#dockName'), d.name); txt($('#dockMeta'), d.code + ' · ' + d.kind); att($('#dockFull'), 'aria-pressed', full); txt($('#dockFull'), full ? 'Split' : 'Full'); }
+  if (isMix) { txt($('#dockName'), 'Mixer'); txt($('#dockMeta'), mixMeta()); }
+  else if (isArr) { txt($('#dockName'), 'Arranger'); txt($('#dockMeta'), arrMeta()); }
+  else if (open) { const d = D[st.open]; txt($('#dockName'), d.name); txt($('#dockMeta'), d.code + ' · ' + d.kind); }
+  att($('#dockMax'), 'aria-pressed', max); txt($('#dockMax'), max ? 'Split' : 'Max'); att($('#dockFull'), 'aria-pressed', fs); txt($('#dockFull'), fs ? '× Exit full screen' : 'Full screen'); att($('#dockFull'), 'title', fs ? 'Leave full screen (Esc)' : 'Full screen: this panel fills the whole screen (Esc or Exit to come back)');
 }
 $('#dockClose').onclick = closeDock;
-$('#dockFull').onclick = () => { st.dockR = st.dockR >= 0.999 ? (st.prevR || 0.64) : (st.prevR = st.dockR, 1); save(); layoutDock(); };
+$('#dockMax').onclick = () => { st.dockR = st.dockR >= 0.999 ? (st.prevR || 0.64) : (st.prevR = st.dockR, 1); save(); layoutDock(); };
+$('#dockFull').onclick = () => (FS.on ? exitFS() : enterFS());
 DH.addEventListener('pointerdown', e => {
-  if (e.target.closest('button')) return;
+  if (e.target.closest('button') || FS.on) return;
   DH.setPointerCapture(e.pointerId);
   const top = WORK.getBoundingClientRect().top; let raf = 0, y = e.clientY;
   const mv = ev => { y = ev.clientY; if (!raf) raf = requestAnimationFrame(() => { raf = 0; st.dockR = clamp(1 - (y - top) / WH, 0.3, 1); if (st.dockR > 0.97) st.dockR = 1; layoutDock(); }); };
@@ -8129,6 +8172,8 @@ const mixOpen = () => st.open === MIX_ID;
 const MXQ = [[0, 'Now', 'Mute and solo act at once'], [4, 'Beat', 'Mute and solo land on the next beat, as heard'], [16, 'Bar', 'Mute and solo land on the next bar line, as heard']];
 const MXT = [[0, '0', 'No tilt: raw levels'], [3, '3', '+3 dB per octave: pink noise draws flat (default)'], [4.5, '4.5', '+4.5 dB per octave: a balanced mix draws close to flat']];
 const vdb = db => 0.8 * Math.pow(10, db / 40);   // fader position (0–1) of a level in dB: volG(v) = (v / 0.8)²
+// a level fader's value (0..1, 0.8 = unity, gain = (v / 0.8)²) in dB and back
+const VDB = { db: v => (v <= 0 ? -Infinity : 40 * Math.log10(v / 0.8)), undb: d => clamp(0.8 * Math.pow(10, d / 40), 0, 1) };
 const VTK = [[vdb(3), '+3'], [0.8, '0', 1], [vdb(-6), '−6'], [vdb(-12), '−12'], [vdb(-24), '−24'], [vdb(-48), '−48']];
 const GTK = [[18, '+18'], [12, '+12'], [6, '+6'], [0, '0', 1], [-6, '−6'], [-12, '−12']];
 const mdb = p => (p > 0 ? 20 * Math.log10(p) : -Infinity);
@@ -8231,37 +8276,75 @@ function meterFeed(V, T, dt, now) {
 const mixGet = (k, get) => () => { const n = k ? auNow(k) : null; return n != null ? n : get(); };
 // a move from the Mixer: the lane hears it (write / pause), the state changes, the canvas knob follows
 function mixPut(k, v, fn) { if (k) auTouch(k, v); fn(v); const w = k && FD[k]; if (w && w.isConnected) w._set(v); }
-// a vertical fader: grab it anywhere and drag (it never jumps to the finger), Shift for fine, double-click for its home
+// a vertical fader: grab it anywhere and drag (it never jumps to the finger). Fine control everywhere:
+//   drag: at least 320 px of travel end to end however short the fader is · Shift: 10× finer · Alt: 40× finer
+//   wheel / arrows: 0.5 dB a notch, Shift 0.1 dB, Page Up/Down 3 dB · click the value under it to type an exact dB
+//   double-click: its home. o.db / o.undb map value <-> dB for the wheel, keys and typing (dB faders leave them out).
 function vfader(o) {
-  const f = el('div', { class: 'vf', role: 'slider', tabindex: '0', 'aria-label': o.label, 'aria-valuemin': String(o.min), 'aria-valuemax': String(o.max), title: o.title || 'Drag anywhere on it · Shift: fine · double-click: ' + o.fmt(o.dflt) });
+  const tip = 'Shift-drag: fine, Alt-drag: finer · wheel or arrows: 0.5 dB (Shift 0.1) · click the value to type it';
+  const f = el('div', { class: 'vf', role: 'slider', tabindex: '0', 'aria-label': o.label, 'aria-valuemin': String(o.min), 'aria-valuemax': String(o.max), title: o.title ? o.title + ' · ' + tip : 'Drag anywhere on it · ' + tip + ' · double-click: ' + o.fmt(o.dflt) });
   const sc = el('div', { class: 'sc' });
   const nor = v => clamp((v - o.min) / (o.max - o.min), 0, 1);
+  const db = o.db || (v => v), undb = o.undb || (d => d);
   for (const [v, l, u] of o.ticks) { const s = el('span', u ? { class: 'u' } : null, l); s.style.top = (1 - nor(v)) * 100 + '%'; sc.append(s); }
   f.append(el('div', { class: 'vt' }, el('i')), sc, el('div', { class: 'cap' }));
-  f._v = NaN; f._out = el('span', null, '');
-  const show = v => { if (v === f._v) return; f._v = v; f.style.setProperty('--v', nor(v).toFixed(4)); att(f, 'aria-valuenow', v); att(f, 'aria-valuetext', o.fmt(v)); if (f._out) txt(f._out, o.fmt(v)); };
-  const put = v => { v = clamp(v, o.min, o.max); v = +(Math.round(v / o.step) * o.step).toFixed(4); if (v === f._v) return; mixPut(o.k, v, o.set); show(v); };
+  f._v = NaN; f._out = el('button', { class: 'vin', type: 'button', title: 'Type an exact level (dB)' }, '');
+  const show = v => { if (v === f._v) return; f._v = v; f.style.setProperty('--v', nor(v).toFixed(4)); att(f, 'aria-valuenow', v); att(f, 'aria-valuetext', o.fmt(v)); txt(f._out, o.fmt(v)); };
+  const put = v => { v = clamp(v, o.min, o.max); v = +(Math.round(v / o.step) * o.step).toFixed(5); if (v === f._v) return; mixPut(o.k, v, o.set); show(v); };
+  const let_go = () => { clearTimeout(f._kt); f._kt = setTimeout(() => { if (o.k) auUntouch(o.k); }, 600); };
+  // a move in dB (wheel, keys): from −∞ it starts at the bottom of the scale
+  const nudge = d => { const cur = f._v <= o.min && o.db ? -60 : db(f._v); put(d > 0 && f._v <= o.min && o.db ? undb(-48) : undb(cur + d)); let_go(); };
   let drag = null;
   f.onpointerdown = e => {
     if (e.button > 0 || drag) return;
     e.preventDefault(); f.setPointerCapture(e.pointerId); f.focus({ preventScroll: true });
-    drag = { id: e.pointerId, y: e.clientY, v: f._v, h: Math.max(140, f.clientHeight - 28) };   // short faders are damped: at least 140 px of travel f.classList.add('act');
+    drag = { id: e.pointerId, y: e.clientY, v: f._v, h: Math.max(320, f.clientHeight - 44) };   // short faders are damped: at least 320 px of travel
+    f.classList.add('act');
   };
   f.onpointermove = e => {
     if (!drag || e.pointerId !== drag.id) return;
-    drag.v = clamp(drag.v - (e.clientY - drag.y) / drag.h * (o.max - o.min) * (e.shiftKey ? 0.2 : 1), o.min, o.max); drag.y = e.clientY;
+    const k = e.altKey ? 0.025 : e.shiftKey ? 0.1 : 1;
+    tog(f, 'fine', k < 1);
+    drag.v = clamp(drag.v - (e.clientY - drag.y) / drag.h * (o.max - o.min) * k, o.min, o.max); drag.y = e.clientY;
     put(drag.v);
   };
-  const up = e => { if (!drag || e.pointerId !== drag.id) return; drag = null; f.classList.remove('act'); if (o.k) auUntouch(o.k); };
+  const up = e => { if (!drag || e.pointerId !== drag.id) return; drag = null; f.classList.remove('act', 'fine'); if (o.k) auUntouch(o.k); };
   f.onpointerup = up; f.onpointercancel = up; f.onlostpointercapture = up;
   f.ondblclick = () => { put(o.dflt); if (o.k) auUntouch(o.k); };
+  let acc = 0;
+  f.addEventListener('wheel', e => {
+    const dy = e.deltaY || (e.shiftKey ? e.deltaX : 0);
+    if (!dy || Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.shiftKey) return;
+    e.preventDefault();
+    acc += e.deltaMode === 1 ? dy * 33 : dy;
+    const n = Math.trunc(acc / 50); if (!n) return; acc -= n * 50;
+    nudge(-n * (e.shiftKey ? 0.1 : 0.5));
+  }, { passive: false });
   f.onkeydown = e => {
-    const s = o.step * (o.kstep || 1) * (e.shiftKey ? 5 : 1); let v = null;
-    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') v = f._v + s; else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') v = f._v - s;
-    else if (e.key === 'Home') v = o.min; else if (e.key === 'End') v = o.max;
-    if (v == null) return;
-    e.preventDefault(); e.stopPropagation(); put(v);
-    clearTimeout(f._kt); f._kt = setTimeout(() => { if (o.k) auUntouch(o.k); }, 600);
+    let d = null;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') d = e.shiftKey ? 0.1 : 0.5; else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') d = e.shiftKey ? -0.1 : -0.5;
+    else if (e.key === 'PageUp') d = 3; else if (e.key === 'PageDown') d = -3;
+    if (d != null) { e.preventDefault(); e.stopPropagation(); nudge(d); return; }
+    if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); e.stopPropagation(); put(e.key === 'Home' ? o.min : o.max); let_go(); }
+  };
+  // type an exact value: click the number under the fader
+  f._out.onclick = () => {
+    const cur = f._v <= o.min && o.db ? '' : db(f._v).toFixed(1);
+    const inp = el('input', { class: 'vin', type: 'text', inputmode: 'decimal', value: cur, 'aria-label': o.label + ' in dB' });
+    let done = false;
+    const end = ok => {
+      if (done) return; done = true;
+      if (ok) {
+        const t = inp.value.trim().replace('−', '-').replace(/db$/i, '').trim();
+        if (/^-?inf|^-?∞$/i.test(t) || (t === '' && o.db)) put(o.min);
+        else if (t !== '' && isFinite(+t)) put(undb(+t));
+        if (o.k) auUntouch(o.k);
+      }
+      inp.replaceWith(f._out);
+    };
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); };
+    inp.onblur = () => end(true);
+    f._out.replaceWith(inp); inp.focus(); inp.select();
   };
   f._sync = () => { if (!drag) show(o.get()); if (o.k) tog(f, 'lane', AU.act.has(groupOf(o.k)) && !AU.ovr.has(groupOf(o.k))); };
   f._o = o;
@@ -8348,6 +8431,7 @@ function routeOf(id) {
 }
 function mixEq(id) {
   const eqs = eqPath(id);
+  exitFS();
   if (st.dockR >= 0.999) { st.dockR = st.prevR || 0.64; save(); layoutDock(); }
   if (eqs.length) requestAnimationFrame(() => flyTo(eqs[0]));
   else insertEq(id);
@@ -8381,7 +8465,7 @@ function buildStrip(s, i) {
   const get = m ? () => d.c.vol : s.ty === 'bus' ? () => st.bus[s.id].vol : () => st.fx[s.id].vol;
   const set = m ? v => { d.c.vol = v; applyMix(); save(); } : s.ty === 'bus' ? v => { st.bus[s.id].vol = v; applyMix(); save(); } : v => { st.fx[s.id].vol = v; applyMix(); save(); };
   x.vm = vmeter();
-  x.f = vfader({ label: s.name + ' level', k: k('vol'), min: 0, max: 1, step: 0.005, kstep: 2, dflt: 0.8, fmt: dbTxt, ticks: VTK, get: mixGet(k('vol'), get), set });
+  x.f = vfader({ label: s.name + ' level', k: k('vol'), min: 0, max: 1, step: 0.0005, dflt: 0.8, fmt: dbTxt, ticks: VTK, ...VDB, get: mixGet(k('vol'), get), set });
   x.pk = el('button', { class: 'pk', type: 'button', title: 'Highest peak since you last reset (dBFS). Tap to reset every strip.' }, '−∞'); x.pk.onclick = mixResetPeaks;
   parts.push(el('div', { class: 'vfw' }, x.vm.root, x.f), el('div', { class: 'mxv' }, x.f._out, x.pk));
   x.m = el('button', { class: 'ms m', type: 'button', title: 'Mute' + (i < 9 ? ' (' + (i + 1) + ')' : '') }, 'M'); x.m.onclick = () => stripMute(s);
@@ -8410,11 +8494,11 @@ function buildMasterStrip() {
     parts.push(x.lu, el('div', { class: 'grr', title: 'How far the glue is pushing down right now' }, el('span', { class: 'lbl' }, 'GR'), x.gr, x.grt), el('div', { class: 'msrow' }, x.cOn, x.tOn));
   }
   x.vb = vmeter(); x.vp = vmeter();
-  x.fb = vfader({ label: 'Mix bus level', k: 'out:vol', min: 0, max: 1, step: 0.005, kstep: 2, dflt: 0.8, fmt: dbTxt, ticks: VTK, get: mixGet('out:vol', () => st.master), set: v => { st.master = v; applyMix(); save(); }, title: 'Mix: the Output’s level, the summed bus going into ' + (mst ? 'the Master' : 'its clip') + ' · drag anywhere · Shift: fine · double-click: 0 dB' });
+  x.fb = vfader({ label: 'Mix bus level', k: 'out:vol', min: 0, max: 1, step: 0.0005, dflt: 0.8, fmt: dbTxt, ticks: VTK, ...VDB, get: mixGet('out:vol', () => st.master), set: v => { st.master = v; applyMix(); save(); }, title: 'Mix: the Output’s level, the summed bus going into ' + (mst ? 'the Master' : 'its clip') + ' · drag anywhere · double-click: 0 dB' });
   const colA = el('div', null, el('div', { class: 'lbl2' }, 'Mix'), el('div', { class: 'vfw' }, x.vb.root, x.fb), el('div', { class: 'mxv' }, x.fb._out));
   let colB;
   if (mst) {
-    x.fg = vfader({ label: 'Master gain', k: 'mst:out', min: -12, max: 18, step: 0.1, kstep: 5, dflt: 6, fmt: v => dbS(v), ticks: GTK, get: mixGet('mst:out', () => st.mst.out), set: v => { st.mst.out = v; sendMst(); save(); }, title: 'Gain: after glue and tape, into the ceiling · drag anywhere · Shift: fine · double-click: +6 dB' });
+    x.fg = vfader({ label: 'Master gain', k: 'mst:out', min: -12, max: 18, step: 0.05, dflt: 6, fmt: v => dbS(v), ticks: GTK, get: mixGet('mst:out', () => st.mst.out), set: v => { st.mst.out = v; sendMst(); save(); }, title: 'Gain: after glue and tape, into the ceiling · drag anywhere · double-click: +6 dB' });
     x.pk = el('button', { class: 'pk', type: 'button', title: 'Highest peak into Rec since you last reset. Tap to reset every strip.' }, '−∞'); x.pk.onclick = mixResetPeaks;
     colB = el('div', null, el('div', { class: 'lbl2' }, 'Gain → Rec'), el('div', { class: 'vfw' }, x.vp.root, x.fg), el('div', { class: 'mxv' }, x.fg._out, x.pk));
   } else {
@@ -8696,7 +8780,7 @@ document.addEventListener('keydown', e => {
     if (e.key.toLowerCase() === 'v' && !(tg && tg.closest && tg.closest('.pick'))) { setView(st.arr.view === 'scenes' ? 'song' : 'scenes'); return; }
   }
   if (st.open === MIX_ID && !e.repeat && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); mixKey(+e.code.slice(5) - 1, e.shiftKey); return; }
-  if (e.key === 'Escape') { if (!MENU.hidden) hideMenu(); else if (st.open) closeDock(); else setSel(null); return; }
+  if (e.key === 'Escape') { if (!MENU.hidden) hideMenu(); else if (FS.on) exitFS(); else if (st.open) closeDock(); else setSel(null); return; }
   if (e.code === 'Space') { if (tg && tg.closest && tg.closest('.menu,.pick')) return; e.preventDefault(); if (e.repeat) return; ensureCtx(); H.playing ? stop() : play(); return; }
   if (e.repeat) return;
   if (e.key === 'Tab' && !st.open && (tg === document.body || tg === CV)) { e.preventDefault(); const r = CV.getBoundingClientRect(); showAdd(clamp((LM.x || CVW / 2) - r.left, 12, CVW), clamp((LM.y || CVH / 2) - r.top, 12, CVH), !!LM.x); return; }

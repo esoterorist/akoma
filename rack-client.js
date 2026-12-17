@@ -183,6 +183,60 @@
     var o = { t: t }; o.id = setTimeout(function () { kbT = kbT.filter(function (x) { return x !== o; }); kbShow(lab); }, ms); kbT.push(o);
   }
 
+  // full screen: the rack calls __rackFill(true) when this page takes the whole screen, and __rackFill(false) after.
+  // 1. Layout columns held to a max-width (760 to 1600 px) let go of it, so a panel spreads edge to edge.
+  // 2. A page built as one fixed-size instrument (a hardware face, a sampler window) says so with
+  //    <meta name="rack-fill" content="scale">, and is scaled up instead: as large as fits the screen's width without
+  //    growing past the screen's height. A page whose content still sits in a narrow column after step 1 is scaled the same way.
+  var fill = null;
+  var depthOk = function (e) { for (var n = 0; e && e !== document.body; e = e.parentElement) if (++n > 5) return false; return true; };
+  W.__rackFill = function (on) {
+    if (!document.body) return;
+    var de = document.documentElement;
+    if (on && !fill) {
+      fill = { els: [], zoom: de.style.zoom };
+      var mt = document.querySelector('meta[name="rack-fill"]'), scaleOnly = !!(mt && /scale/.test(mt.content || ''));
+      var vw = de.clientWidth || W.innerWidth, vh = de.clientHeight || W.innerHeight;
+      var all = document.body.querySelectorAll('*'), list = [document.body];
+      for (var i = 0; i < all.length; i++) if (depthOk(all[i])) list.push(all[i]);
+      for (var a = 0; a < list.length; a++) {
+        var e = list[a], cs = W.getComputedStyle(e), mw = parseFloat(cs.maxWidth);
+        if (scaleOnly || !(mw >= 480) || cs.position === 'fixed' || cs.position === 'absolute' || cs.display === 'none') continue;
+        if (e.getBoundingClientRect().width < Math.min(mw, vw) * 0.95) continue;   // not held by its max-width
+        fill.els.push([e, e.style.getPropertyValue('max-width'), e.style.getPropertyPriority('max-width')]);
+      }
+      for (var j = 0; j < fill.els.length; j++) fill.els[j][0].style.setProperty('max-width', 'none', 'important');
+      // what is left: how wide the content really is
+      var lo = 1e9, hi = -1e9, top = 1e9, bot = 0, kids = document.body.children;
+      for (var b = 0; b < kids.length; b++) {
+        var cs2 = W.getComputedStyle(kids[b]), pinned = cs2.position === 'fixed' || cs2.position === 'absolute';
+        var r = kids[b].getBoundingClientRect();
+        if (cs2.display === 'none' || r.width < 40 || r.height < 20) continue;
+        if (pinned && !(scaleOnly && r.width >= 200 && r.height >= 200)) continue;   // a scaled page's window may be pinned in the middle
+        if (r.left < lo) lo = r.left; if (r.right > hi) hi = r.right; if (r.bottom + W.scrollY > bot) bot = r.bottom + W.scrollY; if (r.top + W.scrollY < top) top = r.top + W.scrollY;
+      }
+      var cw = hi - lo, ch = Math.max(bot - Math.max(0, top), 1) + 24;
+      if (cw > 100 && cw < vw * 0.85) {
+        var z = Math.min(vw * 0.97 / cw, Math.max(1, vh / ch));
+        if (z > 1.05) de.style.zoom = String(Math.round(z * 100) / 100);
+      }
+      de.classList.add('rack-full');
+    } else if (!on && fill) {
+      for (var k = 0; k < fill.els.length; k++) { var f = fill.els[k]; if (f[1]) f[0].style.setProperty('max-width', f[1], f[2]); else f[0].style.removeProperty('max-width'); }
+      de.style.zoom = fill.zoom || '';
+      fill = null;
+      de.classList.remove('rack-full');
+    }
+    try { W.dispatchEvent(new Event('resize')); } catch (e) {}
+  };
+  // Esc inside the machine leaves full screen too (the key never reaches the rack page while the machine has focus)
+  W.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !H.fsOn || !H.fsOn()) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    H.fsExit();
+  }, true);
+
   // tempo moves made on the machine itself go to the whole rack
   setInterval(function () {
     var a = H.adapter(me);
