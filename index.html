@@ -1046,7 +1046,7 @@ function normAu(o) {
     if (!AU_RE.test(k) || !Array.isArray(o[k])) continue;
     const P = o[k].filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [clamp(Math.round(+q[0] * 1000) / 1000, 0, 2048), clamp(Math.round(+q[1] * 1e4) / 1e4, 0, 1)]).sort((a, b) => a[0] - b[0]);
     const Q = []; for (const q of P) { if (Q.length && Math.abs(Q[Q.length - 1][0] - q[0]) < 1e-6) Q[Q.length - 1] = q; else Q.push(q); }
-    if (Q.length) out[k] = Q.slice(0, 1024);
+    if (Q.length) out[k] = Q.slice(0, 4096);   // a 128-bar section written on the 32nd grid
   }
   return out;
 }
@@ -1412,7 +1412,9 @@ function setSup(on) {
 const LSN = {};
 function relisten(id) {
   const L = LSN[id]; if (!L) return;
-  const pick = L.src === 'all' ? DL.filter(d => d.id !== id && st.nodes[d.id] && d.ch) : (L.src && L.src !== id && D[L.src] && st.nodes[L.src] && D[L.src].ch ? [D[L.src]] : []);
+  // never the machine it plays through (that would loop back into it), nor one plugged into it (it hears that through its In)
+  const pw = plugOf(id), ok = d => d.id !== id && st.nodes[d.id] && d.ch && !(pw && pw.b === d.id) && !(plugOf(d.id) && plugOf(d.id).b === id);
+  const pick = L.src === 'all' ? DL.filter(ok) : (L.src && D[L.src] && ok(D[L.src]) ? [D[L.src]] : []);
   const want = new Set(pick.map(d => d.ch.po));
   L.from = L.from.filter(n => { if (want.has(n)) return true; try { n.disconnect(L.g); } catch (e) {} return false; });
   for (const n of want) if (!L.from.includes(n)) { n.connect(L.g); L.from.push(n); }
@@ -3001,7 +3003,7 @@ function stop() {
   if (ctx && H.playing && !M.cin) clipRecStop(); else if (CLP.rec && CLP.rec.state === 'armed') CLP.rec = null;
   M.cin = false;
   clipStop();
-  if (JAM.on) jamEnd(ctx && H.playing ? Math.ceil(H.map.posAt(ctx.currentTime) / 16 - 1e-9) * 16 : null);
+  if (JAM.on) jamEnd(ctx && H.playing ? Math.max(16, Math.round(H.map.posAt(ctx.currentTime) / 16) * 16) : null);
   auStop();
   notesStop();
   SCN.cur = ''; SCN.pend = null;
@@ -3072,7 +3074,12 @@ function tempoApply(v, p) {
       H.map.push(pp, v);
       // clips (and frozen machines) already playing change speed on the same 16th, so they stay on the grid
       const tT = Math.max(now, H.map.timeAt(pp) + (M.lat || 0));
-      for (const e of CLP.on.values()) if (e.k && (!e.stopT || e.stopT > tT)) { let r = e.k / (15 / v); if (Math.abs(r - 1) < 2e-4) r = 1; for (const x of e.srcs) try { x.src.playbackRate.setValueAtTime(r, tT); } catch (err) {} }
+      for (const e of CLP.on.values()) if (e.k && (!e.stopT || e.stopT > tT)) {
+        let r = e.k / (15 / v); if (Math.abs(r - 1) < 2e-4) r = 1;
+        for (const x of e.srcs) try { x.src.playbackRate.setValueAtTime(r, tT); } catch (err) {}
+        // an end already scheduled on the old tempo is taken back: clipTick schedules it again on the new one
+        if (e.stopT && e.stopT - 0.002 >= tT) { for (const x of e.srcs) try { x.g.gain.cancelScheduledValues(tT); x.g.gain.setValueAtTime(1, tT); x.src.stop(tT + 3600); } catch (err) {} e.stopT = 0; }
+      }
     } else H.map.reset(0, now, v);
   } else H.map.reset(0, 0, v);
   DL.forEach(d => { if (d.adapter && d.c.sync) applyTempo(d); });
@@ -3107,7 +3114,7 @@ function songSet(d, w, p, fresh) {
     else {
       wake(d);
       const go = () => a.start(t, p, w >= 0 ? w : undefined);
-      if (!pl) { if (d.ready) go(); else prep(d).then(() => { if (SONG.run && H.ctx.currentTime < t - 0.03) go(); }); }
+      if (!pl) { if (d.ready) go(); else { const gen = playGen; prep(d).then(() => { if (H.playing && gen === playGen && H.ctx.currentTime < t - 0.03) go(); }); } }   // a song or a scene (scenes run with the song off)
       else if (w >= 0 && a.cue) { const inf = patInfo(d); if (w !== SONG.cur[d.id] || (inf && inf.cur !== w)) a.cue(w, t); }
     }
   } catch (e) { console.error(e); }
@@ -3128,7 +3135,7 @@ function songTick(now) {
   if (SONG.end) { if (now >= H.map.timeAt(SONG.end.stopP) + (M.lat || 0) + 0.08 && !FZ.run) { SONG.run = false; stop(); } return; }   // a freeze stops the song itself, once its recordings are in
   if (SONG.pend) {
     if (now < H.map.timeAt(SONG.pend.p)) return;
-    Object.assign(SONG, { id: SONG.pend.id, k: SONG.pend.k, p0: SONG.pend.p, bars: SONG.pend.bars, pend: null });
+    { const k0 = secIx(SONG.pend.id); Object.assign(SONG, { id: SONG.pend.id, k: k0 >= 0 ? k0 : clamp(SONG.pend.k, 0, Math.max(0, A.secs.length - 1)), p0: SONG.pend.p, bars: SONG.pend.bars, pend: null }); }
     render();
   }
   let k = secIx(SONG.id);
@@ -3163,6 +3170,11 @@ function songTick(now) {
     SONG.log.push({ id: s.id, name: s.name, p: pEnd, k: effKey(s) });
     if (SONG.log.length > 400) SONG.log.shift();
     if (songTake && wrap) rec.endP = pEnd;   // a looping song: the take is one pass
+  }
+  // a clip recording that waited for this line starts on it, filed under the section that plays there
+  if (CLP.rec && CLP.rec.state === 'wait') {
+    if (SONG.pend) { CLP.rec.state = 'armed'; clipRecBegin(SONG.pend.p); }
+    else { CLP.rec = null; toast('The song ends there, so no clip was recorded.'); }
   }
   render();
 }
@@ -6188,6 +6200,10 @@ function undo(redo) {
   if (!a) return;
   st.arr = Object.assign(a, keep);
   if (!a.secs.length && a.on) setSong(false);
+  if (SCN.cur && !scById(SCN.cur)) SCN.cur = '';
+  if (SCN.pend && !scById(SCN.pend.id)) SCN.pend = null;
+  if (SONG.pend && secIx(SONG.pend.id) < 0) SONG.pend = null;   // songTick picks the next section again
+  arrLive();   // what plays now hears the restored patterns on the next bar line
   hidePick(); arrChanged(); toast(redo ? 'Redo.' : 'Undo.');
 }
 
@@ -6204,9 +6220,10 @@ function launchScene(id) {
       const w = wantOf(sc, d); d.c.arm = w !== -1;
       if (w >= 0 && d.adapter.cue) try { d.adapter.cue(w, H.ctx.currentTime); } catch (e) { console.error(e); }
     }
-    SCN.cur = id; SCN.pend = null; jamMark(id, 0); save(); play(); return;
+    SCN.cur = id; SCN.curP = 0; SCN.pend = null; jamMark(id, 0); save(); play(); return;
   }
   const g = A.q * 16, p = Math.ceil(H.map.posAt(H.ctx.currentTime + LEAD) / g - 1e-9) * g;
+  if (SCN.pend && SCN.pend.sent) { SCN.cur = SCN.pend.id; SCN.curP = SCN.pend.p; }   // already sent to the machines: it is what plays now
   SCN.pend = { id, p, sent: false };
   render();
 }
@@ -6219,7 +6236,7 @@ function scnTick(now) {
     if (sc) for (const d of songMachines()) { const w = wantOf(sc, d); songSet(d, w, P.p); d.c.arm = w !== -1; }
     jamMark(P.id, P.p); save();
   }
-  if (P.sent && now >= t) { SCN.cur = P.id; SCN.pend = null; render(); }
+  if (P.sent && now >= t) { SCN.cur = P.id; SCN.curP = P.p; SCN.pend = null; render(); }
 }
 // Write: every launched scene becomes a section, as long as it played (Ableton's session-into-arrangement recording)
 function jamMark(id, p) { if (!JAM.on) return; const L = JAM.log, last = L[L.length - 1]; if (last && last.id === id) return; L.push({ id, p }); render(); }
@@ -6227,7 +6244,7 @@ function setJam(on) {
   if (on === JAM.on) return;
   if (on) {
     JAM.on = true; JAM.log = [];
-    if (H.playing && !SONG.run && SCN.cur) JAM.log.push({ id: SCN.cur, p: nextBarP(0.05) });
+    if (H.playing && !SONG.run && SCN.cur) JAM.log.push({ id: SCN.cur, p: SCN.curP != null ? SCN.curP : nextBarP(0.05) });
     toast(H.playing ? 'Writing. Every scene you launch becomes a section; tap Write again or Stop to finish.' : 'Write is on. Launch a scene to start; each launch becomes a section.');
     render();
   } else jamEnd(H.playing ? nextBarP(0) : null);
@@ -6261,11 +6278,17 @@ function captureScene(into) {
   }
   snap();
   let sc = into;
-  if (sc) sc.pat = pat; else sc = newScene('', pat);
+  if (sc) { sc.pat = pat; arrLive(); } else sc = newScene('', pat);
   arrChanged();
   const n = Object.keys(pat).length;
   toast((into ? sc.name + ' now holds ' : 'Captured ' + sc.name + ': ') + (n ? plural(n, 'machine') + ' with their patterns.' : 'nothing is playing, so it is empty.'));
   return sc;
+}
+// after an undo or a capture: every machine on the song or scene that plays now hears its pattern there on the next bar line
+function arrLive() {
+  if (!H.playing || !st.arr) return;
+  if (SONG.run) { for (const d of songMachines()) songLive(SONG.pend ? SONG.pend.id : SONG.id, d); return; }
+  const sc = SCN.cur && scById(SCN.cur); if (sc) for (const d of songMachines()) sceneLive(sc, d);
 }
 // An edit to a scene is heard on the next bar line wherever it plays
 function sceneLive(sc, d) {
@@ -6641,20 +6664,20 @@ const clipBytes = () => { let n = 0; for (const au of CLP.A.values()) n += au.n 
 // linear zero: two stretches with one base run on into each other, a new base is a jump (loop, follow action).
 function clipInsts(L) {
   const out = [], k = secIx(SONG.id), endP = SONG.end ? SONG.end.p : null;
-  if (k >= 0) out.push({ p: SONG.p0, k, to: SONG.pend ? SONG.pend.p : endP != null ? endP : SONG.p0 + SONG.bars * 16, open: !SONG.pend && endP == null });
+  if (k >= 0) out.push({ p: SONG.p0, k, to: SONG.pend ? SONG.pend.p : endP != null ? endP : SONG.p0 + SONG.bars * 16, open: !SONG.pend && endP == null, fzTo: !SONG.pend && endP != null ? SONG.end.stopP : null });
   if (SONG.pend) { const j = secIx(SONG.pend.id); if (j >= 0) out.push({ p: SONG.pend.p, k: j, to: SONG.pend.p + SONG.pend.bars * 16, open: true }); }
   for (const i of out) i.base = i.p - L[i.k];
   return out;
 }
 function clipSegs() {
-  const L = secL(), insts = clipInsts(L), segs = new Map(), R = CLP.rec && CLP.rec.state !== 'armed' ? CLP.rec : null;
+  const L = secL(), insts = clipInsts(L), segs = new Map(), R = CLP.rec && CLP.rec.state !== 'armed' && CLP.rec.state !== 'wait' ? CLP.rec : null;
   for (const c of clipsAll()) {
     const d = D[c.m], au = CLP.A.get(c.a), lin = clipLin(c, L);
     if (!d || !d.ch || !d.loaded || !st.nodes[c.m] || !au || !au.bufs || lin < 0) continue;
     if (CLP.rec && CLP.rec.state === 'armed' && CLP.rec.ms.has(c.m)) continue;
     for (const i of insts) {
       const ps = i.base + lin, pe = ps + c.len;
-      let S = Math.max(ps, i.p), E = Math.min(pe, i.to);
+      let S = Math.max(ps, i.p), E = Math.min(pe, c.fz && i.fzTo != null ? i.fzTo : i.to);   // frozen audio rings out into the song's tail
       if (R && R.ms.has(c.m)) { if (S < R.p0) E = Math.min(E, R.p0); else if (R.endP != null) S = Math.max(S, R.endP); else continue; }   // the track being recorded plays live there
       if (E - S < 1e-6) continue;
       const key = c.id + '@' + i.base + '@' + lin + '@' + c.len + '@' + c.off, prov = i.open && pe > i.to + 1e-6, g = segs.get(key);
@@ -6689,7 +6712,12 @@ function clipStart(sg, now) {
 function gateSet(d, fn) { for (const n of [d.ch.in, d.ch.iRv, d.ch.iDl, d.ch.dIn]) if (n) try { fn(n.gain); } catch (e) {} }
 function clipTick(now) {
   if (!st.arr || !(clipsOf().length || FZ.clips.length || CLP.on.size || CLP.rec)) return;
-  const lat = M.lat || 0, hz = now + CLEAD, segs = clipSegs();
+  const lat = M.lat || 0, hz = now + CLEAD;
+  // a recording on a track ended (kept or not): its clips that stopped for it may play on (kept ones are carved anyway)
+  const Rn = CLP.rec && CLP.rec.state !== 'armed' && CLP.rec.state !== 'wait' ? CLP.rec : null;
+  if (CLP.wasR && CLP.wasR !== Rn) for (const [k, e] of CLP.on) if (e.stopT && CLP.wasR.ms.has(e.m)) { if (e.stopT > now) clipKill(e, now); CLP.on.delete(k); }
+  CLP.wasR = Rn;
+  const segs = clipSegs();
   CLP.tick++;
   const cov = {};
   for (const sg of segs.values()) {
@@ -6757,7 +6785,7 @@ const armedTracks = () => [...CLP.arm].map(id => D[id]).filter(d => d && d.loade
 async function clipRecButton() {
   const R = CLP.rec;
   if (R) {
-    if (R.state === 'armed') { CLP.rec = null; toast('Clip recording off.'); }
+    if (R.state === 'armed' || R.state === 'wait') { CLP.rec = null; toast('Clip recording off.'); }
     else if (R.endP == null) { clipRecEnd(Math.max(R.p0 + 16, nextBarP(0.05))); toast('Ends on the next bar.'); }
     arrDirty = true; render(); return;
   }
@@ -6770,7 +6798,13 @@ async function clipRecButton() {
   const ms = new Set(tr.map(d => d.id));
   if (!H.playing) { CLP.rec = { state: 'armed', ms }; toast('Armed. Play records ' + tr.map(d => d.name).join(', ') + ' from ' + A.secs[A.sel].name + (A.clen ? ' for ' + plural(A.clen, 'bar') + '.' : ' until you stop.')); }
   else if (!SONG.run || SONG.end) { toast('The song is not playing.'); return; }
-  else { CLP.rec = { state: 'armed', ms }; clipRecBegin(nextBarP(0.45)); }
+  else {
+    const p0 = nextBarP(0.45);
+    // the next bar is the section's end and the song has not said yet what follows (a loop, a jump, a follow action, the
+    // end): wait for it, so the clip is filed under the section that really plays there (songTick starts it)
+    if (SONG.run && !SONG.pend && !SONG.end && p0 >= SONG.p0 + SONG.bars * 16) { CLP.rec = { state: 'wait', ms, p0 }; arrDirty = true; render(); }
+    else { CLP.rec = { state: 'armed', ms }; clipRecBegin(p0); }
+  }
   arrDirty = true; render();
 }
 function clipRecBegin(p0) {
@@ -6813,7 +6847,7 @@ function clipRecEnd(p1) {
 // Stop: keep the whole bars that were played
 function clipRecStop() {
   const R = CLP.rec; if (!R) return;
-  if (R.state === 'armed') { CLP.rec = null; return; }
+  if (R.state === 'armed' || R.state === 'wait') { CLP.rec = null; return; }
   const now = H.ctx.currentTime;
   if (R.endP != null && H.map.timeAt(R.endP) <= now) return;
   const p1 = Math.floor(H.map.posAt(now) / 16 + 1e-9) * 16;
@@ -6875,7 +6909,7 @@ function clipRecTrack(R, t) {
 const FZ_TAIL = 64, FZ_AHEAD = 0.4, FZ_MAXMB = 1400;
 function fzRebuild() { FZ.clips = []; for (const id in st.fz) if (st.nodes[id]) for (const c of st.fz[id].clips) FZ.clips.push(c); }
 // what the frozen audio was made from: the sections, what the machine plays in each, their keys, its own clips and the tempo
-const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d)]) : ''; };
+const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0]) : ''; };   // the tail: the last stretch rings out into it
 const fzStale = d => { const z = st.fz[d.id]; return !!(z && z.sig && z.sig !== fzSig(d)); };
 const fzCan = d => !!(d && !d.aud && d.loaded && !d.frozen && st.nodes[d.id]);
 const fzAllIds = () => (st.arr ? DL.filter(d => fzCan(d) && d.adapter && d.c.sync && st.arr.secs.some(s => wantOf(s, d) !== -1)).map(d => d.id) : []);
@@ -6912,7 +6946,7 @@ async function freeze(ids) {
     const cov = clipCov(d.id, L), need = [];
     for (const w of want) { let a = w[0]; for (const c of cov) { if (c[1] <= a || c[0] >= w[1]) continue; if (c[0] > a) need.push([a, c[0]]); a = Math.max(a, c[1]); } if (a < w[1]) need.push([a, w[1]]); }
     const regs = need.map((n, i) => {
-      let lim = need[i + 1] ? need[i + 1][0] : total;
+      let lim = need[i + 1] ? need[i + 1][0] : need[i][1] >= total ? total + (A.tail | 0) * 16 : total;   // the last stretch rings out into the song's tail
       for (const c of cov) if (c[0] >= n[1]) { lim = Math.min(lim, c[0]); break; }
       const e = Math.min(n[1] + FZ_TAIL, lim);
       frames += (e - n[0]) / 16 * 240 / H.bpm * ctx.sampleRate;

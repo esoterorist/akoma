@@ -1875,7 +1875,9 @@ async function persist(){ if(restoring) return; const st=serial(); const live=ne
   for(const [id,b] of live){ if(!savedIds.has(id)){ await IDB.run('smp','readwrite',s=>s.put(bufData(b),id)); savedIds.add(id); } }
   await IDB.run('kv','readwrite',s=>s.put(st,'state'));
   const keys=await IDB.run('smp','readonly',s=>s.getAllKeys()); for(const k of keys||[]){ if(!live.has(k)){ await IDB.run('smp','readwrite',s=>s.delete(k)); savedIds.delete(k); } } }
-const save=debounce(()=>{ persist().catch(()=>{}); },1200);
+let saveT=0; const save=()=>{ clearTimeout(saveT); saveT=setTimeout(()=>{ saveT=0; persist().catch(()=>{}); },1200); };
+// an edit still waiting to be saved starts its write when the rack takes this machine off or reloads
+addEventListener('pagehide',()=>{ if(saveT){ clearTimeout(saveT); saveT=0; persist().catch(()=>{}); } });
 async function restore(){ try{ if(!window.indexedDB) return false; const st=await IDB.run('kv','readonly',s=>s.get('state')); if(!st||st.v!==1) return false;
     const ids=new Set(); (st.tracks||[]).forEach(t=>t.buf&&ids.add(t.buf)); (st.lanes||[]).forEach(L=>L.buf&&ids.add(L.buf));
     const bufs={}; for(const id of ids){ const d=await IDB.run('smp','readonly',s=>s.get(id)); if(d&&d.chs&&d.chs.length){ bufs[id]=dataBuf(d); savedIds.add(id); } }
