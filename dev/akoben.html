@@ -344,7 +344,7 @@ function bqSet(f,type,fc,Q,sr){const w=TAU*clamp(fc,10,sr*.49)/sr,cs=Math.cos(w)
   const a0=1+al;f.b0=b0/a0;f.b1=b1/a0;f.b2=b2/a0;f.a1=-2*cs/a0;f.a2=(1-al)/a0}
 function bq(f,x){const y=f.b0*x+f.z1;f.z1=f.b1*x-f.a1*y+f.z2;f.z2=f.b2*x-f.a2*y;return y}
 
-const P0={tune:0,cut:30,res:74,env:62,dec:45,acc:70,wave:0,sub:0,adec:30,slide:50,sweep:50,ktrk:25,fm:0,gate:55,drv:30,dtone:65,lvl:80,dsend:18,rsend:8,
+const P0={tune:0,cut:40,res:74,env:62,dec:45,acc:70,wave:0,sub:0,adec:30,slide:50,sweep:50,ktrk:25,fm:0,gate:55,drv:30,dtone:65,lvl:80,dsend:18,rsend:8,
   bdTune:0,bdDec:45,bdPunch:55,bdClick:35,bdDrv:20,bdLvl:85,hhTone:55,hhColor:40,chDec:25,ohDec:45,hhLvl:55,
   dlyT:2,dlyFb:45,dlyDamp:55,revSize:50,revDamp:50,drumRev:6,duck:35,duckRel:40,glue:30,vol:80,djf:0,mAcid:0,mBd:0,mCh:0,mOh:0};
 const HHF=[205.3,304.4,369.6,522.7,540,800];

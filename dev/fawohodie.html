@@ -255,7 +255,7 @@ class Eng{
       z1:0,z2:0,z3:0,z4:0,hp:0,dw:0,dwt:0,dtg:0,dt:.01,w:.5,G:.1,G2:0,G3:0,iD:1,k:0,cmp:1,rG:1,aK:.01,dK:.001,rK:.001,sus:.6,vca:0,
       sawL:.5,pulL:0,subL:0,noiL:0,so:0,hk:0,ag:0,gl:.7,gr:.7,pp:null,D:null}));
     this.rr=0;this.stack=[];this.pm=0;this.held=[];this.evq=[];this.uid=1;this.ns=22222;this.act=false;this.quiet=0;this.pk=0;
-    this.x={lph:0,lfo:0,lsh:0,lpp:0,cph:0,cRate:.513,cDep:0,cw:0,cwT:0,cl:0,cr:0,drv:1,dly:0,rev:0,dT:0,dlpL:0,dlpR:0,dcL:0,dcR:0,dxL:0,dxR:0,vuT:0,vuK:''};
+    this.x={lph:0,lfo:0,lsh:0,lpp:0,cph:0,cRate:.513,cDep:0,cw:0,cwT:0,cl:0,cr:0,lm:0,lm2:0,lcl:0,lcl2:0,lcr:0,lcr2:0,drv:1,dly:0,rev:0,dT:0,dlpL:0,dlpR:0,dcL:0,dcR:0,dxL:0,dxR:0,vuT:0,vuK:''};
     const N=n=>new Float32Array(n);
     this.cb=N(4096);this.ci=0;
     this.dN=Math.ceil(sr*2.2);this.dL=N(this.dN);this.dR=N(this.dN);this.di=0;
@@ -419,7 +419,7 @@ class Eng{
   process(L,R,n,SL,SR){const sr=this.sr,q=this.q,V=this.v,x=this.x,G=this.G,evq=this.evq;
     const ext=this.ext&&!!SL,xd=this.xd&&!!SR,bare=this.xb&&ext;
     const kgK=1-Math.exp(-1/(sr*.003)),cb=this.cb,dL=this.dL,dR=this.dR,dN=this.dN,RL=this.rl,RI=this.ri,RP=this.rlp,AP=this.ap,API=this.api;
-    const vol=G.vol*G.vol*1.5,fb=G.dfb*.95,dlK=1-Math.exp(-TAU*3800/sr),cK=1-Math.exp(-TAU*9000/sr);
+    const vol=G.vol*G.vol*1.5,fb=G.dfb*.95,dlK=1-Math.exp(-TAU*3800/sr),cK=1-Math.exp(-TAU*9000/sr),lK=1-Math.exp(-TAU*220/sr);
     const t60=.4+G.rs*G.rs*9,rg=RL.map(b=>Math.pow(10,-3*b.length/(t60*sr))),rdK=1-Math.exp(-TAU*(2200+4000*(1-G.rs))/sr);
     if(this.pend&&this.cf!=null){const m=this.pend;this.pend=null;if(q.playing)this.startAt(m)}
     for(let i=0;i<n;i++){
@@ -457,7 +457,10 @@ class Eng{
         const d1=(.0035+x.cDep*tri)*sr,d2=(.0035-x.cDep*tri)*sr;
         let p=ci-d1;if(p<0)p+=4096;let i0=p|0,fr=p-i0;const a=cb[i0]+(cb[(i0+1)&4095]-cb[i0])*fr;
         p=ci-d2;if(p<0)p+=4096;i0=p|0;fr=p-i0;const b=cb[i0]+(cb[(i0+1)&4095]-cb[i0])*fr;
-        x.cl+=(a-x.cl)*cK;x.cr+=(b-x.cr)*cK;const dg=1-.3*x.cw;l=l*dg+x.cl*x.cw*.72;r=r*dg+x.cr*x.cw*.72}
+        x.cl+=(a-x.cl)*cK;x.cr+=(b-x.cr)*cK;const dg=1-.3*x.cw;
+        /* lows stay in phase: the two moving taps keep only what is above ~220 Hz, and the lows come from the one centre signal, so L and R agree down low and mono keeps them */
+        x.lm+=(m-x.lm)*lK;x.lm2+=(x.lm-x.lm2)*lK;x.lcl+=(x.cl-x.lcl)*lK;x.lcl2+=(x.lcl-x.lcl2)*lK;x.lcr+=(x.cr-x.lcr)*lK;x.lcr2+=(x.lcr-x.lcr2)*lK;
+        const wg=x.cw*.72;l=l*dg+(x.cl-x.lcl2+x.lm2)*wg;r=r*dg+(x.cr-x.lcr2+x.lm2)*wg}
       this.ci=(ci+1)&4095;
       const sIn=(l+r)*.5;let wl=0,wr=0;
       // echo: ping-pong on the clock, dark repeats
@@ -501,11 +504,11 @@ const rnd=Math.random,rr=(a,b)=>a+(b-a)*rnd(),pick=a=>a[rnd()*a.length|0],ch=p=>
 /* ---------- sounds ---------- */
 const F=o=>Object.assign({},P0,o);
 const FACTORY=[
-  ['Hi-tech pad',F({saw:.9,pul:.7,pwm:.6,sub:.2,hpf:.2,cut:.5,res:.18,env:.3,a:.58,d:.65,s:.8,r:.66,cho:2,age:.4,rev:.55,dly:.2,lfoR:.38})],
-  ['Stab',F({saw:1,pul:.6,pw:.2,pwmS:1,sub:.15,hpf:.3,cut:.3,res:.32,env:.62,velF:.5,a:0,d:.42,s:.08,r:.4,cho:1,dly:.5,rev:.3,drv:.15,velA:.6,lvl:.95})],
+  ['Hi-tech pad',F({saw:.9,pul:.7,pwm:.6,sub:.1,hpf:.5,cut:.7,res:.18,env:.3,a:.58,d:.65,s:.8,r:.66,cho:2,age:.4,rev:.55,dly:.2,lfoR:.38})],
+  ['Stab',F({saw:1,pul:.6,pw:.2,pwmS:1,sub:.1,hpf:.4,cut:.4,res:.32,env:.62,velF:.5,a:0,d:.42,s:.08,r:.4,cho:1,dly:.5,rev:.3,drv:.15,velA:.6,lvl:.95})],
   ['Clear bass',F({saw:0,pul:1,pw:.25,pwmS:1,sub:.8,oct:-1,cut:.3,res:.35,env:.5,kyb:.3,a:0,d:.4,s:.25,r:.2,cho:0,mode:2,gld:.2,drv:.3,rev:.04,age:.15})],
-  ['Galaxy brass',F({saw:1,sub:.2,hpf:.1,cut:.33,res:.12,env:.55,velF:.6,a:.3,d:.52,s:.62,r:.42,cho:1,lfoR:.57,lfoD:.4,vib:.18,rev:.4,dly:.15,age:.35})],
-  ['Strings',F({saw:.9,pul:.6,pwm:.75,sub:0,oct:1,hpf:.42,cut:.66,res:.05,env:.08,a:.6,d:.6,s:.95,r:.62,cho:3,age:.5,rev:.6,noi:.04})],
+  ['Galaxy brass',F({saw:1,sub:.1,hpf:.3,cut:.42,res:.12,env:.55,velF:.6,a:.3,d:.52,s:.62,r:.42,cho:1,lfoR:.57,lfoD:.4,vib:.18,rev:.4,dly:.15,age:.35})],
+  ['Strings',F({saw:.9,pul:.6,pwm:.75,sub:0,oct:1,hpf:.5,cut:.74,res:.05,env:.08,a:.6,d:.6,s:.95,r:.62,cho:3,age:.5,rev:.6,noi:.04})],
   ['Bleep',F({saw:0,pul:.8,pw:.6,pwmS:1,sub:.3,oct:1,hpf:.3,cut:.42,res:.78,env:.5,kyb:1,a:0,d:.3,s:0,r:.3,cho:0,dly:.62,rev:.35,mode:0,lvl:.95})],
 ];
 const CHRS=['Any','Pad','Stab','Bass','Lead','Brass','Strings','Bleep','Drone'];
