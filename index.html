@@ -1203,7 +1203,7 @@ const hasWire = (a, b, k) => st.wires.some(w => w.a === a && w.b === b && (w.k |
 /* ---------- the Master chain's settings ----------
    th / mk / drive / out / ceil / target in dB (target in LUFS), mix 0–1, atk in ms, rel in s (0 = Auto), speed in ips.
    norm: 'target' = each take's mix.wav is set to the target loudness (never past the ceiling), 'heard' = as heard. */
-const mstDefaults = () => ({ cOn: true, th: -18, ratio: 2, atk: 30, rel: 0, mk: 0, mix: 1, hpf: true, tOn: true, drive: 3, speed: 15, out: 6, ceil: -1, target: -14, norm: 'target', lim: true, mono: 0 });
+const mstDefaults = () => ({ cOn: true, th: -15, ratio: 2, atk: 30, rel: 0, mk: 0, mix: 1, hpf: true, tOn: true, drive: 3, speed: 30, out: 1, ceil: -1, target: -14, norm: 'target', lim: true, mono: 100 });
 {
   const d = mstDefaults(), m = st.mst && typeof st.mst === 'object' ? st.mst : {};
   st.mst = {};
@@ -1212,6 +1212,13 @@ const mstDefaults = () => ({ cOn: true, th: -18, ratio: 2, atk: 30, rel: 0, mk: 
   one('ratio', [2, 4, 10]); one('atk', [0.1, 0.3, 1, 3, 10, 30]); one('rel', [0, 0.1, 0.3, 0.6, 1.2]); one('speed', [15, 30]); one('ceil', [-1, -0.3]); one('target', [-16, -14, -11, -9]); one('norm', ['target', 'heard']); one('mono', [0, 100, 150]);
   const cl = (k, a, b) => { st.mst[k] = clamp(st.mst[k], a, b); };
   cl('th', -36, 0); cl('mk', 0, 12); cl('mix', 0, 1); cl('drive', 0, 18); cl('out', -12, 18);
+}
+// Master defaults v2 (2026-12-18, mix audit): glue −18 → −15, Tape 15 → 30 ips, Gain +6 → +1, Mono lows off → 100 Hz.
+// A saved patch still on an old default moves to the new one, once; a setting that was changed stays as it is.
+if (!st.mstD) {
+  st.mstD = 2;
+  const was = { th: -18, speed: 15, out: 6, mono: 0 }, d = mstDefaults();
+  for (const k in was) if (st.mst[k] === was[k]) st.mst[k] = d[k];
 }
 // A patch saved before the Master node existed gets one, once: inserted between Output and Rec, Rec moved along to make room.
 if (!st.mstV) {
@@ -2824,7 +2831,7 @@ class AntMaster extends AudioWorkletProcessor{
     this.zd=new Float64Array(4);this.zt=[new Float64Array(6),new Float64Array(6)];this.zk=[new Float64Array(4),new Float64Array(4)];
     this.kw=kw(sr);this.dhp=BQ.hp(90,.71,sr);this.tc=tpCoefs();this.th=[new Float64Array(24),new Float64Array(24)];this.tpi=0;
     this.subN=Math.round(sr/10);this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;
-    this.P={cOn:true,th:-18,ratio:2,atk:30,rel:0,mk:0,mix:1,hpf:true,tOn:true,drive:3,speed:15,out:6,ceil:-1,lim:true,mono:0};
+    this.P={cOn:true,th:-15,ratio:2,atk:30,rel:0,mk:0,mix:1,hpf:true,tOn:true,drive:3,speed:30,out:1,ceil:-1,lim:true,mono:100};
     // DC block (5 Hz), mono lows (the side under P.mono Hz high-passed), and the limiter's state
     this.dcR=1-2*Math.PI*5/sr;this.dcx=new Float64Array(2);this.dcy=new Float64Array(2);this.zs=new Float64Array(4);this.mw=0;
     this.dl=[new Float64Array(128),new Float64Array(128)];this.dw=0;this.lh=[new Float64Array(24),new Float64Array(24)];this.lhi=0;
@@ -2838,7 +2845,7 @@ class AntMaster extends AudioWorkletProcessor{
     this.aA=1-Math.exp(-1/(Math.max(.05,P.atk)*.001*sr));this.slope=1/P.ratio-1;
     this.tLo=BQ.hp(18,.71,sr);const fm=P.mono>0?P.mono:100;this.shp=BQ.hp(fm,.5412,sr);this.shp2=BQ.hp(fm,1.3066,sr);
     this.tBump=P.speed===30?BQ.pk(45,.9,1.5,sr):BQ.pk(75,1,2,sr);
-    this.tTop=BQ.hs(Math.min(sr*.4,10000),P.speed===30?-.6:-1.5,sr);
+    this.tTop=BQ.hs(Math.min(sr*.4,10000),P.speed===30?-.3:-1.5,sr);
     this.b=.07;this.tb=TH(this.b);this.ts=(TH(this.b+1e-4)-TH(this.b-1e-4))/2e-4;
     this.T={cw:P.cOn?1:0,mix:P.mix,mk:d(P.mk),tw:P.tOn?1:0,dg:d(P.drive),og:d(P.out),cg:d(P.ceil),mw:P.mono>0?1:0,lw:P.lim?1:0}}
   clear(){for(const a of [this.X,this.E,this.O,this.zt,this.zk,this.th,this.dl,this.lh])for(const b of a)b.fill(0);this.zd.fill(0);this.env=0;this.sus=0;
@@ -5529,18 +5536,18 @@ function buildMaster() {
   x.hpf = sw('HPF', 'The detector ignores the lows under 90 Hz, so the kick doesn’t pump the whole mix', 'hpf');
   x.atk = seg('Attack (ms)', [[0.1, '.1'], [0.3, '.3'], [1, '1'], [3, '3'], [10, '10'], [30, '30']].map(([v, l]) => [v, l, v + ' ms']), () => c.atk, v => set('atk', v), true);
   x.rel = seg('Release (s)', [[0.1, '.1'], [0.3, '.3'], [0.6, '.6'], [1.2, '1.2'], [0, 'Auto', 'Quick after a hit, slower the longer it compresses']].map(([v, l, t]) => [v, l, t || v + ' s']), () => c.rel, v => set('rel', v), true);
-  x.f.th = fader('mth', 'Thresh', c.th, -36, 0, 0.5, v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + ' dB', v => set('th', v), -18);
+  x.f.th = fader('mth', 'Thresh', c.th, -36, 0, 0.5, v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + ' dB', v => set('th', v), -15);
   x.f.mk = fader('mmk', 'Makeup', c.mk, 0, 12, 0.5, v => '+' + v.toFixed(1) + ' dB', v => set('mk', v), 0);
   x.f.mix = fader('mmix', 'Mix', c.mix, 0, 1, 0.01, v => Math.round(v * 100) + '%', v => set('mix', v), 1);
-  x.f.th.title = 'Where the glue starts working'; x.f.mix.title = 'Dry under the compressed mix: lower keeps more punch';
+  x.f.th.title = 'Where the glue starts working. At −15 it only touches the loudest moments of a busy mix (well under 1 dB on average), so parts don’t duck each other.'; x.f.mix.title = 'Dry under the compressed mix: lower keeps more punch';
   // tape
   x.tOn = sw('On', 'Tape on / off', 'tOn');
   x.f.drive = fader('mdrv', 'Drive', c.drive, 0, 18, 0.5, v => '+' + v.toFixed(1) + ' dB', v => set('drive', v), 3);
   x.f.drive.title = 'How hard the mix hits the tape. Level-matched: more drive rounds the peaks, it does not just get louder.';
   x.speed = seg('Tape speed', [[15, '15 ips', 'Fuller head bump, softer top'], [30, '30 ips', 'Tighter low end, more top']], () => c.speed, v => set('speed', v));
   // out
-  x.f.out = fader('mout', 'Gain', c.out, -12, 18, 0.1, v => dbS(v) + ' dB', v => set('out', v), 6);
-  x.f.out.title = 'Level after glue and tape, into the limiter. Starts at +6 dB, the lift the Output’s soft clip gave. Match sets it for you. If the limiter reads more than about 3 dB, the mix is being squashed: bring Gain down.';
+  x.f.out = fader('mout', 'Gain', c.out, -12, 18, 0.1, v => dbS(v) + ' dB', v => set('out', v), 1);
+  x.f.out.title = 'Level after glue and tape, into the limiter. Starts at +1 dB, which puts a typical five-machine mix at about −14 LUFS. Match sets it for you. If the limiter reads more than about 3 dB, the mix is being squashed: bring Gain down.';
   x.ceil = seg('Ceiling', [[-1, '−1 dB', 'Peaks stop at −1 dBTP (true peak): safe for streaming'], [-0.3, '−0.3 dB', 'Peaks stop at −0.3 dBTP: a little louder, for club files']], () => c.ceil, v => set('ceil', v));
   x.lim = seg('Peaks', [[true, 'Limit', 'A true-peak look-ahead limiter holds the ceiling: the gain is down before the peak arrives, so loud mixes stay clean (no flat tops, no aliasing). 1.4 ms of look-ahead.'], [false, 'Clip', 'The old soft clip: clean to 3 dB under the ceiling, then rounds the peaks off. Grittier when pushed.']], () => c.lim, v => set('lim', v));
   x.limT = el('span', { class: 'grtxt', title: 'How far the limiter pulled the peaks down (deepest in the last quarter second)' }, '0.0 dB');
@@ -9067,7 +9074,7 @@ function buildMasterStrip() {
   const colA = el('div', null, el('div', { class: 'lbl2' }, 'Mix'), el('div', { class: 'vfw' }, x.vb.root, x.fb), el('div', { class: 'mxv' }, x.fb._out));
   let colB;
   if (mst) {
-    x.fg = vfader({ label: 'Master gain', k: 'mst:out', min: -12, max: 18, step: 0.05, dflt: 6, fmt: v => dbS(v), ticks: GTK, get: mixGet('mst:out', () => st.mst.out), set: v => { st.mst.out = v; sendMst(); save(); }, title: 'Gain: after glue and tape, into the ceiling · drag anywhere · double-click: +6 dB' });
+    x.fg = vfader({ label: 'Master gain', k: 'mst:out', min: -12, max: 18, step: 0.05, dflt: 1, fmt: v => dbS(v), ticks: GTK, get: mixGet('mst:out', () => st.mst.out), set: v => { st.mst.out = v; sendMst(); save(); }, title: 'Gain: after glue and tape, into the ceiling · drag anywhere · double-click: +1 dB' });
     x.pk = el('button', { class: 'pk', type: 'button', title: 'Highest peak into Rec since you last reset. Tap to reset every strip.' }, '−∞'); x.pk.onclick = mixResetPeaks;
     colB = el('div', null, el('div', { class: 'lbl2' }, 'Gain → Rec'), el('div', { class: 'vfw' }, x.vp.root, x.fg), el('div', { class: 'mxv' }, x.fg._out, x.pk));
   } else {
