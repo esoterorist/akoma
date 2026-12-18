@@ -1082,8 +1082,8 @@ for (const k in st.ade) if (!st.nodes[k] || typeOf(k) !== 'ade') delete st.ade[k
 for (const k in st.nodes) if (typeOf(k) === 'ade') st.ade[k] = normAde(st.ade[k]);
 // shared effects: faders 0–1, mapped below. Freeze and Hold never survive a reload.
 const fxDefaults = {
-  verb: () => ({ size: 0.523, pre: 0.1, tone: 0.551, low: 0.546, vol: 0.8, mute: false, frz: false }),
-  dub: () => ({ q: 3, fb: 0.5, tone: 0.542, low: 0.511, wob: 0.3, mode: 'ping', toRv: 0, vol: 0.8, mute: false, hold: false }),
+  verb: () => ({ size: 0.523, pre: 0.1, tone: 0.62, low: 0.685, vol: 0.8, mute: false, frz: false }),
+  dub: () => ({ q: 3, fb: 0.5, tone: 0.542, low: 0.605, wob: 0.3, mode: 'ping', toRv: 0, vol: 0.8, mute: false, hold: false }),
 };
 if (!st.fx || typeof st.fx !== 'object') st.fx = {};
 for (const k of FXS) {
@@ -2529,25 +2529,31 @@ class AntVerb extends AudioWorkletProcessor{
     this.ph=[0,.27,.51,.78];this.phK=[.31,.43,.57,.71].map(f=>f/sr);
     this.ap=[[142,107,379,277],[149,113,397,263]].map(a=>a.map(x=>new Float32Array(Math.max(2,Math.round(x*S)))));this.api=[new Int32Array(4),new Int32Array(4)];
     this.pdN=Math.ceil(sr*.26)+4;this.pd=[new Float32Array(this.pdN),new Float32Array(this.pdN)];this.pw=0;this.pre=0;this.preT=0;
-    this.h=[0,0,0,0];this.t60=2.4;this.damp=5000;this.low=150;this.frz=false;this.outG=.24;this.inG=1;this.inGT=1;
+    this.h=[0,0,0,0,0,0,0,0];this.dz=[0,0,0,0];this.t60=2.4;this.damp=5000;this.low=270;this.frz=false;this.outG=.24;this.inG=1;this.inGT=1;
     this.quiet=0;this.idle=true;this.coefs();
     this._m=e=>{const m=e.data;if(m.c==='set'){this.t60=m.t60;this.damp=m.damp;this.low=m.low;this.preT=Math.round(m.pre*sr);this.frz=!!m.frz;this.inGT=m.frz?0:1;this.coefs();this.idle=false;this.quiet=0}};this.port.onmessage=e=>{const m=e.data;if(m&&m.c==='flush'){this.Q=[];return}if(m&&m.at>currentFrame){(this.Q||(this.Q=[])).push(m);this.Q.sort((a,b)=>a.at-b.at)}else this._m(e)}}
   coefs(){const sr=this.sr;
     for(let k=0;k<8;k++){const L=this.len[k]+(k<4?this.md:0);this.g[k]=this.frz?1:Math.pow(10,-3*L/(sr*this.t60))}
     this.dK=this.frz?0:Math.exp(-2*Math.PI*this.damp/sr);
-    const g=Math.tan(Math.PI*Math.min(this.low,sr*.45)/sr),k=1.4142;this.a1=1/(1+g*(g+k));this.a2=g*this.a1;this.a3=g*this.a2;this.hk=k}
-  clear(){for(const b of this.buf)b.fill(0);for(const c of this.ap)for(const b of c)b.fill(0);this.pd[0].fill(0);this.pd[1].fill(0);this.z.fill(0);this.h.fill(0)}
+    const g=Math.tan(Math.PI*Math.min(this.low,sr*.45)/sr),k=.7654,k2=1.8478;this.a1=1/(1+g*(g+k));this.a2=g*this.a1;this.a3=g*this.a2;this.hk=k;
+    // second low-cut stage (the two together are a 24 dB/oct Butterworth), plus a small dip in the low mids of the return
+    this.c1=1/(1+g*(g+k2));this.c2=g*this.c1;this.c3=g*this.c2;this.hk2=k2;
+    const w=2*Math.PI*380/sr,A=Math.pow(10,-4/40),al=Math.sin(w)/1.2,c0=Math.cos(w),q0=1+al/A;
+    this.n0=(1+al*A)/q0;this.n1=-2*c0/q0;this.n2=(1-al*A)/q0;this.m1=-2*c0/q0;this.m2=(1-al/A)/q0}
+  clear(){for(const b of this.buf)b.fill(0);for(const c of this.ap)for(const b of c)b.fill(0);this.pd[0].fill(0);this.pd[1].fill(0);this.z.fill(0);this.h.fill(0);this.dz.fill(0)}
   process(ins,outs){if(this.Q&&this.Q.length)while(this.Q.length&&this.Q[0].at<currentFrame+128)this._m({data:this.Q.shift()});const o=outs[0],oL=o[0],oR=o[1]||o[0],n=oL.length,x=ins[0],iL=x&&x[0],iR=x&&(x[1]||x[0]);
     if(this.idle){let hot=false;if(iL)for(let i=0;i<n;i++){const a=iL[i],b=iR[i];if(a>1e-7||a<-1e-7||b>1e-7||b<-1e-7){hot=true;break}}
       if(!hot){oL.fill(0);if(oR!==oL)oR.fill(0);return true}this.idle=false;this.quiet=0}
-    const len=this.len,buf=this.buf,wi=this.wi,z=this.z,g=this.g,y=this.y,md=this.md,dK=this.dK,a1=this.a1,a2=this.a2,a3=this.a3,hk=this.hk,h=this.h,pd=this.pd,pdN=this.pdN,ap=this.ap,api=this.api;
+    const len=this.len,buf=this.buf,wi=this.wi,z=this.z,g=this.g,y=this.y,md=this.md,dK=this.dK,a1=this.a1,a2=this.a2,a3=this.a3,hk=this.hk,c1=this.c1,c2=this.c2,c3=this.c3,hk2=this.hk2,n0=this.n0,n1=this.n1,n2=this.n2,m1=this.m1,m2=this.m2,dz=this.dz,h=this.h,pd=this.pd,pdN=this.pdN,ap=this.ap,api=this.api;
     let pk=0,ipk=0;
     for(let i=0;i<n;i++){
       this.inG+=(this.inGT-this.inG)*.002;
       let l=iL?iL[i]*this.inG:0,r=iR?iR[i]*this.inG:0;const al=l<0?-l:l,ar=r<0?-r:r;if(al>ipk)ipk=al;if(ar>ipk)ipk=ar;
-      // low cut (12 dB/oct) keeps the kick's weight out of the room
+      // low cut (24 dB/oct, two stages) keeps the kick's weight and the low-mid haze out of the room
       let v3=l-h[1],v1=a1*h[0]+a2*v3,v2=h[1]+a2*h[0]+a3*v3;h[0]=2*v1-h[0];h[1]=2*v2-h[1];l=l-hk*v1-v2;
       v3=r-h[3];v1=a1*h[2]+a2*v3;v2=h[3]+a2*h[2]+a3*v3;h[2]=2*v1-h[2];h[3]=2*v2-h[3];r=r-hk*v1-v2;
+      v3=l-h[5];v1=c1*h[4]+c2*v3;v2=h[5]+c2*h[4]+c3*v3;h[4]=2*v1-h[4];h[5]=2*v2-h[5];l=l-hk2*v1-v2;
+      v3=r-h[7];v1=c1*h[6]+c2*v3;v2=h[7]+c2*h[6]+c3*v3;h[6]=2*v1-h[6];h[7]=2*v2-h[7];r=r-hk2*v1-v2;
       // pre-delay (glides when moved)
       if(this.pre!==this.preT)this.pre+=this.pre<this.preT?1:-1;
       const pw=this.pw;pd[0][pw]=l;pd[1][pw]=r;let pr=pw-this.pre;if(pr<0)pr+=pdN;l=pd[0][pr];r=pd[1][pr];this.pw=pw+1>=pdN?0:pw+1;
@@ -2562,7 +2568,8 @@ class AntVerb extends AudioWorkletProcessor{
       sum*=.25;
       const hl=l*.5,hr=r*.5;
       for(let k=0;k<8;k++){const b=buf[k];b[wi[k]]=(z[k]-sum)*g[k]+(k&1?hr:hl)*(k<4?1:-1);if(++wi[k]>=b.length)wi[k]=0}
-      const oG=this.outG,ol=(y[0]-y[2]+y[4]-y[6])*oG,or=(y[1]-y[3]+y[5]-y[7])*oG;
+      const oG=this.outG;let ol=(y[0]-y[2]+y[4]-y[6])*oG,or=(y[1]-y[3]+y[5]-y[7])*oG;
+      const yl=n0*ol+dz[0];dz[0]=n1*ol-m1*yl+dz[1];dz[1]=n2*ol-m2*yl;const yr=n0*or+dz[2];dz[2]=n1*or-m1*yr+dz[3];dz[3]=n2*or-m2*yr;ol=yl;or=yr;
       oL[i]=ol;if(oR!==oL)oR[i]=or;const a=ol<0?-ol:ol,b2=or<0?-or:or;if(a>pk)pk=a;if(b2>pk)pk=b2}
     if(!this.frz&&pk<3e-6&&ipk<1e-7){this.quiet+=n;if(this.quiet>this.sr*.5){this.idle=true;this.clear()}}else this.quiet=0;
     return true}}
