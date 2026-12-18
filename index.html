@@ -1094,8 +1094,17 @@ for (const k of FXS) {
 for (const k in st.bus) { const o = st.bus[k]; if (!/^bus[1-4]$/.test(k) || !o || typeof o !== 'object') { delete st.bus[k]; continue; } o.vol = num01(o.vol, 0.8); o.mute = !!o.mute; }
 // rv / dl: this machine's send levels (after its fader); rvOwn: keep its own reverb even when the rack has a Reverb
 // kf: the machine follows the rack key (and section keys)
+// lc: the channel's low cut in Hz (0 = off). Pads, strings, poly and bleeps start with one on, drums and basses without.
+const LC_DFLT = { ananse: 100, fawohodie: 100, mframadan: 100, nkyinkyim: 150 };
+const LC_MIN = 20, LC_MAX = 500;
+const lcDflt = id => LC_DFLT[String(id).replace(/_\d+$/, '')] || 0;
+const lcHz = v => { v = +v; return Number.isFinite(v) && v >= LC_MIN ? Math.min(v, LC_MAX) : 0; };
+const lcN = hz => (hz >= LC_MIN ? Math.log(hz / LC_MIN) / Math.log(LC_MAX / LC_MIN) : 0);   // Hz → knob 0–1 (0 = off)
+const lcOfN = n => (n < 0.01 ? 0 : Math.round(LC_MIN * Math.pow(LC_MAX / LC_MIN, n)));
+const lcTxt = n => { const hz = lcOfN(n); return hz ? hz + ' Hz' : 'off'; };
 DEVS.forEach(d => {
-  const o = st.ch[d.id], c = st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true }, o && typeof o === 'object' ? o : {});
+  const o = st.ch[d.id], c = st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, lc: lcDflt(d.id) }, o && typeof o === 'object' ? o : {});
+  c.lc = lcHz(c.lc);
   c.vol = num01(c.vol, 0.45); c.rv = num01(c.rv, 0); c.dl = num01(c.dl, 0); c.pan = Number.isFinite(+c.pan) && c.pan !== null ? clamp(+c.pan, -1, 1) : 0;
 });
 /* Audio tracks: what each one listens to. dev = the input device (''= the system's), mode = st | l | r (which side of the input),
@@ -1283,7 +1292,7 @@ const EQ = {};  // EQ nodes: the junction each one is, plus every channel copy o
 const SAT = {}; // Saturator nodes: the junction, plus every channel copy (one worklet each)
 const ADE = {}; // Adinkrahene nodes (RE-201): the junction, plus every channel copy (one worklet each)
 const DL = DEVS.map(x => D[x.id]);   // fixed order, built once: hot loops never allocate it again (a new copy is pushed on the end)
-const chDefaults = () => ({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true });
+const chDefaults = id => ({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, lc: lcDflt(id) });
 /* A new copy of a machine (+ Add, or Duplicate on a machine's menu): a copy of that machine that is registered but off the
    canvas is used first (its patterns come back), else the next free number. Registers it everywhere DEVS was read at load.
    from = a machine whose saved state the new copy starts from (Duplicate); it is read by rack-client.js on the copy's first load.
@@ -1300,14 +1309,14 @@ function newCopy(base, from) {
   if (!D[id]) {
     const x = copyDef(id); if (!x) return '';
     DEVS.push(x);
-    st.ch[id] = chDefaults();
+    st.ch[id] = chDefaults(id);
     mkD(x, DL.length); DL.push(D[id]);
     st.copies.push(id);
   }
   if (from) {
     // a Duplicate: the copy starts with the channel settings and the saved state of the machine it was made from
     const f = D[from] && D[from].c, c = D[id].c;
-    if (f) for (const k of ['vol', 'pan', 'rv', 'dl', 'rvOwn', 'kf']) c[k] = f[k];
+    if (f) for (const k of ['vol', 'pan', 'rv', 'dl', 'rvOwn', 'kf', 'lc']) c[k] = f[k];
     const p = 'ant.cp.' + id + ':';
     try { for (const k of Object.keys(localStorage)) if (k.startsWith(p)) localStorage.removeItem(k); localStorage.setItem(p + '@from', from); } catch (e) {}
   }
@@ -1699,13 +1708,17 @@ function makeCh(d) {
   const ctx = H.ctx; if (!ctx || d.ch) return;
   const ch = d.ch = { in: gainNode(1), pwr: gainNode(1), comp: ctx.createDelay(0.1), fader: gainNode(volG(d.c.vol)), pan: ctx.createStereoPanner(), mute: gainNode(1), dk: gainNode(1), dka: gainNode(0), dkSrc: null, dkWant: null, po: gainNode(1), eqc: null, xf: gainNode(0), an: ctx.createAnalyser(), dest: undefined,
     sRv: gainNode(0), sDl: gainNode(0), iRv: gainNode(1), iRvP: gainNode(1), iRvG: gainNode(0), iAn: ctx.createAnalyser(),
-    iDl: gainNode(1), iDlG: gainNode(0), pw: 1 };
+    iDl: gainNode(1), iDlG: gainNode(0), pw: 1,
+    lc: gainNode(1), lcD: gainNode(1), lcW: gainNode(0), lc1: ctx.createBiquadFilter(), lc2: ctx.createBiquadFilter(), lcOn: null };
   ch.pan.pan.value = d.c.pan; ch.comp.delayTime.value = 0; ch.an.fftSize = 1024; ch.iAn.fftSize = 1024;
   // an audio track's live input is heard through dIn: straight into the fader, where its tape plays too, with no line-up delay
-  if (d.aud) { ch.dIn = gainNode(1); ch.dIn.connect(ch.fader); }
+  if (d.aud) { ch.dIn = gainNode(1); ch.dIn.connect(ch.lc); }
   d.asleep = !(d.aud || H.visible(d.id) || (d.c.arm && d.c.sync));
   if (!d.asleep) { ch.in.connect(ch.pwr); ch.iRv.connect(ch.iRvP); ch.iDl.connect(ch.iDlG); }
-  ch.pwr.connect(ch.comp); ch.comp.connect(ch.fader); ch.fader.connect(ch.pan); ch.pan.connect(ch.mute); ch.mute.connect(ch.dk); ch.po.connect(ch.xf); ch.po.connect(ch.an);
+  // low cut: two biquads make a 24 dB/oct Butterworth high-pass (no latency); off = the dry path, crossfaded so a switch never clicks
+  ch.lc1.type = ch.lc2.type = 'highpass'; ch.lc1.Q.value = -5.332; ch.lc2.Q.value = 2.323;   // Web Audio's high-pass Q is in dB: 20·log10 of Butterworth Q 0.5412 / 1.3066
+  ch.lc.connect(ch.lcD); ch.lc.connect(ch.lc1); ch.lc1.connect(ch.lc2); ch.lc2.connect(ch.lcW); ch.lcD.connect(ch.fader); ch.lcW.connect(ch.fader);
+  ch.pwr.connect(ch.comp); ch.comp.connect(ch.lc); ch.fader.connect(ch.pan); ch.pan.connect(ch.mute); ch.mute.connect(ch.dk); ch.po.connect(ch.xf); ch.po.connect(ch.an);
   ch.dka.connect(ch.dk.gain);
   ch.po.connect(ch.sRv); ch.po.connect(ch.sDl); ch.iRvP.connect(ch.iRvG); ch.iRvG.connect(ch.iAn);
   setEqChain(ch, []);
@@ -3108,6 +3121,15 @@ function setPwr(d, on) { if (d.ch) { const t = H.ctx.currentTime; d.ch.pw = on ?
 // A param an automation lane is playing (AU.act) is left to the lane: its knob takes over again when the lane lets go.
 const soloKin = d => { const pw = plugOf(d.id); if (pw && D[pw.b] && D[pw.b].loaded && D[pw.b].c.solo) return true; return isThru(d.id) && st.wires.some(w => w.k === 'plug' && w.b === d.id && D[w.a] && D[w.a].loaded && D[w.a].c.solo); };
 const muteF = d => (d.c.mute || (DL.some(x => x.loaded && x.c.solo) && !d.c.solo && !soloKin(d)) ? 0 : 1);
+// the channel's low cut: frequency glides, and switching it on or off crossfades the dry and filtered paths (~20 ms)
+function applyLc(d, t) {
+  const ch = d.ch, hz = lcHz(d.c.lc), on = hz > 0;
+  if (on) { for (const f of [ch.lc1, ch.lc2]) f.frequency.setTargetAtTime(hz, t, ch.lcOn === null ? 0.001 : 0.02); }
+  if (on !== ch.lcOn) {
+    if (on && !ch.lcOn) for (const f of [ch.lc1, ch.lc2]) f.frequency.setValueAtTime(hz, t);
+    ch.lcD.gain.setTargetAtTime(on ? 0 : 1, t, 0.006); ch.lcW.gain.setTargetAtTime(on ? 1 : 0, t, 0.006); ch.lcOn = on;
+  }
+}
 function applyMix() {
   if (!H.ctx) return;
   const t = H.ctx.currentTime, own = k => AU.act.has(k) || MOD.on.has(k);
@@ -3120,6 +3142,7 @@ function applyMix() {
       d.ch.iDlG.gain.setTargetAtTime(FX.dub && sharedEcho(d) ? volG(c.vol) * mf * d.ch.pw : 0, t, 0.015);
     }
     if (!own(a + 'pan')) d.ch.pan.pan.setTargetAtTime(c.pan, t, 0.015);
+    applyLc(d, t);
     d.ch.mute.gain.setTargetAtTime(mf, t, 0.006);
     if (!own(a + 'rv')) d.ch.sRv.gain.setTargetAtTime(FX.verb ? volG(c.rv) : 0, t, 0.015);
     if (!own(a + 'dl') || d.thr) d.ch.sDl.gain.setTargetAtTime(FX.dub ? volG(d.thr ? Math.max(c.dl, 0.8) : c.dl) : 0, t, d.thr ? 0.004 : 0.015);   // d.thr: the Mixer's Throw is held
@@ -4540,11 +4563,13 @@ function buildMachine(d) {
     el('div', { class: 'two' }, x.launch, x.open), x.state, x.meter,
     fader('vol-' + d.id, 'Level', d.c.vol, 0, 1, 0.01, dbTxt, v => { d.c.vol = v; applyMix(); save(); }, 0.8),
     fader('pan-' + d.id, 'Pan', d.c.pan, -1, 1, 0.02, panTxt, v => { d.c.pan = v; applyMix(); save(); }, 0),
+    x.lcF = fader('lc-' + d.id, 'Low cut', lcN(d.c.lc), 0, 1, 0.005, lcTxt, v => { d.c.lc = lcOfN(v); applyMix(); save(); }, lcN(lcDflt(d.id))),
     x.rv = fader('rv-' + d.id, 'Rev', d.c.rv, 0, 1, 0.01, sendTxt, v => { d.c.rv = v; applyMix(); save(); sendsChanged(); }, 0),
     x.dl = fader('dl-' + d.id, 'Dly', d.c.dl, 0, 1, 0.01, sendTxt, v => { d.c.dl = v; applyMix(); save(); sendsChanged(); }, 0),
     el('div', { class: 'msrow x' }, x.m, x.s, x.fz, x.ck));
   x.rv.title = 'Send to the shared Reverb, after the fader' + (d.irv ? '. Its own reverb sends play into the room too.' : '.');
   x.dl.title = 'Send to the shared Dub Delay, after the fader.';
+  x.lcF.title = 'Low cut: takes the lows out of this channel (24 dB/oct, no delay). Left end = off. Double-click: this machine’s default.';
   x.rv.hidden = !st.nodes.verb; x.dl.hidden = !st.nodes.dub;
   const np = [];
   if (d.nin) np.push(port(d.id, 'in', 'note', 'Notes in: ' + (NIH[baseOf(d.id)] || 'another machine or a note node plays this one')));
@@ -7108,7 +7133,7 @@ function clipStart(sg, now) {
   const dur = au.n / au.sr, span = H.map.timeAt(pS + au.len) - H.map.timeAt(pS);
   let rate = span > 0 ? dur / span : 1; if (Math.abs(rate - 1) < 2e-4) rate = 1;   // another tempo: the tape runs faster or slower and stays on the grid
   const fade = late || ph > 1e-6, srcs = [];
-  for (const [k, to] of [['m', d.ch.fader], ['rv', d.ch.iRvG], ['dl', d.ch.iDlG]]) {
+  for (const [k, to] of [['m', d.ch.lc], ['rv', d.ch.iRvG], ['dl', d.ch.iDlG]]) {
     const buf = au.bufs[k]; if (!buf) continue;
     const src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = buf; src.loop = true; src.playbackRate.value = rate;
@@ -8995,6 +9020,7 @@ function buildStrip(s, i) {
   if (m) {
     const c = d.c;
     x.sl.push(hsl('Pan', { k: k('pan'), min: -1, max: 1, step: 0.02, dflt: 0, fmt: panTxt, get: mixGet(k('pan'), () => c.pan), set: v => { c.pan = v; applyMix(); save(); } }));
+    x.sl.push(hsl('Cut', { k: '', min: 0, max: 1, step: 0.005, dflt: lcN(lcDflt(s.id)), fmt: lcTxt, get: () => lcN(c.lc), set: v => { c.lc = lcOfN(v); applyMix(); save(); const n = S[s.id] && S[s.id].lcF; if (n) n._set(lcN(c.lc)); } }));
     if (st.nodes.verb) x.sl.push(hsl('Rev', { k: k('rv'), min: 0, max: 1, step: 0.01, dflt: 0, fmt: sendTxt, get: mixGet(k('rv'), () => c.rv), set: v => { c.rv = v; applyMix(); save(); sendsChanged(); } }));
     if (st.nodes.dub) x.sl.push(hsl('Dly', { k: k('dl'), min: 0, max: 1, step: 0.01, dflt: 0, fmt: sendTxt, get: mixGet(k('dl'), () => c.dl), set: v => { c.dl = v; applyMix(); save(); sendsChanged(); } }));
     parts.push(...x.sl);
