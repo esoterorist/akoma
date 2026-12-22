@@ -1144,7 +1144,7 @@ function normPat(p) {
    x in 16ths from the section's first bar, n = the value as 0–1 of the lane's range. Points live with their section, so moving,
    resizing, duplicating or jumping (follow actions, Loop section) carries them along. Keys: m:<machine>:vol|pan|rv|dl,
    b:bus<n>:vol, fx:verb:vol|size|frz, fx:dub:vol|q|fb|toRv, dk:duck<n>:depth, eq:eq<n>:f<band>|g<band>, mst:out, out:vol, tempo. */
-const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl)|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
+const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl)|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|cp:cmp[1-4]:(thr|prs|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
 function normAu(o) {
   const out = {};
   if (o && typeof o === 'object') for (const k in o) {
@@ -1277,6 +1277,7 @@ const HAS_AWN = typeof AudioWorkletNode !== 'undefined';
 })();
 
 /* ---------- the host every machine talks to (see rack-client.js) ---------- */
+let sentP = -Infinity;   // the furthest bar line already sent to a machine as an audio time: the tempo may only move from there on
 const H = window.RACK_HOST = { win: window, ctx: null, playing: false, bpm: st.bpm, map: new TMap(st.bpm) };
 // Link (link.js): two racks in two browsers on one clock. Until link.js loads, every hook is a no-op.
 const LNK = { want: () => false, req() {}, started() {}, stopped() {}, on: () => false, lead: () => 0, tempo() {} };
@@ -1798,6 +1799,7 @@ function dropDuck(id) {
 }
 function sendDuck(id, at) {
   const k = DK[id], c = st.duck[id]; if (!k || !k.env || !c) return;
+  auKnob('dk:' + id, at);
   k.env.port.postMessage(auAt({ c: 'set', mode: c.mode, lows: !!c.lows, q: c.rate, depth: auV('dk:' + id + ':depth', c.depth), rel: relMs(c.rel) / 1000, on: !!c.on }, at));
 }
 function sendMap(k) { if (k.env && H.ctx) k.env.port.postMessage({ c: 'map', segs: H.segs(H.ctx.currentTime - 0.5), lat: M.lat || 0, playing: H.playing }); }
@@ -2128,7 +2130,7 @@ function satMsg(id, at) {
   return auAt({ c: 'set', cv: c.cv, P: satP(c), gd: dbG(drv), og: dbG(c.out) * (c.match ? satMatch(c, drv) : 1), mix, on: c.on, dc: c.dc,
     os: st.lean || !c.hq ? 2 : 4, col: c.col, lo: c.lo, hi: c.hi, fq: c.fq, q: satQ(c.wid), post: c.post }, at);
 }
-function sendSat(id, at) { const s = SAT[id]; if (!s || !st.sat[id]) return; const m = satMsg(id, at); for (const c of s.copies) if (c.wk) c.wk.port.postMessage(m); }
+function sendSat(id, at) { const s = SAT[id]; if (!s || !st.sat[id]) return; auKnob('sa:' + id, at); const m = satMsg(id, at); for (const c of s.copies) if (c.wk) c.wk.port.postMessage(m); }
 const satPort = id => (SAT[id] ? { port: { postMessage: m => { for (const c of SAT[id].copies) if (c.wk) c.wk.port.postMessage(m); } } } : null);
 function satWk(c) {
   const ctx = H.ctx, s = SAT[c.id]; if (c.dead || c.wk || !s) return;
@@ -2264,7 +2266,7 @@ function cmpMsg(id, at) {
     gth: 1 - prs * 0.95, rel: Math.pow(1.28 - c.spd, 5) * 32768 / (sr / 44100), mew: c.mew, og: dbG(c.go), clip: c.clip, wet: mix }, at);
 }
 const cmpWks = id => { const s = CMP[id], o = []; if (!s) return o; if (s.wk) o.push(s.wk); for (const c of s.copies) if (c.wk) o.push(c.wk); return o; };
-function sendCmp(id, at) { if (!CMP[id] || !st.cmp[id]) return; const m = cmpMsg(id, at); for (const w of cmpWks(id)) w.port.postMessage(m); }
+function sendCmp(id, at) { if (!CMP[id] || !st.cmp[id]) return; auKnob('cp:' + id, at); const m = cmpMsg(id, at); for (const w of cmpWks(id)) w.port.postMessage(m); }
 const cmpPort = id => (CMP[id] ? { port: { postMessage: m => { for (const w of cmpWks(id)) w.port.postMessage(m); } } } : null);
 function cmpNode(c) {
   const w = new AudioWorkletNode(H.ctx, 'ant-cmp', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
@@ -2489,7 +2491,7 @@ function adeMsg(id, at) {
   return auAt({ c: 'set', mode: c.mode, d1: adeD1(c, rate), fb: auV('ad:' + id + ':fb', c.fb), ev: auV('ad:' + id + ':ev', c.ev), sv: auV('ad:' + id + ':sv', c.sv),
     inG: dbG(c.inp), bass: c.bass, treb: c.treb, wow: c.wow, flt: c.flt, age: c.age, hiss: c.hiss, spr: c.spr, dry: c.dry ? 1 : 0, pc: c.pc ? 1 : 0, e2s: c.e2s ? 1 : 0, on: c.on ? 1 : 0, lean: st.lean ? 1 : 0 }, at);
 }
-function sendAde(id, at) { const s = ADE[id]; if (!s || !st.ade[id]) return; const m = adeMsg(id, at); for (const c of s.copies) if (c.wk) c.wk.port.postMessage(m); }
+function sendAde(id, at) { const s = ADE[id]; if (!s || !st.ade[id]) return; auKnob('ad:' + id, at); const m = adeMsg(id, at); for (const c of s.copies) if (c.wk) c.wk.port.postMessage(m); }
 const adePort = id => (ADE[id] ? { port: { postMessage: m => { for (const c of ADE[id].copies) if (c.wk) c.wk.port.postMessage(m); } } } : null);
 function adeWk(c) {
   const ctx = H.ctx, s = ADE[c.id]; if (c.dead || c.wk || !s) return;
@@ -2663,6 +2665,7 @@ function dropFx(id) {
 }
 function sendFx(id, at) {
   const f = FX[id], c = st.fx[id]; if (!f || !f.wk || !c) return;
+  auKnob('fx:' + id, at);
   if (id === 'verb') f.wk.port.postMessage(auAt({ c: 'set', t60: T60(auV('fx:verb:size', c.size)), pre: PREMS(c.pre) / 1000, damp: DAMPHZ(c.tone), low: LOWHZ(c.low), frz: !!auV('fx:verb:frz', c.frz ? 1 : 0) }, at));
   else f.wk.port.postMessage(auAt({ c: 'set', q: auV('fx:dub:q', c.q), bpm: H.bpm, fb: auV('fx:dub:fb', c.fb), tone: DTONE(c.tone), low: DLOW(c.low), wob: c.wob, mode: c.mode, hold: !!c.hold }, at));
 }
@@ -3256,6 +3259,7 @@ async function play(opt) {
   const gen = ++playGen, live = () => H.playing && gen === playGen;   // a Stop (and a new Play) while this one waits cancels it
   // until bar 1 is placed, a provisional map puts it a little ahead: a launch, a scene or Rec pressed meanwhile queues onto
   // bar 1, and the click waits for it (the map from the last Stop would put them at "seconds since Stop")
+  sentP = -Infinity;
   H.map.reset(0, ctx.currentTime + 60, H.bpm); metro.p = 0; M.pre = true;   // far enough that no prep or count-in reaches it
   AUD.e0 = null; AUD.last = 0; AUD.badT = 0;
   luReset();   // integrated loudness and peaks count from Play
@@ -3278,7 +3282,7 @@ async function play(opt) {
     t0 = H.map.timeAt(ps);
     DL.forEach(relink); sendMaps();
     if (song) { songBegin(ps, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(ps); }
-    else { CLP.rec = null; list.forEach(d => { d.q = null; try { d.adapter.start(t0, ps); } catch (e) { console.error(e); } }); }
+    else { CLP.rec = null; DL.filter(d => d.adapter && d.c.sync && d.c.arm).forEach(d => { d.q = null; try { d.adapter.start(t0, ps); } catch (e) { console.error(e); } }); }
     metro.p = ps;
     if (rec.state === 'armed') { if (M.rec) recBegin(t0, ps); else { rec.state = 'idle'; toast('The recorder could not start in this browser.'); } }
     LNK.started();
@@ -3299,7 +3303,7 @@ async function play(opt) {
   DL.forEach(relink);
   sendMaps();
   if (song) { songBegin(0, true); if (CLP.rec && CLP.rec.state === 'armed') clipRecBegin(0); }
-  else { CLP.rec = null; list.forEach(d => { d.q = null; try { d.adapter.start(t0, 0); } catch (e) { console.error(e); } }); }
+  else { CLP.rec = null; DL.filter(d => d.adapter && d.c.sync && d.c.arm).forEach(d => { d.q = null; try { d.adapter.start(t0, 0); } catch (e) { console.error(e); } }); }
   metro.p = 0;
   if (rec.state === 'armed') { if (M.rec) recBegin(t0, 0); else { rec.state = 'idle'; toast('The recorder could not start in this browser.'); } }
   LNK.started();
@@ -3341,7 +3345,7 @@ function launch(d) {
   if (!d.adapter || !d.c.sync) return;
   ensureCtx();
   if (!H.playing) { d.c.arm = !d.c.arm; save(); render(); return; }
-  if (d.q) { if (!d.q.sent) d.q = null; render(); return; }
+  if (d.q) { if (!d.q.sent) { d.c.arm = d.q.type === 'stop' || !!d.adapter.playing(); d.q = null; save(); } render(); return; }
   if (d.adapter.playing()) { d.c.arm = false; queue(d, 'stop'); }
   else { d.c.arm = true; queue(d, 'join'); }
   save();
@@ -3384,8 +3388,9 @@ function tempoApply(v, p) {
   if (H.ctx) {
     const now = H.ctx.currentTime;
     if (H.playing) {
-      const pp = p != null ? p : Math.ceil(H.map.posAt(now + 0.25));
-      H.map.push(pp, v);
+      let pp = p != null ? p : Math.ceil(H.map.posAt(now + 0.25));
+      if (!M.pre && sentP > pp) pp = sentP;
+      H.map.push(pp, v); recRetime(now);
       // clips (and frozen machines) already playing change speed on the same 16th, so they stay on the grid
       const tT = Math.max(now, H.map.timeAt(pp) + (M.lat || 0));
       for (const e of CLP.on.values()) if (e.k && (!e.stopT || e.stopT > tT)) {
@@ -3420,7 +3425,7 @@ const patLab = (inf, w) => (w === -2 ? 'On' : w < 0 ? '—' : inf && inf.label ?
 
 // Tell one machine what to do from rack position p. fresh = the transport is starting, nothing plays yet.
 function songSet(d, w, p, fresh) {
-  const t = H.map.timeAt(p), a = d.adapter;
+  const t = H.map.timeAt(p), a = d.adapter; sentP = Math.max(sentP, p);
   let pl = false; if (!fresh) try { pl = !!a.playing(); } catch (e) {}
   d.q = null;
   try {
@@ -3438,6 +3443,11 @@ function songBegin(p, fresh) {
   const A = st.arr; A.sel = clamp(A.sel, 0, A.secs.length - 1);
   const s = A.secs[A.sel];
   Object.assign(SONG, { run: true, id: s.id, k: A.sel, p0: p, bars: s.bars, pend: null, next: null, end: null, cur: {}, log: [{ id: s.id, name: s.name, p, k: effKey(s) }] });
+  if (fresh && auWant().has('tempo')) {   // the Tempo lane holds from bar 1 itself, not from the first 16th after it
+    const n = valN('tempo', p), v = n == null ? H.bpm : clamp(AUS('tempo').den(n), 40, 240);
+    AU.act.set('tempo', { p: 0 });
+    if (Math.abs(v - H.bpm) >= 0.05) { AU.val.tempo = v; tempoApply(v, p); }
+  }
   for (const d of songMachines()) songSet(d, wantS(s, d), p, fresh);
   keyAtSec(s, p);
   auTick(H.ctx.currentTime);   // lanes start with the song's first bar, not on the next timer tick
@@ -3669,6 +3679,12 @@ function eqAuto(id, t, first) {
     c.atg[8] = w; c.tg = T.slice();
   }
 }
+// a knob beside a playing lane was turned: snapshots already queued in the worklet still hold its old value, so send them again
+function auKnob(g, at) {
+  const a = at === undefined && AU.act.get(g); if (!a || !a.keys) return;
+  for (const k of a.keys) { const n = laneN(k, H.ctx.currentTime); if (n != null) AU.val[k] = AUS(k).den(n); }
+  auReset(g);
+}
 function sendGroup(g, t) {
   if (g === 'fx:verb') sendFx('verb', t); else if (g === 'fx:dub') sendFx('dub', t); else if (g === 'mst') sendMst(t);
   else if (g.startsWith('dk:')) sendDuck(g.slice(3), t);
@@ -3689,6 +3705,7 @@ function auWant() {
   }
   return out;
 }
+const moded = g => { for (const k of MOD.on.keys()) if (groupOf(k) === g) return true; return false; };
 function auTick(now) {
   const want = auWant();
   if (!want.size && !AU.act.size) return;
@@ -3717,7 +3734,7 @@ function auTick(now) {
       } else {
         let any = false;
         for (const k of keys) { const n = valN(k, pp); if (n == null) continue; AU.val[k] = AUS(k).den(n); any = true; }
-        if (!any) continue;
+        if (!any || moded(g)) continue;   // a mod is on this group: modTick sends it, lane included
         if (sp.kind === 'eq') eqAuto(sp.eq, t, first); else sendGroup(g, t);
       }
       first = false;
@@ -3799,8 +3816,9 @@ function auWrite(k, n, tap) {
   const x = Math.round(pt.x * 8) / 8;
   let T = AU.touch[k];
   if (!T) {
+    if (!laneOf(k) && st.arr.lanes.length >= 32) { toast('A song holds up to 32 lanes.'); return; }
     snap();
-    if (!laneOf(k)) { if (st.arr.lanes.length >= 32) { toast('A song holds up to 32 lanes.'); return; } st.arr.lanes.push({ k }); arrDirty = true; }
+    if (!laneOf(k)) { st.arr.lanes.push({ k }); arrDirty = true; }
     AU.touch[k] = T = touchOpen(k, pt.k, x, n);
     auRelease(groupOf(k));   // the knob is heard while it writes
   } else if (T.sec !== pt.k) {   // the song moved on to another section mid-move: close this one, open the next at its start
@@ -3842,6 +3860,7 @@ function fdKey(id) {
   if (m) { const f = m[1], x = m[2]; if (x === 'master') return f === 'vol' ? 'out:vol' : null; if (D[x]) return 'm:' + x + ':' + f; if (/^bus[1-4]$/.test(x) && f === 'vol') return 'b:' + x + ':vol'; return null; }
   if ((m = /^dep-(duck[1-4])$/.exec(id))) return 'dk:' + m[1] + ':depth';
   if ((m = /^s(drv|mix)-(sat[1-4])$/.exec(id))) return 'sa:' + m[2] + ':' + m[1];
+  if ((m = /^c(thr|prs|mix)-(cmp[1-4])$/.exec(id))) return 'cp:' + m[2] + ':' + m[1];
   if ((m = /^a(rate|fb|ev|sv)-(ade[1-2])$/.exec(id))) return 'ad:' + m[2] + ':' + m[1];
   return { rsz: 'fx:verb:size', rvol: 'fx:verb:vol', dfb: 'fx:dub:fb', drv: 'fx:dub:toRv', dvol: 'fx:dub:vol', mout: 'mst:out' }[id] || null;
 }
@@ -3897,7 +3916,8 @@ function modSig(id, t) {
   return a + (b - a) * (1 - Math.cos(Math.PI * u)) / 2;
 }
 const modSum = (L, t) => { let v = 0; for (const w of L) v += w.d * modSig(w.a, t); return v; };
-const modBase = (k, sp) => sp.nor(AU.act.has(groupOf(k)) && k in AU.val ? AU.val[k] : sp.get());
+const laneN = (k, t) => { if (!AU.act.has(groupOf(k)) || !laneOf(k) || !laneHas(k)) return null; return valN(k, H.map.posAt(t - (M.lat || 0))); };   // the lane at audio time t (AU.val is what was last scheduled, up to AUAHEAD later)
+const modBase = (k, sp, t) => { const n = laneN(k, t); return n != null ? n : sp.nor(sp.get()); };
 // bring the knobs being moved in line with the wires; knobs that lost their last wire go back to their own value
 function modSync() {
   const want = new Map();
@@ -3933,19 +3953,20 @@ function modTick(now) {
     if (sp.kind === 'p') {
       let t = MOD.tp[k], first = t == null || t < now;
       if (first) t = now + 0.005;
-      const prm = sp.params(), base = modBase(k, sp);
+      const prm = sp.params();
       for (; t <= now + MAHEAD; t += MSTEP) {
-        const v = sp.den(clamp(base + modSum(L, t), 0, 1));
+        const v = sp.den(clamp(modBase(k, sp, t) + modSum(L, t), 0, 1));
         for (const [p, f] of prm) rampAt(p, f(v), t, first);
         first = false;
       }
       MOD.tp[k] = t;
     } else if (msg) {
       const v = modSum(L, sendAt), o = MOD.cur[k];
-      if (o == null || Math.abs(o - v) > 1e-4 || sp.kind === 'eq') { MOD.cur[k] = v; gs.add(groupOf(k)); }
+      if (o == null || Math.abs(o - v) > 1e-4 || sp.kind === 'eq' || AU.act.has(groupOf(k))) { MOD.cur[k] = v; gs.add(groupOf(k)); }
     }
   }
   for (const g of gs) {
+    const a = AU.act.get(g); if (a && a.keys) for (const k of a.keys) { const n = laneN(k, sendAt); if (n != null) AU.val[k] = AUS(k).den(n); }
     if (g.startsWith('eq:')) { const id = g.slice(3), first = !MOD.eqOn[id]; MOD.eqOn[id] = true; if (EQ[id]) eqAuto(id, sendAt, first); }
     else sendGroup(g, sendAt);
   }
@@ -4096,7 +4117,7 @@ function ntIn(id, ev) {
   const one = (n, v, t) => ({ n: clamp(Math.round(n), 0, 127), v: clamp(Math.round(v), 1, 127), t, u: ++nSeq });
   if (ev.k === 'off') {
     if (c.t === 'ar') { const h = S1.arp.held.find(x => x.u === ev.u); if (h) h.t1 = ev.t; return; }
-    if (c.t === 'dl') { ntOff(id, ev, (o, t) => (o.r ? tAt(pAt(t) + c.dq * o.r) : t)); return; }
+    if (c.t === 'dl') { ntOff(id, ev, (o, t) => (o.r ? tAt(pAt(t) + o.dp) : t)); return; }
     ntOff(id, ev); return;
   }
   switch (c.t) {
@@ -4107,7 +4128,7 @@ function ntIn(id, ev) {
     case 'cd': ntOut(id, ev, CHORDS[c.cd].map((iv, i) => one(ev.n + iv, ev.v * (i ? 0.85 : 1), ev.t))); break;
     case 'dl': {
       const p0 = pAt(ev.t), outs = [one(ev.n, ev.v, ev.t)];
-      for (let r = 1; r <= c.dn; r++) { const o = one(ev.n + c.ds * r, ev.v * Math.pow(c.dv, r), tAt(p0 + c.dq * r)); o.r = r; if (o.v >= 4) outs.push(o); }
+      for (let r = 1; r <= c.dn; r++) { const o = one(ev.n + c.ds * r, ev.v * Math.pow(c.dv, r), tAt(p0 + c.dq * r)); o.r = r; o.dp = c.dq * r; if (o.v >= 4) outs.push(o); }
       ntOut(id, ev, outs); break;
     }
     case 'ar': {
@@ -4128,6 +4149,9 @@ function arpTick(now) {
     const S1 = NTS[id]; if (!S1) continue;
     const A = S1.arp; if (!A.held.length || A.p == null) continue;
     let guard = 0;
+    if (A.p % c.ad) A.p = Math.ceil(A.p / c.ad) * c.ad;   // the Rate changed: back onto its grid
+    const pn = pAt(now), far = Math.max(pn, pAt(A.held[A.held.length - 1].t0));
+    if (A.p > far + 2 * c.ad + 4 || A.p < pn - 2 * c.ad - 4) A.p = Math.ceil(pn / c.ad) * c.ad;   // the map started again (Play, tempo while stopped)
     while (tAt(A.p) < now + 0.15 && guard++ < 32) {
       const tp = tAt(A.p);
       const on = A.held.filter(h => h.t0 <= tp + 0.003 && h.t1 > tp + 0.003);
@@ -4176,7 +4200,7 @@ function hostTick() {
     if (!H.playing) { d.q = null; continue; }
     const t = H.map.timeAt(q.p);
     if (!q.sent && now >= t - (q.type === 'join' ? 0.5 : 0.3)) {
-      q.sent = true;
+      q.sent = true; sentP = Math.max(sentP, q.p);
       try { if (q.type === 'join') d.adapter.start(t, q.p); else d.adapter.stop(t); } catch (e) { console.error(e); }
     }
     if (now >= t) { d.q = null; dirty = true; }
@@ -4332,7 +4356,7 @@ function mkTap() {
   const n = tapN();
   if (M.tap) { try { M.tap.disconnect(); M.tap.port.close(); } catch (e) {} }
   M.tap = new AudioWorkletNode(H.ctx, 'ant-tap', { numberOfInputs: n, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { n, B: TAP_B } });
-  M.tapN = n;
+  M.tapN = n; M.tapNames = DEVS.map(d => d.name).concat(FXS.map(k => FXN[k]));   // as wired now: a copy added during a take must not shift them
   M.tap.connect(M.grave);                        // parked: an output, but nothing pulls it
   const mc = new MessageChannel();
   M.tap.port.postMessage({ c: 'enc', port: mc.port1 }, [mc.port1]);
@@ -4391,6 +4415,25 @@ function recBegin(t, p) {
   enc.postMessage({ c: 'begin', sr, stems: st.stems });
   M.rec.port.postMessage({ c: 'go', s: Math.round(t * sr) + rec.latF + rec.mD, d: rec.mD });
 }
+// the tempo moved: bar lines a recorder is still waiting for have moved with it
+function recRetime(now) {
+  if (rec.state === 'rec' && now < rec.t0 - 0.02) {
+    rec.t0 = H.map.timeAt(rec.p0); rec.bpm = Math.round(H.map.segP(rec.p0).bpm * 10) / 10;
+    M.rec.port.postMessage({ c: 'go', s: Math.round(rec.t0 * rec.sr) + rec.latF + rec.mD, d: rec.mD });
+  }
+  if (rec.state === 'ending' && now < rec.endT - 0.02) {
+    rec.endT = H.map.timeAt(rec.endP);
+    M.rec.port.postMessage({ c: 'end', e: Math.round(rec.endT * rec.sr) + rec.latF + (rec.mD || 0) });
+  }
+  const R = CLP.rec; if (!R || R.state !== 'rec') return;
+  const F = p => Math.round(H.map.timeAt(p) * R.sr) + M.latF, wait = now * R.sr < R.sF - 1024;
+  if (wait) R.sF = F(R.p0);
+  if (R.endP != null && now * R.sr < R.eF - 1024) R.eF = F(R.endP);
+  for (const t of R.tracks) {
+    if (wait) t.node.port.postMessage({ c: 'go', s: R.sF + t.off, e: R.eF != null ? R.eF + t.off : null });
+    else if (R.eF != null) t.node.port.postMessage({ c: 'end', e: R.eF + t.off });
+  }
+}
 function recEnd(p) {
   rec.endP = p; rec.endSent = true; rec.state = 'ending'; rec.endT = H.map.timeAt(p);
   const bars = Math.round((p - rec.p0) / 16), n = rec.n + 1, bpmTxt = String(rec.bpm).replace('.', '_');
@@ -4403,7 +4446,7 @@ function recEnd(p) {
     rec.meta.extra = [{ name: 'arrangement.mid', bytes: markersMid(secs, rec.p0, p) }];
   }
   Object.assign(rec.meta, { master: !!rec.mD && !rec.mGone, norm: !!(rec.mD && !rec.mGone && st.mst.norm === 'target'), target: st.mst.target, ceil: st.mst.ceil });
-  enc.postMessage(Object.assign({ c: 'meta', names: DEVS.map(d => d.name).concat(FXS.map(k => FXN[k])) }, rec.meta));
+  enc.postMessage(Object.assign({ c: 'meta', names: M.tapNames }, rec.meta));
   M.rec.port.postMessage({ c: 'end', e: Math.round(rec.endT * rec.sr) + rec.latF + (rec.mD || 0) });
   render();
 }
@@ -5860,7 +5903,8 @@ function addNode(kind, wx, wy, bare) {
 // Reuses a Duck that already listens to that key; otherwise places a new one between the machine and where it went.
 function quickDuck(id, keyId) {
   const ty0 = typeOf(id); if (ty0 !== 'machine' && ty0 !== 'fx') return;
-  const d = { name: nameOf(id) };
+  const d = { name: nameOf(id) }, pw = ty0 === 'machine' && plugOf(id);
+  if (pw) { toast(d.name + ' plays through ' + nameOf(pw.b) + ': duck ' + nameOf(pw.b) + ' instead, or unplug it first.'); return; }
   ensureCtx();
   const beat = !keyId;
   const cur = duckOf(id), shared = cur && st.wires.some(w => !w.k && w.b === cur && w.a !== id);
@@ -6658,12 +6702,12 @@ function launchScene(id) {
   ensureCtx(); hidePick();
   if (SCN.pend && SCN.pend.id === id && !SCN.pend.sent) { SCN.pend = null; render(); return; }   // tap again: cancel
   if (A.on) { setSong(false); toast('Song mode off: scenes take over. Song mode on goes back to the song.'); }
-  if (!H.playing) {
+  if (!H.playing || M.pre) {   // stopped, or Play has not placed bar 1 yet: this scene is what bar 1 starts
     for (const d of songMachines()) {
       const w = wantOf(sc, d); d.c.arm = w !== -1;
       if (w >= 0 && d.adapter.cue) try { d.adapter.cue(w, H.ctx.currentTime); } catch (e) { console.error(e); }
     }
-    SCN.cur = id; SCN.curP = 0; SCN.pend = null; jamMark(id, 0); save(); play(); return;
+    SCN.cur = id; SCN.curP = 0; SCN.pend = null; JAM.log.length = 0; jamMark(id, 0); save(); if (H.playing) render(); else play(); return;
   }
   const g = A.q * 16, p = Math.ceil(H.map.posAt(H.ctx.currentTime + LEAD) / g - 1e-9) * g;
   if (SCN.pend && SCN.pend.sent) { SCN.cur = SCN.pend.id; SCN.curP = SCN.pend.p; }   // already sent to the machines: it is what plays now
@@ -8988,7 +9032,7 @@ const mixPending = key => MX.pend.some(e => e.key === key);
 function mixFlush() { for (const e of MX.pend) { clearTimeout(e.to); e.fn(); } MX.pend = []; applyMix(); save(); render(); }
 function stripMute(s) {
   if (s.ty === 'machine') mixMS('m:' + s.id, () => { s.d.c.mute = !s.d.c.mute; });
-  else if (s.ty === 'bus') mixMS('m:' + s.id, () => { st.bus[s.id].mute = !st.bus[s.id].mute; });
+  else if (s.ty === 'bus') mixMS('m:' + s.id, () => { const b = st.bus[s.id]; if (b) b.mute = !b.mute; });
   else mixMS('m:' + s.id, () => { st.fx[s.id].mute = !st.fx[s.id].mute; });
 }
 function stripSolo(s) { if (s.ty === 'machine') mixMS('s:' + s.id, () => { s.d.c.solo = !s.d.c.solo; }); }
@@ -9543,8 +9587,9 @@ leanButtons();
 $('#bFit').onclick = fit;
 $('#cZoom').onclick = () => zoomAt(CVW / 2, CVH / 2, 1 / cam.z);
 const bpmIn = $('#bpm');
-bpmIn.onchange = () => setTempo(+bpmIn.value);
-bpmIn.onkeydown = e => { if (e.key === 'Enter') { setTempo(+bpmIn.value); bpmIn.blur(); } };
+const bpmSet = () => { const v = bpmIn.value.trim(); if (v === '' || !(+v > 0)) bpmIn.value = H.bpm.toFixed(1); else setTempo(+v); };
+bpmIn.onchange = bpmSet;
+bpmIn.onkeydown = e => { if (e.key === 'Enter') { bpmSet(); bpmIn.blur(); } };
 $('#tDn').onclick = e => setTempo(H.bpm - (e.shiftKey ? 1 : 0.1));
 $('#tUp').onclick = e => setTempo(H.bpm + (e.shiftKey ? 1 : 0.1));
 document.addEventListener('keydown', e => {
