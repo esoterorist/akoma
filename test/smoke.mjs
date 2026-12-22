@@ -21,7 +21,7 @@ const ev = (s, a) => page.evaluate(s, a);
 await step('ctx', () => ev(() => RACK_HOST._dbg().ensureCtx && RACK_HOST._dbg().ensureCtx()));
 const ids = await ev(() => Object.keys(RACK_HOST._dbg().D));
 console.log('D ids', ids.join(','));
-const machines = process.env.ONLY ? process.env.ONLY.split(',') : ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','audio1'];
+const machines = process.env.ONLY ? process.env.ONLY.split(',') : ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','denkyem','audio1'];
 for (const m of machines) await step('add:' + m, async () => {
   await ev(m => { const H = RACK_HOST._dbg(); H.addNode(m); if (!m.startsWith('audio')) H.connect('clock', m); }, m);
   const t0 = Date.now();
