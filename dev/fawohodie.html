@@ -290,7 +290,7 @@ class Eng{
   goFace(i,now){i=clamp(i|0,0,NF-1);if(i===this.cur&&this.mx>=1)return;
     const steps=now?0:MT[this.G.mt|0]||0;
     if(steps<=0){this.cur=i;this.mx=1}else{Object.assign(this.mA,this.E);this.cur=i;this.mx=0;this.mInc=16/(steps*(this.q.stepLen||this.sr*60/this.S.bpm/4))}
-    if(this.au)this.au.reload();this.dirty=true;this.emit({t:'face',i})}
+    if(this.au)this.au.reload(k=>k[1]!=='.');this.dirty=true;this.emit({t:'face',i})}
   /* ---------- voices ---------- */
   setNV(n){n=n>NV?NVX:NV;if(n===this.v.length)return;for(const v of this.vAll.slice(n))v.on=v.gate=false;this.v=this.vAll.slice(0,n)}
   /* a step's locks hold until the next step that plays or has its own */
@@ -363,7 +363,7 @@ class Eng{
       case'all':this.S=m.S;for(let i=0;i<NF;i++)this.F[i]=Object.assign({},P0,m.F[i]);this.G=Object.assign({},G0,m.G);this.setNV(this.G.nv);this.cur=clamp(m.face|0,0,NF-1);this.mx=1;if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
       case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
       case'p':this.F[m.f][m.k]=m.v;if(this.au&&m.f===this.cur)this.au.own(m.k,m.v);this.fDirty=true;this.dirty=true;break;
-      case'F':this.F[m.f]=Object.assign({},P0,m.P);if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
+      case'F':this.F[m.f]=Object.assign({},P0,m.P);if(this.au)this.au.reload(k=>k[1]!=='.');this.fDirty=true;this.dirty=true;break;
       case'G':{if(!(this.au&&this.au.own('G.'+m.k,m.v)))this.G[m.k]=m.v;if(m.k==='nv')this.setNV(m.v);if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break}
       case'pat':S.pats[m.i]=m.p;break;
       case'bpm':S.bpm=m.v;if(!q.playing){q.stepLen=this.sr*60/S.bpm/4;q.aLen=q.stepLen}break;

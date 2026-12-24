@@ -124,7 +124,7 @@
        tick(frame)             once per control block: moves every automated knob to where it is at `frame`; true if one moved
        at(key, frame)          the value there, or undefined when the knob is not automated (for hits scheduled ahead)
        own(key, v)             the hand's new value for key: true = kept for later, the lane holds the knob now
-       reload()                the engine's values were all replaced (a preset, a pattern load): keep them as the hand's */
+       reload(only)            the engine's values were replaced (a preset, a pattern load): keep them as the hand's; only(key) = which ones */
   class RackAuto {
     constructor(get, set) { this.g = get; this.s = set; this.m = new Map(); }
     val(a, f) {
@@ -161,13 +161,13 @@
         if (i) { a.f = a.q[i - 1][0]; a.v = a.q[i - 1][1]; a.q.splice(0, i); }
         const end = a.z && !a.q.length, v = end ? a.b : this.val(a, f);
         if (end) this.m.delete(k);
-        if (v !== a.c) { a.c = v; this.s(k, v); ch = true; }
+        if (end || v !== a.c) { a.c = v; this.s(k, v); ch = true; }   // the last call always comes, so a machine can clear what it laid over the knob
       }
       return ch;
     }
     at(k, f) { const a = this.m.get(k); return a ? this.val(a, f) : undefined; }
     own(k, v) { const a = this.m.get(k); if (!a) return false; a.b = v; if (a.z) a.q = a.q.map(q => [q[0], v, q[2]]); return true; }
-    reload() { for (const [k, a] of this.m) { const b = this.g(k); if (b === undefined) this.m.delete(k); else { a.b = b; a.c = NaN; if (a.z) a.q = a.q.map(q => [q[0], b, q[2]]); } } }
+    reload(only) { for (const [k, a] of this.m) { if (only && !only(k)) continue; const b = this.g(k); if (b === undefined) this.m.delete(k); else { a.b = b; a.c = NaN; if (a.z) a.q = a.q.map(q => [q[0], b, q[2]]); } } }
   }
   W.RackAuto = RackAuto;
 

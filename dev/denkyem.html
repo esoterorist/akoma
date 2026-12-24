@@ -368,13 +368,13 @@ class Eng{
   kmAt(n,f){let t=this.km;for(const k of this.kmQ)if(f>=k.f-.5)t=k.tab;return t&&t[n]!=null?t[n]:n}
   push(e){if(this.nout&&this.cf!=null&&!e.x&&(e.k==='on'||e.k==='off'))this.emit({t:'nout',k:e.k,n:e.n,v:e.k==='on'?Math.round(e.v*127):0,f:e.f+this.cf});
     const Q=this.evq;let i=Q.length;while(i>0&&Q[i-1].f>e.f)i--;Q.splice(i,0,e)}
-  setSound(m){this.T=Object.assign({},P0,m.P);this.M.fill(0);const a=m.M||[];for(let i=0;i<this.M.length;i++)this.M[i]=+a[i]||0;if(this.au)this.au.reload();this.dirty=this.mdirty=true}
+  setSound(m){this.T=Object.assign({},P0,m.P);this.M.fill(0);const a=m.M||[];for(let i=0;i<this.M.length;i++)this.M[i]=+a[i]||0;if(this.au)this.au.reload(k=>k[1]!=='.');this.dirty=this.mdirty=true}
   msg(m){const q=this.q,S=this.S;switch(m.t){
       case'ext':this.ext=!!m.on;this.xd=!!m.dl;this.xb=!!m.bare;break;
       case'nout':this.nout=!!m.on;break;
       case'nin':{if(this.cf==null)break;const f=Math.max(this.frame,Math.round(m.at*this.sr-this.cf)),n=m.n|0;this.push(m.k==='on'?{f,k:'on',n,v:clamp((m.v|0)/127,.05,1),id:2e9+n,src:3,x:1}:{f,k:'off',n,id:2e9+n,x:1});break}
       case'km':if(m.at!=null&&this.cf!=null&&q.playing)this.kmQ.push({f:m.at*this.sr-this.cf,tab:m.tab});else{this.km=m.tab;this.kmQ=[]}break;
-      case'all':this.S=m.S;this.G=Object.assign({},G0,m.G);this.setSound(m);break;
+      case'all':this.S=m.S;this.G=Object.assign({},G0,m.G);if(this.au)this.au.reload(k=>k[1]==='.');this.setSound(m);break;
       case'snd':this.setSound(m);break;
       case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
       case'p':this.T[m.k]=m.v;if(this.au)this.au.own(m.k,m.v);this.dirty=true;break;

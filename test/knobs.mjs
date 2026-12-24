@@ -4,13 +4,32 @@
 // A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
 import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
 const PORT = process.argv[2] || 8765;
-const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], akoben: [], ananse: [], '101': [], nkyinkyim: [] };
+const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], hyewonhye: [0, 9], hextrig: [0, 5], akoben: [], ananse: [], '101': [], nkyinkyim: [] };
 // what a machine needs set up before its knobs can be heard (runs in its page, once): a pattern where note wires alone don't reach a voice
 const PREP = {
   akoben: "{const p=P();for(let i=0;i<16;i++){const o=i%2;p.g[i].g='n';p.p[i]={n:o?7:0,o:o};p.a[i]=!o;p.s[i]=!!o;p.bd[i]=2;p.ch[i]=o?0:2;p.oh[i]=o?2:0}sendPat()}",
   ananse: "{const p=P();for(let i=0;i<16;i++){p.g[i].g='n';p.c[i]=[48,55,60,64];p.v[i]=80}sendPat()}",
   '101': "{for(let i=0;i<16;i++){seq.push([45,57][i%2]);pats[pcur].a.push(i%2);pats[pcur].l.push(0)}Object.assign(P,{mode:2,sub:.4,pulse:.4,vcfMod:.3,echo:.3});vis('mode');send({t:'all',p:P});seqChanged();saveNow()}",
   nkyinkyim: "{const I=S.I;I.layers.forEach((L,i)=>{L.L=2;L.spd=2;L.base=33+i*12;L.m={tone:0,dec:0,oct:0,dens:0};L.st.fill(null);for(let k=0;k<2;k++)L.st[k]={d:k*(i+1),v:.8,g:.5};Object.assign(L.p,{eng:i===1?0:5,ft:0,cut:.6,res:.2,fenv:.2,att:0,dec:.6,blip:0,glide:0,drv:.1,crush:0,rev:.4,dly:.4,duck:.4,pan:0,sync:.3,senv:.3,width:.3,mix:.5,harm:.4,sub:.4,lvl:.6})});const F=I.floor;F.on=true;for(const t of[F.k,F.h]){t.L=2;t.spd=2;t.st.fill(null)}F.k.st[0]={v:.8};F.h.st[1]={v:.8};Object.assign(I.fx,{dt:2,df:50});sendAll();renderIdea();save()}",
+};
+// machines with no note input: their own code run in the machine's window that gives them one (here the note is the part number)
+const SETUP = {
+  hextrig: `HX.state.project.patterns.forEach(p => p.tracks.forEach(T => T.steps.fill(null))); this.noteIn = (k, n, v, t) => { if (k === 'on') HX.sound.Player(HX.audio).note(n, t, HX.state.track(n), null, 0, .8, 0, HX.seq.map.spp); }`,
+  hyewonhye: `S.patterns.forEach(p => { if (p) p.tracks = p.tracks.map(mkTrack); }); this.noteIn = (k, n, v, t) => { if (k === 'on') { const s = Object.assign({}, editKit()[n]); isDrum(n) ? trigDrum(G, n, t, s, .8, 0) : trigSynth(G, n, t, .25, 60, s, { vel: .8 }); } }`,
+};
+// a small step on the machine's own page before knob k is tried, so there is something for it to change (k null: put it all back)
+const EACH = {
+  matemasie: `(k => { const a = k && KAT[k]; window.__p0 = window.__p0 || clone(P()); const p = S.sounds[S.snd] = clone(__p0);
+    if (a) { if (a[0] === 'E') p.eng = a[2]; else p.fx = a[0] ? a[2] : 0; if (k === 'gld') { p.mode = 2; p.gld = 0.5; } if (/^l[rdts]$/.test(k)) { p.lw = 1; p.ld = 1; p.lt = 1; p.ls = k === 'lr' ? 0 : p.ls; } if (k === 'lw') { p.ld = 1; p.lt = 0; p.ls = 0; } } sendP(); })`,
+  mframadan: `(k => { window.__s0 = window.__s0 ?? S.sel; selectCloud(k && k[0] !== 'g' ? +k[0] - 1 : __s0); })`,   // notes in play the selected cloud
+  // no note of its own to speak of: its voice drones into the slot the knob belongs to, with a program held in it
+  sesawosuban: `(k => { window.__w0 = window.__w0 || JSON.stringify([S.V, S.slots, S.rel]); const [V, sl, rel] = JSON.parse(__w0); S.V = V; S.slots = sl; S.rel = rel; const i = k && k[1] === '.' ? 'ABC'.indexOf(k[0]) : -1;
+    if (k) { S.slots.forEach((s, j) => { s.prog = j === i ? 0 : -1; s.hold = j === i && !k.endsWith('hold'); s.x = 0.2; s.y = 0.5; }); if (i >= 0) Object.assign(V, { drone: 1, dL: 0, res: 0.2, l1d: 0, l2d: 0 }); else Object.assign(V, { aDiv: 0, bDiv: 0, l1d: 0.3, l2d: 0.3 }); }
+    send(allMsg()); })`,
+  // the test note plays pad 1: the pad the knob belongs to lends it its place (pads 13-16 are empty in the demo kit and get a copy of the bass),
+  // with the pattern muted. Pan reads as no change here: the test listens in mono
+  funtunfunefu: `(k => { window.__h0 = window.__h0 || [hit, S.pads.slice(), S.mute]; hit = __h0[0]; S.pads = __h0[1].slice(); S.mute = k ? new Set(S.pads.keys()) : __h0[2]; const i = k && k[0] === 'p' ? +k.slice(1).split('.')[0] - 1 : 0;
+    if (!S.pads[i]) S.pads[i] = { ...S.pads[6] }; if (k) hit = (j, o) => __h0[0](i, o); })`,
 };
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -22,12 +41,12 @@ for (const m of only || ids0) {
   await page.goto(`http://127.0.0.1:${PORT}/index.html`); await page.waitForTimeout(1200);
   await page.evaluate(m => { const R = RACK_HOST._dbg(); if (!R.st.nodes[m]) R.addNode(m); R.connect('clock', m); }, m);
   await page.waitForFunction(m => RACK_HOST._dbg().D[m].adapter, m, { timeout: 15000 });
-  const r = await page.evaluate(async ({ m, notes, prep }) => {
-    const R = RACK_HOST._dbg(), d = R.D[m], out = { knobs: 0, fail: [], quiet: [] }, wait = t => new Promise(r => setTimeout(r, t));
+  const r = await page.evaluate(async ({ m, notes, prep, setup, each }) => {
+    const R = RACK_HOST._dbg(), d = R.D[m], out = { knobs: 0, fail: [], quiet: [] }, wait = t => new Promise(r => setTimeout(r, t)), set = k => each && d.win.eval(each)(k);
     if (!d.knobs || !d.knobs.size) { out.fail.push('offers no knobs'); return out; }
     const K = [...d.knobs.values()]; out.knobs = K.length;
     if (prep) d.win.eval(prep);
-    R.play(); await wait(900);
+    R.play(); await wait(900); if (setup) { d.win.eval(setup); d.adapter.noteIn = d.win.noteIn; }
     const ctx = RACK_HOST.ctx, sr = ctx.sampleRate, N = 4096, buf = [], sp = ctx.createScriptProcessor(N, 1, 1), z = ctx.createGain(); z.gain.value = 0;
     d.ch.po.connect(sp); sp.connect(z); z.connect(ctx.destination); let rec = false; sp.onaudioprocess = e => { if (rec) buf.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
     // 14 one-pole-pair bands: a coarse spectrum, in dB
@@ -40,7 +59,7 @@ for (const m of only || ids0) {
     if (out.level < -70) out.fail.push('no sound from the test notes');
     const s0 = saved();
     for (const x of K) {
-      const g0 = x.get(), id = x.k;
+      set(x.k); const g0 = x.get(), id = x.k;
       if (!(g0 >= 0 && g0 <= 1)) out.fail.push(id + ' get() = ' + g0);
       for (const n of [0, 0.5, 1, g0]) { const f = x.fmt(n); if (typeof f !== 'string' && typeof f !== 'number' || /NaN|undefined/.test(f)) out.fail.push(id + ' fmt(' + n + ') = ' + f); if (x.to && x.to(n) == null) out.fail.push(id + ' to(' + n + ')'); }
       const a = at(id, 0), lo = await hit(); at(id, 1); const hi = await hit();
@@ -48,11 +67,11 @@ for (const m of only || ids0) {
       a.release(); await wait(30);
       const dd = dist(lo, hi); if (dd < Math.max(0.35, noise * 1.5)) out.quiet.push(id + ' ' + dd.toFixed(2));
     }
-    await wait(700); const b2 = await hit(), back = dist(b0, b2); out.back = +back.toFixed(2);
+    set(null); await wait(700); const b2 = await hit(), back = dist(b0, b2); out.back = +back.toFixed(2);
     if (back > Math.max(1, noise * 2.5)) out.fail.push('after letting go the sound is not back: ' + back.toFixed(2) + ' dB off (two plain hits differ by ' + noise.toFixed(2) + ')');
     if (saved() !== s0) out.fail.push('what it saves changed');
     R.stop(); return out;
-  }, { m, notes: NOTES[m] || [57, 64], prep: PREP[m] });
+  }, { m, notes: NOTES[m] || [57, 64], prep: PREP[m], setup: SETUP[m], each: EACH[m] });
   if (errs.length) r.fail.push(...errs);
   bad += r.fail.length;
   console.log(`${r.fail.length ? 'FAIL' : 'ok  '} ${m}: ${r.knobs} knobs, level ${r.level} dB, repeat ${r.noise} dB, back ${r.back} dB` + (r.quiet.length ? '\n     no change heard: ' + r.quiet.join(', ') : '') + (r.fail.length ? '\n     ' + r.fail.join('\n     ') : ''));
