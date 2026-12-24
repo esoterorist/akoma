@@ -1433,7 +1433,7 @@ function keySend(d, sec, t) {
     let home = null; if (a.keyMap && k) { try { home = a.key ? a.key() : null; } catch (e) {} }
     if (a.keyMap) a.keyMap(k && home ? keyTab(home, kObj(k)) : null, t);
     let lab = '';
-    if (k) {
+    if (k && (home || a.adopt)) {   // a machine whose notes have no key set (the 101 on Free) does not follow, so it gets no badge
       lab = 'Rack key · ' + kLabel(k);
       if (home && !a.adopt && !home.rel && (home.root !== k.r || keyTab(home, kObj(k)))) {
         const hs = KSC.find(([, iv]) => iv.length === home.ivs.length && iv.every((v, i) => v === home.ivs[i]));

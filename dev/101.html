@@ -84,10 +84,20 @@ button{font-family:inherit}
 .btns{display:grid;grid-template-columns:repeat(3,auto);gap:10px 8px;align-content:start}
 .btns .b{display:flex;flex-direction:column;align-items:center;gap:6px}
 .strip{display:flex;flex-wrap:wrap;gap:2px;align-items:center;min-height:38px;padding:6px;background:var(--slot);border-radius:3px}
-.strip i{width:9px;height:26px;position:relative;background:var(--panel-2);border-radius:1px}
+.prow{display:flex;flex-wrap:wrap;gap:6px 4px;align-items:center}
+.prow .swl{font:600 9px/1 var(--f-ui);font-stretch:70%;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0 4px 0 0}
+.prow .rbtn{min-width:26px;padding:0 7px;height:24px}
+.prow .rbtn.has{box-shadow:inset 0 -3px 0 var(--led),0 2px 0 rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.45)}
+.prow .rbtn.q{outline:2px solid var(--led);outline-offset:1px}
+.prow .swl:nth-of-type(n+2){margin-left:10px}
+.prow select{height:24px;background:var(--slot);color:var(--print);border:1px solid var(--dim);border-radius:3px;font:600 10px var(--f-ui)}
+.strip i{width:12px;height:26px;position:relative;cursor:pointer;background:var(--panel-2);border-radius:1px}
 .strip i::before{content:"";position:absolute;left:1px;right:1px;height:3px;top:calc((1 - var(--y)) * 23px);background:var(--print);border-radius:1px}
 .strip i.r::before{display:none}
 .strip i.t::before{left:-2px;right:-2px;opacity:.6}
+.strip i.ac{box-shadow:inset 0 -4px 0 var(--led)}
+.strip i.sl::after{content:"";position:absolute;right:-5px;width:8px;height:3px;top:calc((1 - var(--y)) * 23px);background:var(--led);border-radius:2px;z-index:1}
+.strip i.sel{outline:2px solid var(--print);outline-offset:0}
 .strip i.cur{background:var(--led-off)}
 .strip i.cur::before{background:var(--led);box-shadow:0 0 6px var(--led)}
 .strip b{font:600 10px var(--f-mono);color:var(--dim);margin-left:6px}
@@ -226,9 +236,13 @@ class Core{
     this.clk=0; this.sps=sr/8; this.goff=0; this.ai=-1; this.idle=true;
     this.bend=0; this.bS=0; this.mod=0; this.mS=0;
     this.EL=Math.ceil(sr*1.4); this.eb=new Float32Array(this.EL); this.ew=0; this.elp=0; this.edS=sr*0.3;
-    this.dx=0; this.dy=0; this.kick=false; this.rk=null; this.cf=0; this.capAt=null;
+    this.dx=0; this.dy=0; this.kick=false; this.rk=null; this.cf=0; this.now=0; this.capAt=null;
     this.cap=null; this.capArm=0; this.capI=0; this.capLen=0; this.capBars=0; this.capBpm=0; this.capB=-1;
     this.nout=false; this.nq=[]; this.anx=null;   // note wires: announce notes out; incoming notes (absolute frames)
+    this.pats=[{s:[],a:[],l:[]}]; this.pc=0; this.cue=null; this.fl=this.pats[0]; this.tf=Infinity;   // patterns: s notes, a accents, l slides; fl = the one playing
+    this.slide=false; this.acT=0; this.acS=0;     // the last step slides into the next one; accent wanted / smoothed
+    this.km=null; this.kmQ=[]; this.xn=new Set(); // rack key: note map in force, maps still to come; keys held down by a note wire (already in key)
+    this.swg=0; this.lastN=null;                  // rack swing: how late every second 16th comes, in steps; the last 16th played
   }
   msg(d){
     switch(d.t){
@@ -238,7 +252,10 @@ class Core{
       case 'p': if(this.p){this.p[d.k]=d.v; if(d.k==='hold') this.holdCh();} break;
       case 'rk': this.rkMsg(d); break;
       case 'mode': this.setMode(d.m); break;
-      case 'seq': this.steps=d.s; if(this.si>=d.s.length) this.si=-1; break;
+      case 'seq': this.pats=d.pats; if(d.cur!=null&&this.mode!==2) this.pc=d.cur; this.usePat(this.pc); if(this.si>=this.steps.length) this.si=-1; break;
+      case 'cue': if(d.i==null) this.cue=null; else if(this.mode!==2){ this.cue=null; this.usePat(d.i); this.si=-1; } else this.cue={i:d.i,f:d.f}; break;
+      case 'km': if(d.f!=null){ while(this.kmQ.length&&this.kmQ[this.kmQ.length-1].f>=d.f-0.5) this.kmQ.pop(); this.kmQ.push({f:d.f,tab:d.tab}); } else { this.km=d.tab; this.kmQ=[]; } break;
+      case 'swing': this.swg=d.v; break;
       case 'on': this.on(d.n); break;
       case 'off': this.off(d.n); break;
       case 'bend': this.bend=d.v; break;
@@ -250,44 +267,51 @@ class Core{
         if(d.at!=null){ this.capAt=d.at; this.capArm=3; } else if(this.mode){ this.kick=true; this.si=-1; this.ai=-1; this.capStart(); } else this.capArm=1;
         break; }
       case 'reccancel': this.cap=null; this.capArm=0; this.capAt=null; break;
-      case 'panic': this.held=[]; this.latched=[]; this.nq=[]; if(this.gate) this.gateOff(); break;
+      case 'panic': this.held=[]; this.latched=[]; this.nq=[]; this.xn.clear(); if(this.gate) this.gateOff(); break;
       /* note wires: nout = tell the rack each arp / sequencer note one step before it sounds; nin = a note from another
          machine at an absolute frame, played as if its key were pressed (plays, feeds the arp, transposes the sequence) */
       case 'nout': this.nout=!!d.on; break;
       case 'nin': { const e={f:d.f,k:d.k,n:d.n|0}, q=this.nq; let i=q.length; while(i&&q[i-1].f>e.f) i--; q.splice(i,0,e); break; }
-      case 'ninoff': this.nq=[]; for(const n of this.held.slice()) this.off(n); break;
+      case 'ninoff': this.nq=[]; this.xn.clear(); for(const n of this.held.slice()) this.off(n); break;
     }
   }
   rkMsg(d){ if(d.off){ this.rk=null; return; }
-    if(d.a||!this.rk) this.rk={gF:null,f:d.f,gS:d.s,q:[]};
+    if(d.a||!this.rk) this.rk={gF:null,go:0,f:d.f,n0:d.n|0,n:0,gS:d.s,q:[]};   // n0 = the rack 16th at frame f, n = the one at gF, go = when it sounds (gF + swing)
     if(d.q) this.rk.q=d.q.slice();
-    if(d.st!=null){ this.rk.gF=d.st; this.si=-1; this.ai=-1; this.anx=null; this.ann(d.st,this.rk.gS); }
+    if(d.st!=null){ this.rk.gF=d.st; this.rk.n=d.sn|0; this.rkGo(); this.lastN=null; this.si=-1; this.ai=-1; this.anx=null; this.ann(d.st,this.rk.gS,this.rk.go); }
   }
+  rkGo(){ const r=this.rk; r.go=r.gF+((r.n&1)?this.swg*r.gS:0); }
+  usePat(i){ if(!this.pats[i]) i=0; this.pc=i; this.fl=this.pats[i]; this.steps=this.fl.s; }
+  // is a pattern change due on the step at grid frame F? (no frame given: after the last step of the pattern playing)
+  cueDue(F){ const c=this.cue; return !!c&&!!this.pats[c.i]&&(c.f==null?(this.si<0||this.si>=this.steps.length-1):F>=c.f-2); }
+  kmap(n,f){ let t=this.km; for(const k of this.kmQ) if(k.f<=f+0.5) t=k.tab; return t&&t[n]!=null?t[n]:n; }
   // the arp's next note, chosen one step early so it can be announced (ai moves on here)
   apick(){ const L=this.list(), n=L.length; if(!n) return null; const d=this.p.dir; let i;
     if(d===3) i=(Math.random()*n)|0;
     else if(d===1){const per=n>1?2*n-2:1; this.ai=(this.ai+1)%per; i=this.ai<n?this.ai:per-this.ai;}
     else {this.ai=(this.ai+1)%n; i=d===0?n-1-this.ai:this.ai;}
     return L[i]; }
-  // tell the rack what the next tick (at frame F, steps sps frames apart) will play, and when it lets go
-  ann(F,sps){
+  // tell the rack what the next tick (on grid frame G, sounding at F, steps sps frames apart) will play, and when it lets go
+  ann(G,sps,F=G){
     if(!this.nout||!this.emit||!this.p) return;
-    const gl=Math.max(1,(sps*0.5)|0); let n=null, len=gl;
+    const gl=Math.max(1,(sps*0.5)|0); let n=null, len=gl, v=100;
     if(this.mode===1){ if(this.anx==null) this.anx=this.apick(); n=this.anx; }
-    else if(this.mode===2){ const S=this.steps, L=S.length; if(!L) return; const j=(this.si+1)%L, s=S[j];
-      if(s===null||s===-1) return; n=s+this.str; let k=0; while(k<L-1&&S[(j+1+k)%L]===-1) k++; len=k*sps+gl; }
+    else if(this.mode===2){ const cd=this.cueDue(G), p=cd?this.pats[this.cue.i]:this.fl, S=p.s, L=S.length; if(!L) return; const j=cd?0:(this.si+1)%L, s=S[j];
+      if(s===null||s===-1) return; n=s+this.str; let k=0; while(k<L-1&&S[(j+1+k)%L]===-1&&!p.l[(j+k)%L]) k++; len=k*sps+gl; if(p.a[j]) v=127;
+      if(p.l[(j+k)%L]){ const x=S[(j+k+1)%L]; len=(k+1)*sps+(x!==null&&x!==-1&&x!==s?0.1*sps:-0.02*sps); } }   // a slide overlaps the note it goes to, so a machine wired here slides too
     if(n==null) return;
+    if(this.mode===2||!this.xn.has(n)) n=this.kmap(n,G);
     n=Math.max(0,Math.min(127,Math.round(n+[-12,0,12,24][this.p.range]+[-12,0,12][this.p.trans])));
-    this.emit({t:'nout',k:'on',n,v:100,f:F}); this.emit({t:'nout',k:'off',n,v:0,f:F+len}); }
+    this.emit({t:'nout',k:'on',n,v,f:F}); this.emit({t:'nout',k:'off',n,v:0,f:F+len}); }
   capStart(){ this.capArm=2; this.capI=0; this.capB=-1; this.eb.fill(0); this.elp=0; if(this.emit) this.emit({t:'rs'}); }
   play(n,legato){
-    const p=this.p; this.note=n; this.target=n;
-    if(this.fresh||p.porta===0||(p.porta===2&&!legato)) this.cur=n;
+    const p=this.p, m=this.mode!==2&&this.xn.has(n)?n:this.kmap(n,this.now); this.note=n; this.target=m; this.acT=0;
+    if(this.fresh||p.porta===0||(p.porta===2&&!legato)) this.cur=m;
     this.fresh=false;
     if(!this.gate){this.gate=true; this.stage=1;}
     else if(p.trig===0) this.stage=1;
   }
-  gateOff(){this.gate=false; this.stage=3; this.goff=0;}
+  gateOff(){this.gate=false; this.stage=3; this.goff=0; this.slide=false;}
   list(){const src=(this.p&&this.p.hold)?this.latched:this.held; return Array.from(new Set(src)).sort((a,b)=>a-b);}
   first(){for(const s of this.steps) if(s!==null&&s!==-1) return s; return null;}
   on(n){
@@ -329,12 +353,17 @@ class Core{
       this.gate=false; this.play(x,false); this.goff=gl;
       if(this.emit) this.emit({t:'c'});
     } else if(this.mode===2){
-      const S=this.steps, n=S.length; if(!n) return;
-      this.si=(this.si+1)%n; const s=S[this.si], nx=S[(this.si+1)%n];
+      if(this.cueDue(this.tf)){ this.usePat(this.cue.i); this.cue=null; this.si=-1; if(this.emit) this.emit({t:'psw',i:this.pc}); }
+      const S=this.steps, n=S.length; if(!n){ if(this.gate) this.gateOff(); return; }
+      this.si=(this.si+1)%n; const s=S[this.si], nx=S[(this.si+1)%n], sl=!!this.fl.l[this.si];   // sl: this step holds on and slides into the next
       if(s===null){ if(this.gate) this.gateOff(); }
-      else if(s===-1){ if(this.gate) this.goff=(nx===-1)?0:gl; }
-      else { this.gate=false; this.play(s+this.str,false); this.goff=(nx===-1)?0:gl; }
-      if(this.emit) this.emit({t:'s',i:this.si});
+      else if(s===-1){ if(this.gate){ this.goff=(nx===-1||sl)?0:gl; this.slide=sl; } }
+      else {
+        if(this.slide&&this.gate){ this.note=s+this.str; this.target=this.kmap(this.note,this.now); }   // glides there (Portamento time) on the same envelope, whatever the Portamento switch says
+        else { this.gate=false; this.play(s+this.str,false); }
+        this.acT=this.fl.a[this.si]?1:0; this.goff=(nx===-1||sl)?0:gl; this.slide=sl;
+      }
+      if(this.emit) this.emit({t:'s',i:this.si,p:this.pc});
     }
   }
   render(L,R,n){
@@ -359,18 +388,19 @@ class Core{
     const tcf=p.cutoff,trs=p.res,tpw=p.pw,tpu=p.pulse,tsa=p.saw,tsu=p.sub,tnz=p.noise,tdr=p.drive,tvo=p.vol,tec=p.echo;
     let cf=sm[0],rs=sm[1],pw=sm[2],pu=sm[3],sa=sm[4],su=sm[5],nz=sm[6],dr=sm[7],vo=sm[8],ec=sm[9];
     let ph=this.ph,cnt=this.cnt,lph=this.lph,lrnd=this.lrnd,lnz=this.lnz,lfoS=this.lfoS,hf=this.hf;
+    const acA=p.acc; let acS=this.acS;
     let env=this.env,vg=this.vg,bS=this.bS,mS=this.mS,s1=this.s1,s2=this.s2,s3=this.s3,s4=this.s4;
     const cfr=this.cf, rk=this.rk;
-    if(rk){ if(rk.gF==null) rk.gF=rk.f+Math.max(0,Math.ceil((cfr-rk.f)/rk.gS))*rk.gS; else if(rk.gF<cfr-1){ /* take tempo segments that began while nothing ticked (not ARP, or asleep) before catching up, or the grid lands in the past and ticks every sample */ while(rk.q.length&&rk.q[0].f<=cfr){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; } if(rk.gF<cfr-1) rk.gF+=Math.ceil((cfr-rk.gF)/rk.gS)*rk.gS; } }
+    if(rk){ if(rk.gF==null){ let k=Math.max(0,Math.ceil((cfr-rk.f)/rk.gS)); if(k&&((rk.n0+k-1)&1)&&this.lastN===rk.n0+k-2&&rk.f+(k-1+this.swg)*rk.gS>=cfr) k--; /* a new tempo map between a grid line and its swung step must not drop the step */ rk.gF=rk.f+k*rk.gS; rk.n=rk.n0+k; this.rkGo(); } else if(rk.go<cfr-1){ /* take tempo segments that began while nothing ticked (not ARP, or asleep) before catching up, or the grid lands in the past and ticks every sample */ while(rk.q.length&&rk.q[0].f<=cfr){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; rk.n=x.n; } if(rk.gF<cfr-1){ const k=Math.ceil((cfr-rk.gF)/rk.gS); rk.gF+=k*rk.gS; rk.n+=k; } this.rkGo(); } }
     if(this.capAt!=null&&this.capAt<cfr+n&&this.cap){ const at=this.capAt; this.capAt=null; this.capStart(); this.capI=Math.round(cfr-at); }
     const rec=this.capArm===2, cap=this.cap, capT=cap?cap.length:0; let capI=this.capI;
     const eb=this.eb, EL=this.EL; let ew=this.ew,elp=this.elp,edS=this.edS,dx=this.dx,dy=this.dy;
-    const nq=this.nq;
+    const nq=this.nq; this.now=cfr; while(this.kmQ.length&&this.kmQ[0].f<=cfr) this.km=this.kmQ.shift().tab;
     for(let i=0;i<n;i++){
-      if(nq.length&&nq[0].f<=cfr+i){ while(nq.length&&nq[0].f<=cfr+i){ const e=nq.shift(); if(e.k==='on') this.on(e.n); else this.off(e.n); } }
+      if(nq.length&&nq[0].f<=cfr+i){ while(nq.length&&nq[0].f<=cfr+i){ const e=nq.shift(); this.now=cfr+i; if(e.k==='on'){ this.xn.add(e.n); this.on(e.n); } else { this.off(e.n); this.xn.delete(e.n); } } }
       const mode=this.mode;
-      if(mode){ if(rk){ this.kick=false; if(cfr+i>=rk.gF){ this.tick(); rk.gF+=rk.gS; while(rk.q.length&&rk.gF>=rk.q[0].f-0.5){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; } this.ann(rk.gF,rk.gS); } }
-        else if(this.kick){this.kick=false; this.clk=0; this.tick(); this.ann(cfr+i+sps,sps);} else if(++this.clk>=sps){this.clk-=sps; this.tick(); this.ann(cfr+i+sps,sps);} if(this.goff>0&&--this.goff===0) this.gateOff(); }
+      if(mode){ if(rk){ this.kick=false; if(cfr+i>=rk.go){ this.now=cfr+i; this.tf=rk.gF; this.tick(); this.lastN=rk.n; rk.gF+=rk.gS; rk.n++; while(rk.q.length&&rk.gF>=rk.q[0].f-0.5){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; rk.n=x.n; } this.rkGo(); this.ann(rk.gF,rk.gS,rk.go); } }
+        else if(this.kick){this.kick=false; this.clk=0; this.now=cfr+i; this.tf=Infinity; this.tick(); this.ann(cfr+i+sps,sps);} else if(++this.clk>=sps){this.clk-=sps; this.now=cfr+i; this.tf=Infinity; this.tick(); this.ann(cfr+i+sps,sps);} if(this.goff>0&&--this.goff===0) this.gateOff(); }
       cf+=(tcf-cf)*z; rs+=(trs-rs)*z; pw+=(tpw-pw)*z; pu+=(tpu-pu)*z; sa+=(tsa-sa)*z;
       su+=(tsu-su)*z; nz+=(tnz-nz)*z; dr+=(tdr-dr)*z; vo+=(tvo-vo)*z; ec+=(tec-ec)*z;
       // LFO
@@ -390,6 +420,7 @@ class Core{
       else if(st===2) env+=(S-env)*dC;
       else if(st===3) env-=env*rC;
       vg+=((this.gate?1:0)-vg)*0.012;
+      acS+=(this.acT-acS)*0.006; if(acS<1e-5) acS=0;   // accent: opens the filter envelope and lifts the level
       // pitch
       this.cur+=(this.target-this.cur)*gC;
       bS+=(this.bend-bS)*0.003; mS+=(this.mod-mS)*0.003;
@@ -405,7 +436,7 @@ class Core{
       else if(ph>1-dt) sb+=(sf((cnt+1)&3)-sb)*0.5*blep(ph,dt);
       const x=(pul*pu+saw*sa+sb*su*0.9+(Math.random()*2-1)*nz*0.8)*0.5+1e-12;
       // 4-pole OTA lowpass, zero-delay feedback with saturating input
-      const oc=4.3219+cf*10+env*eA+lfoS*fM+(this.cur+off-60)/12*kb+bS*bF+saw*xm;
+      const oc=4.3219+cf*10+env*(eA+acS*acA*2.5)+lfoS*fM+(this.cur+off-60)/12*kb+bS*bF+saw*xm;
       let fc=Math.pow(2,oc); if(fc>fmax) fc=fmax; else if(fc<15) fc=15;
       const g=Math.tan(PI_SR*fc), B=1/(1+g), G=g*B, G2=G*G, G4=G2*G2, k=rs*4.1;
       const xi=x*(1+k*0.22);
@@ -418,7 +449,7 @@ class Core{
       // drive + VCA
       let o=y4;
       if(dr>0.002) o=sat(o*(1+dr*7))/(1+dr*1.6);
-      o*=(vcaG?vg:env)*vo*vo*2.6;
+      o*=(vcaG?vg:env)*vo*vo*2.6*(1+acS*acA);
       // echo
       edS+=(edT-edS)*0.0004;
       let rp=ew-edS; if(rp<0) rp+=EL;
@@ -435,7 +466,7 @@ class Core{
     if(R!==L) R.set(L);
     sm[0]=cf;sm[1]=rs;sm[2]=pw;sm[3]=pu;sm[4]=sa;sm[5]=su;sm[6]=nz;sm[7]=dr;sm[8]=vo;sm[9]=ec;
     this.ph=ph;this.cnt=cnt;this.lph=lph;this.lrnd=lrnd;this.lnz=lnz;this.lfoS=lfoS;this.hf=hf;
-    this.env=env;this.vg=vg;this.bS=bS;this.mS=mS;this.s1=s1;this.s2=s2;this.s3=s3;this.s4=s4;
+    this.acS=acS;this.env=env;this.vg=vg;this.bS=bS;this.mS=mS;this.s1=s1;this.s2=s2;this.s3=s3;this.s4=s4;
     this.ew=ew;this.elp=elp;this.edS=edS;this.dx=dx;this.dy=dy;
     if(rec){
       this.capI=capI;
@@ -455,8 +486,8 @@ registerProcessor('v101',V101);`;
 /* ===================== Patch data ===================== */
 const DEF={lfoRate:.42,lfoWave:0,vcoMod:0,range:1,pw:.35,pwm:1,pulse:0,saw:.8,sub:.45,subT:0,noise:0,
   cutoff:.3,res:.5,env:.5,vcfMod:0,kybd:.4,vca:0,a:0,d:.36,s:.18,r:.18,trig:0,porta:2,portaT:.2,trans:1,tune:.5,vol:.72,
-  rate:.38,bendVco:.17,bendVcf:.4,lfoModD:.4,fm:0,lfoFast:0,drive:.15,echo:0,echoT:.4,mode:0,dir:2,hold:0,bars:2,tailW:1};
-const PERF=new Set(['bars','tailW','mode','dir','hold','rate','vol','tune','trans','bendVco','bendVcf','lfoModD']);
+  rate:.38,bendVco:.17,bendVcf:.4,lfoModD:.4,fm:0,lfoFast:0,drive:.15,echo:0,echoT:.4,mode:0,dir:2,hold:0,bars:2,tailW:1,acc:.6};
+const PERF=new Set(['acc','bars','tailW','mode','dir','hold','rate','vol','tune','trans','bendVco','bendVcf','lfoModD']);
 const PRESETS=[
   {n:'BASS ONE',p:{}},
   {n:'ACID LINE',p:{saw:1,sub:0,cutoff:.2,res:.84,env:.62,kybd:.5,d:.28,s:0,r:.14,portaT:.16,drive:.45,echo:.18,echoT:.42}},
@@ -469,6 +500,10 @@ const PRESETS=[
 ];
 const DEMO=[45,45,57,45,null,45,55,57,45,-1,60,45,57,null,55,52];
 
+/* eight patterns of up to 100 steps: s = notes (null rest, -1 tie), a = accents, l = slides. seq is always the notes of the pattern
+   shown (pats[pcur].s). key: the key the notes are written in, so the rack key and section keys can move them (r -1 = Free: never moved). */
+const NPAT=8, mkPat=s=>({s:s||[],a:[],l:[]});
+const pats=Array.from({length:NPAT},()=>mkPat()); let pcur=0; const skey={r:-1,s:0};
 let P={...DEF}, seq=window.RACK?[]:DEMO.slice(), patch=0, pname='BASS ONE', caseC='grey';
 try{
   const s=JSON.parse(localStorage.getItem(window.RACK?'v101.rack':'v101')||'null');
@@ -477,12 +512,19 @@ try{
     if(Array.isArray(s.seq)) seq=s.seq.filter(x=>x===null||x===-1||(typeof x==='number'&&x>=0&&x<128)).slice(0,100);
     patch=(s.patch|0)%PRESETS.length; if(typeof s.name==='string') pname=s.name.slice(0,16);
     if(['grey','red','blue'].includes(s.c)) caseC=s.c;
+    if(Array.isArray(s.pats)){   // saved before there were patterns: only seq, which becomes pattern 1
+      const okN=x=>x===-1||(typeof x==='number'&&x>=0&&x<128)?x:null;
+      s.pats.slice(0,NPAT).forEach((q,i)=>{ if(!q||!Array.isArray(q.s)) return; const p=pats[i]; p.s=q.s.slice(0,100).map(okN); for(const k of ['a','l']) p[k]=p.s.map((_,j)=>Array.isArray(q[k])&&q[k][j]?1:0); });
+      pcur=Math.max(0,Math.min(NPAT-1,s.cur|0)); seq=pats[pcur].s;
+    }
+    if(s.key&&typeof s.key==='object'){ skey.r=Math.max(-1,Math.min(11,Math.round(+s.key.r))); if(!(skey.r>=0)) skey.r=-1; skey.s=Math.max(0,Math.min(8,s.key.s|0)); }
   }
 }catch(e){}
+pats[pcur].s=seq;
 P.hold=0;
 const ui={play:false,rec:false};
 let saveT=0;
-const saveNow=()=>{try{localStorage.setItem(window.RACK?'v101.rack':'v101',JSON.stringify({P,seq,patch,name:pname,c:caseC}));}catch(e){}};
+const saveNow=()=>{try{localStorage.setItem(window.RACK?'v101.rack':'v101',JSON.stringify({P,seq,patch,name:pname,c:caseC,pats,cur:pcur,key:skey}));}catch(e){}};
 function save(){clearTimeout(saveT); saveT=setTimeout(()=>{saveT=0;saveNow();},400);}
 // an edit still waiting to be saved is kept when the rack takes this machine off or reloads
 addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;saveNow();}});
@@ -523,7 +565,7 @@ async function buildEngine(){
     sp.connect(an);
   }
   ready=true;
-  send({t:'all',p:P}); send({t:'seq',s:seq}); send({t:'mode',m:dspMode()});
+  send({t:'all',p:P}); sendSeq(); send({t:'mode',m:dspMode()});
   while(queue.length) send(queue.shift());
   pwrVis();
 }
@@ -640,7 +682,26 @@ function swtch(k,label,opts){
 function seqButtons(){
   const el=h('div','btns');
   const mk=(id,label,led)=>`<div class="b"><span class="led${led?'':' none'}" id="${id}L"></span><button type="button" class="rbtn" id="${id}">${label}</button></div>`;
-  el.innerHTML=mk('bHold','Hold',1)+mk('bPlay','Play',1)+mk('bRec','Rec',1)+mk('bRest','Rest')+mk('bTie','Tie')+mk('bClr','Clear');
+  el.innerHTML=mk('bHold','Hold',1)+mk('bPlay','Play',1)+mk('bRec','Rec',1)+mk('bRest','Rest')+mk('bTie','Tie')+mk('bAcc','Accent',1)+mk('bSld','Slide',1)+mk('bClr','Clear');
+  return el;
+}
+
+// the pattern buttons, copy / paste, and the key the notes are written in
+const KSCALES=[['Minor',[0,2,3,5,7,8,10]],['Major',[0,2,4,5,7,9,11]],['Dorian',[0,2,3,5,7,9,10]],['Phrygian',[0,1,3,5,7,8,10]],['Lydian',[0,2,4,6,7,9,11]],['Mixolydian',[0,2,4,5,7,9,10]],['Harm minor',[0,2,3,5,7,8,11]],['Min pent',[0,3,5,7,10]],['Maj pent',[0,2,4,7,9]]];
+let patB=[], pcue=-1, pclip=null;
+function patRow(){
+  const el=h('div','prow'), lab=t=>{ const e=h('span','swl'); e.textContent=t; return e; };
+  el.appendChild(lab('Pattern'));
+  for(let i=0;i<NPAT;i++){ const b=h('button','rbtn'); b.type='button'; b.textContent=i+1; b.setAttribute('aria-label','Pattern '+(i+1)); b.addEventListener('click',()=>selPat(i)); el.appendChild(b); patB.push(b); }
+  const bt=(t,title,f)=>{ const b=h('button','rbtn'); b.type='button'; b.textContent=t; b.title=title; b.addEventListener('click',f); el.appendChild(b); };
+  bt('Copy','Copy this pattern',()=>{ pclip=JSON.stringify(pats[pcur]); flash('PATTERN '+(pcur+1)+' COPIED'); });
+  bt('Paste','Paste over this pattern',()=>{ if(!pclip){ flash('NOTHING COPIED'); return; } ui.rec=false; pats[pcur]=JSON.parse(pclip); seq=pats[pcur].s; selStep=-1; seqChanged(); syncMode(); btnVis(); });
+  if(window.RACK){
+    el.appendChild(lab('Written in'));
+    const sel=(l,opts,v,f)=>{ const e=h('select'); e.setAttribute('aria-label',l); e.title='The key these notes are written in. Set it and the 101 follows the rack key and each section’s key; Free = it always plays the notes as written.'; opts.forEach(([t,x])=>{ const o=h('option'); o.textContent=t; o.value=x; e.appendChild(o); }); e.value=v; e.addEventListener('change',()=>{ f(+e.value); save(); if(RACK.rekey) RACK.rekey(); }); el.appendChild(e); return e; };
+    sel('Key the notes are written in',[['Free',-1],...NN.map((n,i)=>[n,i])],skey.r,v=>{ skey.r=v; ks.hidden=v<0; });
+    const ks=sel('Scale the notes are written in',KSCALES.map(([n],i)=>[n,i]),skey.s,v=>{ skey.s=v; }); ks.hidden=skey.r<0;
+  }
   return el;
 }
 
@@ -655,7 +716,7 @@ const R1=[
   {t:'Env',c:[Fd('a','A'),Fd('d','D'),Fd('s','S'),Fd('r','R'),Sw('trig','Trigger',[['Gate+Trig',0],['Gate',1],['LFO',2]])]},
 ];
 const R2=[
-  {t:'Arpeggio / Sequencer',cls:'arpsec',clk:1,strip:1,c:[Sw('mode','Mode',[['Off',0],['Arp',1],['Seq',2]]),Sw('dir','Arp',[['Up',2],['U&D',1],['Down',0],['Rnd',3]]),Fd('rate','Rate'),{btns:1}]},
+  {t:'Arpeggio / Sequencer',cls:'arpsec',clk:1,strip:1,c:[Sw('mode','Mode',[['Off',0],['Arp',1],['Seq',2]]),Sw('dir','Arp',[['Up',2],['U&D',1],['Down',0],['Rnd',3]]),Fd('rate','Rate'),Fd('acc','Accent'),{btns:1}]},
   {t:'Controller',c:[Sw('porta','Portamento',[['Off',0],['On',1],['Auto',2]]),Fd('portaT','Time'),Sw('trans','Transpose',[['H',2],['M',1],['L',0]]),Fd('tune','Tune'),Fd('vol','Volume')]},
   {t:'Mod board',cls:'plate',em:'rev. B',c:[Fd('fm','vco→vcf'),Fd('drive','drive'),Fd('echo','echo'),Fd('echoT','time'),Sw('lfoFast','LFO range',[['×1',0],['×10',1]])]},
 ];
@@ -670,7 +731,7 @@ function build(row,defs){
       else if(c.w) ctl.appendChild(swtch(c.k,c.l,c.o));
       else if(c.btns) ctl.appendChild(seqButtons());
     }
-    if(s.strip){ strip=h('div','strip'); sec.appendChild(strip); }
+    if(s.strip){ sec.appendChild(patRow()); strip=h('div','strip'); sec.appendChild(strip); }
     row.appendChild(sec);
   }
 }
@@ -687,7 +748,31 @@ build($('#r1'),R1); build($('#r2'),R2);
 
 /* ===================== Sequencer UI ===================== */
 function dspMode(){ return P.mode===1?1:(P.mode===2&&ui.play?2:0); }
-function syncMode(){ send({t:'mode',m:dspMode()}); if(!ui.play){ setCur(-1); seqPos=-1; } info(); }
+function syncMode(){ send({t:'mode',m:dspMode()}); if(!ui.play){ setCur(-1); seqPos=-1; if(pcue>=0){ pcue=-1; send({t:'cue',i:null}); patVis(); } } info(); }
+function sendSeq(){ send({t:'seq',pats,cur:pcur}); }
+const hasNotes=p=>p.s.some(x=>x!==null&&x!==-1);
+function patVis(){ patB.forEach((b,i)=>{ b.classList.toggle('lit',i===pcur); b.classList.toggle('q',i===pcue); b.classList.toggle('has',hasNotes(pats[i])); b.setAttribute('aria-pressed',String(i===pcur)); }); }
+function showPat(i){ pcur=i; if(pcue===i) pcue=-1; seq=pats[i].s; selStep=-1; drawSeq(); patVis(); btnVis(); info(); bounceVis(); save(); }
+// while it plays, a pattern button waits for the next bar of the rack (on its own clock: for the end of the pattern)
+function selPat(i){
+  if(ui.rec){ ui.rec=false; syncMode(); }
+  if(!ui.play){ send({t:'cue',i}); showPat(i); return; }
+  if(i===pcue||i===pcur){ pcue=-1; send({t:'cue',i:null}); patVis(); return; }
+  pcue=i; const o={t:'cue',i}; if(window.RACK&&RACK.linked()&&RACK.playing()&&ctx) o.f=RACK.nextGrid(ctx.currentTime+0.02,16)*ctx.sampleRate;
+  send(o); patVis();
+}
+// Accent and Slide work on the step you just recorded, or on the step you tapped in the strip
+let selStep=-1;
+const edStep=()=>ui.rec?seq.length-1:selStep;
+function flag(k){
+  const i=edStep(), p=pats[pcur];
+  if(i<0||i>=seq.length){ flash(ui.rec?'PLAY A NOTE FIRST':'TAP A STEP FIRST',1300); return; }
+  if(seq[i]===null||(k==='a'&&seq[i]===-1)){ flash(seq[i]===null?'THAT STEP IS A REST':'ACCENT THE NOTE, NOT THE TIE',1300); return; }
+  while(p[k].length<seq.length) p[k].push(0);
+  p[k][i]=p[k][i]?0:1; seqChanged(); btnVis();
+  flash((k==='a'?'ACCENT ':'SLIDE ')+(p[k][i]?'ON':'OFF')+'  STEP '+(i+1));
+}
+function pickStep(i){ if(ui.rec||!seq.length) return; selStep=i===selStep?-1:i; drawSeq(); btnVis(); }
 function onModeSw(){ if(P.mode!==2){ ui.play=false; ui.rec=false; } syncMode(); btnVis(); }
 function btnVis(){
   $('#bHoldL').classList.toggle('on',!!P.hold);
@@ -695,6 +780,7 @@ function btnVis(){
   $('#bRecL').classList.toggle('on',ui.rec);
   $('#bRest').setAttribute('aria-disabled',String(!ui.rec));
   $('#bTie').setAttribute('aria-disabled',String(!ui.rec));
+  const e=edStep(), f=pats[pcur]; $('#bAccL').classList.toggle('on',e>=0&&!!f.a[e]); $('#bSldL').classList.toggle('on',e>=0&&!!f.l[e]);
 }
 function togglePlay(){
   wake();
@@ -704,24 +790,25 @@ function togglePlay(){
   if(ui.play&&!seq.some(s=>s!==null&&s!==-1)){ ui.play=false; flash('NO STEPS TO PLAY',1300); }
   syncMode(); btnVis(); save();
 }
-function seqChanged(){ drawSeq(); send({t:'seq',s:seq}); info(); bounceVis(); save(); }
+function seqChanged(){ drawSeq(); patVis(); sendSeq(); info(); bounceVis(); save(); }
 function addStep(s){
   if(!ui.rec){ flash('PRESS REC FIRST',1100); return; }
   if(seq.length>=100){ flash('100 STEPS FULL',1100); return; }
   if(s===-1&&!seq.length) return;
-  seq.push(s); seqChanged();
+  seq.push(s); pats[pcur].a.push(0); pats[pcur].l.push(0); seqChanged(); btnVis();
 }
 function drawSeq(){
   curCell=-1;
-  if(!seq.length){ strip.innerHTML='<span class="empty">No steps yet. Press Rec, then play keys. Rest adds a gap, Tie holds the previous note.</span>'; cells=[]; return; }
+  if(!seq.length){ strip.innerHTML='<span class="empty">No steps yet. Press Rec, then play keys. Rest adds a gap, Tie holds the previous note. Tap a step to accent it or slide it into the next.</span>'; cells=[]; return; }
   const ns=seq.filter(x=>x!==null&&x!==-1);
   const lo=ns.length?Math.min(...ns):0, hi=ns.length?Math.max(...ns):0, span=Math.max(12,hi-lo);
   let last=0, html='';
-  for(const s of seq){
+  seq.forEach((s,i)=>{
     let cls='', y=last;
     if(s===null) cls='r'; else if(s===-1) cls='t'; else { y=(s-lo)/span; last=y; }
+    const f=pats[pcur]; if(f.a[i]) cls+=' ac'; if(f.l[i]) cls+=' sl'; if(i===selStep) cls+=' sel';
     html+=`<i class="${cls}" style="--y:${y.toFixed(3)}"></i>`;
-  }
+  });
   strip.innerHTML=html+`<b>${seq.length}</b>`;
   cells=strip.querySelectorAll('i');
 }
@@ -733,7 +820,8 @@ let blinkT=0;
 function blink(){ const c=$('#clk'); c.classList.add('on'); clearTimeout(blinkT); blinkT=setTimeout(()=>c.classList.remove('on'),45); }
 function onDsp(m){
   if(m.t==='nout'){ if(window.RACK&&RACK.notes&&ctx) RACK.notes({k:m.k,n:m.n,v:m.v,t:m.f/ctx.sampleRate}); return; }
-  if(m.t==='s'){ if(ui.play){ setCur(m.i); seqPos=m.i; info(); } blink(); }
+  if(m.t==='psw'){ showPat(m.i); return; }
+  if(m.t==='s'){ if(ui.play&&m.p===pcur){ setCur(m.i); seqPos=m.i; info(); } blink(); }
   else if(m.t==='c') blink();
   else if(m.t==='rs'||m.t==='rp'||m.t==='rd') onBounce(m);
 }
@@ -743,15 +831,18 @@ $('#bPlay').addEventListener('click',togglePlay);
 $('#bRec').addEventListener('click',()=>{
   wake();
   if(ui.rec){ ui.rec=false; }
-  else { if(P.mode!==2){ P.mode=2; vis('mode'); } ui.play=false; ui.rec=true; seq=[]; seqChanged(); }
+  else { if(P.mode!==2){ P.mode=2; vis('mode'); } ui.play=false; ui.rec=true; pats[pcur]=mkPat(); seq=pats[pcur].s; selStep=-1; seqChanged(); }
   syncMode(); btnVis();
 });
 $('#bRest').addEventListener('click',()=>addStep(null));
 $('#bTie').addEventListener('click',()=>addStep(-1));
+$('#bAcc').addEventListener('click',()=>flag('a'));
+$('#bSld').addEventListener('click',()=>flag('l'));
+strip.addEventListener('click',e=>{ const i=[...cells].indexOf(e.target.closest('i')); if(i>=0) pickStep(i); });
 let clrArm=0;
 $('#bClr').addEventListener('click',e=>{
   const b=e.currentTarget;
-  if(performance.now()<clrArm){ clrArm=0; b.textContent='Clear'; ui.play=false; seq=[]; seqChanged(); syncMode(); btnVis(); flash('SEQUENCE CLEARED'); }
+  if(performance.now()<clrArm){ clrArm=0; b.textContent='Clear'; ui.play=false; pats[pcur]=mkPat(); seq=pats[pcur].s; selStep=-1; seqChanged(); syncMode(); btnVis(); flash('SEQUENCE CLEARED'); }
   else { clrArm=performance.now()+2000; b.textContent='Sure?'; setTimeout(()=>{ if(performance.now()>=clrArm){ b.textContent='Clear'; } },2050); }
 });
 
@@ -943,7 +1034,7 @@ function press(n){
   cnt[n]=(cnt[n]||0)+1;
   if(cnt[n]===1){
     wake();
-    if(ui.rec&&P.mode===2){ if(seq.length<100){ seq.push(n); seqChanged(); } else flash('100 STEPS FULL'); }
+    if(ui.rec&&P.mode===2){ if(seq.length<100){ seq.push(n); pats[pcur].a.push(0); pats[pcur].l.push(0); seqChanged(); btnVis(); } else flash('100 STEPS FULL'); }
     send({t:'on',n});
     if(keyEls[n]) keyEls[n].classList.add('on');
   }
@@ -976,6 +1067,7 @@ addEventListener('keydown',e=>{
   const tg=e.target, key=e.key.length===1?e.key.toLowerCase():e.key;
   if(tg&&tg.matches&&tg.matches('input,select,textarea')) return;
   if(key===' '){ if(tg&&tg.closest&&tg.closest('button,[role=slider]')) return; e.preventDefault(); togglePlay(); return; }
+  if((key==='ArrowLeft'||key==='ArrowRight')&&P.mode===2&&!ui.rec&&seq.length&&!(tg&&tg.closest&&tg.closest('[role=slider]'))){ e.preventDefault(); selStep=((selStep<0&&key==='ArrowLeft'?0:selStep)+(key==='ArrowRight'?1:-1)+seq.length)%seq.length; drawSeq(); btnVis(); return; }
   if(!(key in KM)&&key!=='z'&&key!=='x') return;
   e.preventDefault();
   if(e.repeat) return;
@@ -1037,7 +1129,7 @@ addEventListener('resize',sizeScope);
 
 /* ===================== Boot ===================== */
 $('#pname').textContent=pname;
-caseVis(); allVis(); drawSeq(); btnVis(); bounceVis(); renderTakes(); info(); buildKb(true); sizeScope(); requestAnimationFrame(frame);
+caseVis(); allVis(); drawSeq(); patVis(); btnVis(); bounceVis(); renderTakes(); info(); buildKb(true); sizeScope(); requestAnimationFrame(frame);
 </script>
 
 <script>
@@ -1046,11 +1138,11 @@ if(window.RACK){
   const rkSync=st=>{ if(!ctx||!ready) return; const sr=ctx.sampleRate;
     if(!RACK.linked()){ send({t:'rk',off:1}); return; }
     const g=RACK.segs(st!=null?Math.min(st,ctx.currentTime):ctx.currentTime);
-    const m={t:'rk',a:1,f:g[0].t*sr,s:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,s:x.spp*sr}))};
-    if(st!=null) m.st=st*sr; send(m); };
+    const m={t:'rk',a:1,f:g[0].t*sr,n:Math.round(g[0].p),s:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,n:Math.round(x.p),s:x.spp*sr}))};
+    if(st!=null){ m.st=st*sr; m.sn=Math.round(RACK.posAt(st)); } send(m); };
   window.RK101={rec(){ if(!RACK.linked()||!ctx) return {}; const o={bpm:RACK.bpm()};
     if(RACK.playing()) o.at=Math.round(RACK.nextGrid(ctx.currentTime+0.05,16)*ctx.sampleRate); return o; }};
-  const hasSteps=()=>seq.some(s=>s!==null&&s!==-1); let nOut=false;
+  const hasSteps=()=>pats.some(hasNotes); let nOut=false;
   RACK.register({
     prepare(){ wake(); return new Promise(r=>{ let n=0; const go=()=>{ if(ready||n++>80){ rkSync(); r(); } else setTimeout(go,40); }; go(); }); },
     playing:()=>P.mode===2&&ui.play,
@@ -1061,7 +1153,15 @@ if(window.RACK){
     noteListen(on){ nOut=!!on; send({t:'nout',on:nOut}); },
     noteIn(k,n,v,t){ if(!ctx) return; if(!ready) wake(); send({t:'nin',k,n,f:Math.round(t*ctx.sampleRate)}); },
     relink(){ rkSync(); },
-    start(t0){ clearTimeout(ui.stopT); if(P.mode!==2||!hasSteps()) return; wake(); ui.rec=false; ui.play=true; syncMode(); rkSync(t0); btnVis(); },
+    // the Arranger's patterns: a new one starts from its first step on the section line
+    patterns:()=>({n:NPAT,cur:pcur,label:i=>String(i+1),used:pats.map(hasNotes)}),
+    cue(i,t){ i=clamp(i|0,0,NPAT-1); if(!ui.play||!ctx){ send({t:'cue',i}); showPat(i); return; } pcue=i; patVis(); send({t:'cue',i,f:t*ctx.sampleRate}); },
+    // rack key: the notes are written in the key set on the panel (Free: they never move)
+    key:()=>(skey.r<0?null:{root:skey.r,ivs:KSCALES[skey.s][1]}),
+    keyMap(tab,t){ send(ctx&&t!=null&&t>ctx.currentTime?{t:'km',tab,f:t*ctx.sampleRate}:{t:'km',tab}); },
+    // rack swing: 0 = off (the 101 has none of its own), else 50–75 %
+    swing(v){ send({t:'swing',v:v?(clamp(v,50,75)-50)/50:0}); },
+    start(t0,p,pat){ clearTimeout(ui.stopT); if(P.mode!==2||!hasSteps()) return; wake(); if(pat!=null){ send({t:'mode',m:0}); send({t:'cue',i:clamp(pat|0,0,NPAT-1)}); showPat(clamp(pat|0,0,NPAT-1)); } ui.rec=false; ui.play=true; syncMode(); rkSync(t0); btnVis(); },
     stop(at){ if(!ui.play) return; const go=()=>{ ui.play=false; syncMode(); btnVis(); };
       clearTimeout(ui.stopT); if(at!=null&&ctx&&at>ctx.currentTime+.05) ui.stopT=setTimeout(go,Math.max(0,(at-ctx.currentTime-.03)*1000)); else go(); }
   });
