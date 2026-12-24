@@ -1277,7 +1277,7 @@ let paint=null,lp=null;
 function stepOn(ti,idx){return ti===AC?!!P().acc[idx]:!!P().tracks[ti].steps[idx]}
 function setOn(ti,idx,on){const p=P();if(ti===AC){p.acc[idx]=on;return}const tr=p.tracks[ti];if(on&&!tr.steps[idx])tr.steps[idx]=mkStep(100);if(!on){tr.steps[idx]=null;if(U.sel===ti&&U.step===idx)U.step=null}}
 function gridDown(e){const c=e.target.closest('.st');if(!c||e.button>0)return;const ti=+c.dataset.t,idx=U.page*16+(+c.dataset.k);
-  const len=ti===AC?P().len:P().tracks[ti].len;if(idx>=len){if(ti<AC){pushUndo();P().tracks[ti].len=idx+1;changed();renderEdit()}return}
+  const len=ti===AC?P().len:P().tracks[ti].len;if(idx>=len){if(ti<AC){pushUndo();P().tracks[ti].len=idx+1;changed();buildEdit()}return}
   if(e.shiftKey||e.altKey||U.mode==='select'){selectStep(ti,idx,true);return}
   const mouse=e.pointerType==='mouse',was=stepOn(ti,idx),before=ti<AC?P().tracks[ti].steps[idx]:null;
   if(mouse){pushUndo();setOn(ti,idx,!was);paint={ti,on:!was};changed()}
@@ -1287,8 +1287,8 @@ function gridDown(e){const c=e.target.closest('.st');if(!c||e.button>0)return;co
     if(paint&&mouse){const t=document.elementFromPoint(ev.clientX,ev.clientY),cc=t&&t.closest&&t.closest('.st');
       if(cc&&+cc.dataset.t===paint.ti){const j=U.page*16+(+cc.dataset.k);const L=paint.ti===AC?P().len:P().tracks[paint.ti].len;if(j<L&&stepOn(paint.ti,j)!==paint.on){setOn(paint.ti,j,paint.on);changed()}}}};
   const up=ev=>{clearTimeout(lp.timer);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
-    if(!mouse&&!fired&&ev.type==='pointerup'&&Math.abs(ev.clientX-x0)<9&&Math.abs(ev.clientY-y0)<9){pushUndo();setOn(ti,idx,!was);changed();if(ti===U.sel)renderEdit()}
-    if(mouse&&!fired&&ti===U.sel)renderEdit();paint=null};
+    if(!mouse&&!fired&&ev.type==='pointerup'&&Math.abs(ev.clientX-x0)<9&&Math.abs(ev.clientY-y0)<9){pushUndo();setOn(ti,idx,!was);changed();if(ti===U.sel)buildEdit()}
+    if(mouse&&!fired&&ti===U.sel)buildEdit();paint=null};
   window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up)}
 function selectStep(ti,idx,ensure){if(ti===AC){pushUndo();P().acc[idx]=!P().acc[idx];changed();return}
   if(ensure&&!P().tracks[ti].steps[idx]){pushUndo();P().tracks[ti].steps[idx]=mkStep(100)}
