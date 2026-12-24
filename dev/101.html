@@ -504,13 +504,16 @@ const DEMO=[45,45,57,45,null,45,55,57,45,-1,60,45,57,null,55,52];
    shown (pats[pcur].s). key: the key the notes are written in, so the rack key and section keys can move them (r -1 = Free: never moved). */
 const NPAT=8, mkPat=s=>({s:s||[],a:[],l:[]});
 const pats=Array.from({length:NPAT},()=>mkPat()); let pcur=0; const skey={r:-1,s:0};
+// the last position of each switch
+const TOP={lfoWave:3,range:3,pwm:2,subT:2,vca:1,trig:2,porta:2,trans:2,lfoFast:1,mode:2,dir:3,hold:1,bars:4,tailW:1};
 let P={...DEF}, seq=window.RACK?[]:DEMO.slice(), patch=0, pname='BASS ONE', caseC='grey';
 try{
   const s=JSON.parse(localStorage.getItem(window.RACK?'v101.rack':'v101')||'null');
   if(s){
-    if(s.P) for(const k in DEF) if(typeof s.P[k]==='number') P[k]=s.P[k];
+    // switches to a position they have, faders to 0–1: a switch past its last position made the pitch NaN, and the voice stayed silent
+    if(s.P) for(const k in DEF) if(Number.isFinite(s.P[k])){ const t=TOP[k]; P[k]=t==null?Math.min(1,Math.max(0,s.P[k])):Math.min(t,Math.max(0,Math.round(s.P[k]))); }
     if(Array.isArray(s.seq)) seq=s.seq.filter(x=>x===null||x===-1||(typeof x==='number'&&x>=0&&x<128)).slice(0,100);
-    patch=(s.patch|0)%PRESETS.length; if(typeof s.name==='string') pname=s.name.slice(0,16);
+    patch=Math.max(0,s.patch|0)%PRESETS.length; if(typeof s.name==='string') pname=s.name.slice(0,16);
     if(['grey','red','blue'].includes(s.c)) caseC=s.c;
     if(Array.isArray(s.pats)){   // saved before there were patterns: only seq, which becomes pattern 1
       const okN=x=>x===-1||(typeof x==='number'&&x>=0&&x<128)?x:null;
