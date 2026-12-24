@@ -24,7 +24,8 @@ const r = await page.evaluate(async ({ m, kn }) => {
   const t1 = H.map.timeAt(0), sr = H.ctx.sampleRate; let maxLag = 0;
   const until = async p => { while (H.map.posAt(H.ctx.currentTime) < p) await wait(10); };
   await until(24); const pts = log.filter(o => o[1] != null && !(o[3] & 1)), inv = v => x.to ? null : v; let err = 0, n = 0;
-  for (const [, f, v] of pts) { const p = H.map.posAt(f / sr), want = Math.min(1, Math.max(0, p / 16)); if (p < 0.3) continue; const w = x.to ? x.to(want) : want; err = Math.max(err, Math.abs(v - w)); n++; }
+  const lat = ['sesawosuban', 'matemasie'].includes(m) ? H.outDelay() : 0;   // a machine others play through gets its frames as heard
+  for (const [, f, v] of pts) { const p = H.map.posAt(f / sr - lat), want = Math.min(1, Math.max(0, p / 16)); if (p < 0.3) continue; const w = x.to ? x.to(want) : want; err = Math.max(err, Math.abs(v - w)); n++; }
   R.stop(); await wait(200);
   const freed = log.length && log[log.length - 1][1] == null, same = x.get() === g0;
   // a mod: LFO on the knob, then its wire off
