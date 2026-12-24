@@ -120,6 +120,8 @@ input[type=number]{border:1px solid var(--ink);background:transparent;min-height
 .st.now{box-shadow:inset 0 -5px 0 var(--sig)}
 .st.off{opacity:.3}
 .st small{font:500 8px/1 var(--mono);opacity:.75}
+.st .lp{position:absolute;left:3px;top:3px;width:5px;height:5px;border-radius:50%;background:var(--live)}
+.ft.lkd .fc{background:var(--live)}
 .st .fp{position:absolute;right:2px;top:2px;font:700 8px/1 var(--mono);background:var(--sig);color:var(--sig-ink);padding:1px 3px}
 
 /* keys */
@@ -202,6 +204,7 @@ input[type=number]{border:1px solid var(--ink);background:transparent;min-height
       <div class="grp"><span class="lab">Hit</span><div class="seg" id="svel"></div></div>
       <div class="grp"><span class="lab">Face</span><div class="seg" id="sface"></div></div>
       <button class="btn sm" id="bSClear">Clear step</button>
+      <button class="btn sm" id="bLock" aria-pressed="false" title="Per-step locks: while this is on, a fader sets its value for the selected step only">Lock</button><button class="btn sm" id="bLkC" title="Take every lock off the selected step">Clear locks</button>
     </div>
     <div class="row">
       <span class="lab">Pattern dice</span>
@@ -226,16 +229,16 @@ input[type=number]{border:1px solid var(--ink);background:transparent;min-height
 
 <script>
 /* FAWOHODIE FWH—60 engine: one pure-JS engine, runs in an AudioWorklet live (and on the main thread as a fallback).
-   Six voices, six faces. A face is a whole patch; the sound that plays is the current face, or a glide between two. */
+   Six voices (or twelve, G.nv), six faces. A face is a whole patch; the sound that plays is the current face, or a glide between two. */
 function FWH_ENGINE(){
 'use strict';
-const TAU=6.283185307179586,NV=6,NF=6,MAXS=64,NPAT=8;
+const TAU=6.283185307179586,NV=6,NVX=12,NF=6,MAXS=64,NPAT=8;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const CONT=['saw','pul','pw','pwm','sub','noi','hpf','cut','res','env','lfoF','kyb','velF','a','d','s','r','lvl','velA','lfoR','lfoD','vib','det','gld','age','drv','dly','rev'];
 const DISC=['pwmS','oct','subO','pol','vca','lfoW','lfoS','cho','mode'];
 const P0={saw:1,pul:0,pw:0,pwm:.5,pwmS:0,sub:.3,noi:0,oct:0,subO:0,hpf:0,cut:.55,res:.2,env:.4,pol:0,lfoF:0,kyb:.5,velF:.2,
   a:.05,d:.5,s:.6,r:.45,vca:0,lvl:.75,velA:.4,lfoR:.45,lfoD:0,lfoW:0,lfoS:0,vib:0,cho:1,mode:0,det:.25,gld:0,age:.25,drv:0,dly:0,rev:.2};
-const G0={vol:.8,tune:0,dt:2,dfb:.45,rs:.5,sct:0,tum:0,tumN:16,tumO:0,tumM:63,mt:3,arp:0,arpM:0,arpO:1,arpR:2};
+const G0={vol:.8,tune:0,dt:2,dfb:.45,rs:.5,sct:0,tum:0,tumN:16,tumO:0,tumM:63,mt:3,arp:0,arpM:0,arpO:1,arpR:2,nv:NV};
 const DIV=[1,2,3,4,6,8];            // delay time, 16ths
 const MT=[0,1,2,4,8,16,32,64];      // morph time, 16ths
 const LSYNC=[64,32,16,8,6,4,3,2,1]; // synced LFO period, 16ths
@@ -251,9 +254,9 @@ class Eng{
     this.F=Array.from({length:NF},()=>Object.assign({},P0));this.G=Object.assign({},G0);
     this.E=Object.assign({},P0);this.mA=Object.assign({},P0);this.cur=0;this.mx=1;this.mInc=1;this.dirty=true;
     this.DE={};this.DF=Array.from({length:NF},()=>({}));this.fDirty=true;
-    this.v=Array.from({length:NV},(_,i)=>({i,on:false,gate:false,n:60,pn:60,vel:.8,id:0,src:0,ph:Math.random(),wc:0,sq:1,jf:0,e:0,st:0,kg:0,t:0,born:0,
+    this.vAll=Array.from({length:NVX},(_,i)=>({i,c:i%NV,on:false,gate:false,n:60,pn:60,vel:.8,id:0,src:0,ph:Math.random(),wc:0,sq:1,jf:0,e:0,st:0,kg:0,t:0,born:0,
       z1:0,z2:0,z3:0,z4:0,hp:0,dw:0,dwt:0,dtg:0,dt:.01,w:.5,G:.1,G2:0,G3:0,iD:1,k:0,cmp:1,rG:1,aK:.01,dK:.001,rK:.001,sus:.6,vca:0,
-      sawL:.5,pulL:0,subL:0,noiL:0,so:0,hk:0,ag:0,gl:.7,gr:.7,pp:null,D:null}));
+      sawL:.5,pulL:0,subL:0,noiL:0,so:0,hk:0,ag:0,gl:.7,gr:.7,pp:null,D:null}));this.v=this.vAll.slice(0,NV);this.lk=null;/* the locks of the step playing now */
     /* knobs the rack plays (see RackAuto in rack-client.js): "G.x" a global knob, anything else a knob of the sound, laid over it in mix() */
     this.av={};this.au=typeof RackAuto==='function'?new RackAuto(k=>k.startsWith('G.')?this.G[k.slice(2)]:this.F[this.cur][k],(k,v)=>{if(k.startsWith('G.')){this.G[k.slice(2)]=v;return}if(this.au.m.has(k))this.av[k]=v;else delete this.av[k];this.dirty=true;if(this.G.sct)this.fDirty=true}):null;
     this.rr=0;this.stack=[];this.pm=0;this.held=[];this.evq=[];this.uid=1;this.ns=22222;this.act=false;this.quiet=0;this.pk=0;
@@ -279,9 +282,9 @@ class Eng{
   mix(){const E=this.E,T=this.F[this.cur],A=this.mA,m=this.mx;
     if(m>=1){for(const k in P0)E[k]=T[k]}
     else{for(const k of CONT)E[k]=A[k]+(T[k]-A[k])*m;for(const k of DISC)E[k]=m>=.5?T[k]:A[k]}
-    const av=this.av;for(const k in av)E[k]=av[k];
+    const av=this.av,lk=this.lk;for(const k in av)E[k]=av[k];if(lk)for(const k in lk)E[k]=lk[k];
     this.der(E,this.DE);
-    if(this.fDirty){this.FV=this.F.map(p=>Object.assign({},p,av));for(let i=0;i<NF;i++)this.der(this.FV[i],this.DF[i]);this.fDirty=false}
+    if(this.fDirty){this.FV=this.F.map(p=>Object.assign({},p,av,lk));for(let i=0;i<NF;i++)this.der(this.FV[i],this.DF[i]);this.fDirty=false}
     const x=this.x,c=E.cho|0;x.cwT=c?1:0;if(c){x.cRateT=c===1?.513:c===2?.863:9.75;x.cDepT=c===3?.00022:.00185}
     x.drvT=1+E.drv*7;x.dlyT=E.dly*E.dly;x.revT=E.rev*E.rev;this.dirty=false}
   goFace(i,now){i=clamp(i|0,0,NF-1);if(i===this.cur&&this.mx>=1)return;
@@ -289,6 +292,9 @@ class Eng{
     if(steps<=0){this.cur=i;this.mx=1}else{Object.assign(this.mA,this.E);this.cur=i;this.mx=0;this.mInc=16/(steps*(this.q.stepLen||this.sr*60/this.S.bpm/4))}
     if(this.au)this.au.reload();this.dirty=true;this.emit({t:'face',i})}
   /* ---------- voices ---------- */
+  setNV(n){n=n>NV?NVX:NV;if(n===this.v.length)return;for(const v of this.vAll.slice(n))v.on=v.gate=false;this.v=this.vAll.slice(0,n)}
+  /* a step's locks hold until the next step that plays or has its own */
+  setLk(o){if(!o&&!this.lk)return;this.lk=o||null;this.dirty=true;if(this.G.sct)this.fDirty=true}
   start(v,n,vel,id,src,retrig){const was=v.on;v.n=n;v.vel=vel;v.id=id;v.src=src;v.gate=true;v.on=true;v.born=this.frame;
     if(!was){v.z1=v.z2=v.z3=v.z4=0;v.hp=0;v.e=0;v.kg=0;v.st=1;v.t=0;if(this.E.gld<.01||this.E.mode===0&&this.lastN==null)v.pn=n;else if(this.E.mode>0&&this.lastN!=null)v.pn=this.lastN}
     else if(retrig){v.st=1;v.t=0}
@@ -297,32 +303,32 @@ class Eng{
   sync(){if(this.dirty||this.fDirty)this.mix();if(this.E.mode!==this.pm){this.pm=this.E.mode;this.allOff(false)}}
   noteOn(n,vel,id,src){this.sync();const V=this.v,md=this.E.mode|0;n=clamp(n|0,0,127);
     if(md===0){let v=null;for(const w of V)if(w.on&&w.gate&&w.n===n&&w.src===src){v=w;break}
-      if(!v)for(let k=1;k<=NV;k++){const w=V[(this.rr+k)%NV];if(!w.on){v=w;break}}
-      if(!v){let bs=1e18;for(const w of V){const s=(w.gate?1e12:0)+w.born;if(s<bs){bs=s;v=w}}}
+      if(!v)for(let k=1;k<=V.length;k++){const w=V[(this.rr+k)%V.length];if(!w.on){v=w;break}}
+      if(!v){let bs=1e18;for(const w of V){const s=(w.gate?1e12:0)+w.born;if(s<bs){bs=s;v=w}}if(v.gate)this.emit({t:'cut',n:v.n})}
       this.rr=v.i;this.start(v,n,vel,id,src,true)}
     else{const st=this.stack,re=st.length===0;st.push({n,vel,id,src});if(st.length>16)st.shift();
-      if(md===1)for(const v of V)this.start(v,n,vel,id,src,re);else{for(let i=1;i<NV;i++)if(V[i].gate){V[i].gate=false;V[i].st=3}this.start(V[0],n,vel,id,src,re)}}
+      if(md===1)for(let i=0;i<NV;i++)this.start(V[i],n,vel,id,src,re);else{for(let i=1;i<V.length;i++)if(V[i].gate){V[i].gate=false;V[i].st=3}this.start(V[0],n,vel,id,src,re)}}
     this.lastN=n}
   noteOff(id){const V=this.v,st=this.stack;let top=null;
     if(st.length){const i=st.findIndex(s=>s.id===id);if(i>=0)st.splice(i,1);top=st.length?st[st.length-1]:null}
     for(const v of V)if(v.on&&v.gate&&v.id===id){if(top&&this.E.mode>0){v.n=top.n;v.id=top.id;v.src=top.src;this.lastN=top.n}else{v.gate=false;v.st=3}}}
   allOff(hard){this.stack.length=0;for(const v of this.v){if(hard){v.on=false;v.gate=false;v.st=0;v.e=0;v.kg=0}else if(v.gate){v.gate=false;v.st=3}}}
   srcOff(src){this.stack=this.stack.filter(s=>s.src!==src);for(const v of this.v)if(v.on&&v.gate&&v.src===src){v.gate=false;v.st=3}}
-  ctlVoice(v){const G=this.G,sc=G.sct&&this.E.mode===0,p=sc?this.FV[v.i]:this.E,D=sc?this.DF[v.i]:this.DE,sr=this.sr,x=this.x,uni=this.E.mode===1;
+  ctlVoice(v){const G=this.G,sc=G.sct&&this.E.mode===0,p=sc?this.FV[v.c]:this.E,D=sc?this.DF[v.c]:this.DE,sr=this.sr,x=this.x,uni=this.E.mode===1;
     v.pn+=(v.n-v.pn)*D.gK;if(Math.abs(v.n-v.pn)<.002)v.pn=v.n;
     const age=p.age,vf=v.t>=D.ldel?1:v.t/D.ldel;
     if(age>0){if(--v.dwt<=0){v.dwt=30+Math.random()*120;v.dtg=(Math.random()*2-1)*age*.09}v.dw+=(v.dtg-v.dw)*.02}else v.dw=0;
     const ud=uni?(v.i/(NV-1)-.5)*p.det*1.1:0;
-    const semi=v.pn+G.tune+12*p.oct+x.lfo*D.vib*vf+v.dw+CARD_D[v.i]*age*2.4+ud;
+    const semi=v.pn+G.tune+12*p.oct+x.lfo*D.vib*vf+v.dw+CARD_D[v.c]*age*2.4+ud;
     let dt=8.1757989156*Math.pow(2,semi/12)/sr;if(dt>.45)dt=.45;v.dt=dt;
     const pm=p.pwmS===0?.5+.5*x.lfo:p.pwmS===2?v.e:0;v.w=.5+.45*clamp(p.pw+p.pwm*pm,0,1);
-    let oc=D.cb+D.envO*v.e+p.kyb*(v.pn-60)/12+p.velF*3*(v.vel-.6)+x.lfo*p.lfoF*3*vf+CARD_C[v.i]*age*1.5;
+    let oc=D.cb+D.envO*v.e+p.kyb*(v.pn-60)/12+p.velF*3*(v.vel-.6)+x.lfo*p.lfoF*3*vf+CARD_C[v.c]*age*1.5;
     let fc=Math.pow(2,oc);if(fc>sr*.45)fc=sr*.45;else if(fc<16)fc=16;
     const g=Math.tan(Math.PI*fc/sr),Gc=g/(1+g);v.G=Gc;v.G2=Gc*Gc;v.G3=v.G2*Gc;v.k=D.k;v.iD=1/(1+D.k*v.G2*v.G2);v.rG=1-Gc;v.cmp=D.cmp;
     v.aK=D.aK;v.dK=D.dK;v.rK=D.rK;v.sus=p.s;v.vca=p.vca|0;v.hk=D.hk;
     v.sawL=p.saw*.5;v.pulL=p.pul*.5;v.subL=p.sub*.55;v.noiL=p.noi*.45;v.so=p.subO|0;
     v.ag=(1-p.velA+p.velA*v.vel)*p.lvl*(uni?.34:.62);
-    const pan=CARD_P[v.i]*(uni?.9:.25+age*.5),a=(pan+1)*.7853981634;v.gl=Math.cos(a);v.gr=Math.sin(a)}
+    const pan=CARD_P[v.c]*(uni?.9:.25+age*.5),a=(pan+1)*.7853981634;v.gl=Math.cos(a);v.gr=Math.sin(a)}
   ctl(){const x=this.x,q=this.q,sr=this.sr,E=this.E;
     while(this.kmQ.length&&this.frame>=this.kmQ[0].f-.5)this.km=this.kmQ.shift().tab;
     if(this.mx<1){this.mx=Math.min(1,this.mx+this.mInc);this.dirty=true}
@@ -354,11 +360,11 @@ class Eng{
       case'nin':{if(this.cf==null)break;const f=Math.max(this.frame,Math.round(m.at*this.sr-this.cf)),n=m.n|0;
         this.push(m.k==='on'?{f,k:'on',n,v:clamp((m.v|0)/127,.05,1),id:2e9+n,src:3,x:1}:{f,k:'off',n,id:2e9+n,x:1});break}
       case'km':if(m.at!=null&&this.cf!=null&&q.playing)this.kmQ.push({f:m.at*this.sr-this.cf,tab:m.tab});else{this.km=m.tab;this.kmQ=[]}break;
-      case'all':this.S=m.S;for(let i=0;i<NF;i++)this.F[i]=Object.assign({},P0,m.F[i]);this.G=Object.assign({},G0,m.G);this.cur=clamp(m.face|0,0,NF-1);this.mx=1;if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
+      case'all':this.S=m.S;for(let i=0;i<NF;i++)this.F[i]=Object.assign({},P0,m.F[i]);this.G=Object.assign({},G0,m.G);this.setNV(this.G.nv);this.cur=clamp(m.face|0,0,NF-1);this.mx=1;if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
       case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
       case'p':this.F[m.f][m.k]=m.v;if(this.au&&m.f===this.cur)this.au.own(m.k,m.v);this.fDirty=true;this.dirty=true;break;
       case'F':this.F[m.f]=Object.assign({},P0,m.P);if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
-      case'G':{if(!(this.au&&this.au.own('G.'+m.k,m.v)))this.G[m.k]=m.v;if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break}
+      case'G':{if(!(this.au&&this.au.own('G.'+m.k,m.v)))this.G[m.k]=m.v;if(m.k==='nv')this.setNV(m.v);if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break}
       case'pat':S.pats[m.i]=m.p;break;
       case'bpm':S.bpm=m.v;if(!q.playing){q.stepLen=this.sr*60/S.bpm/4;q.aLen=q.stepLen}break;
       case'face':this.goFace(m.i,!!m.now);break;
@@ -378,14 +384,14 @@ class Eng{
   koff(n){this.held=this.held.filter(h=>h.n!==n);this.noteOff(1e9+n)}
   /* ---------- transport + sequencer ---------- */
   play(pat){const q=this.q;if(pat!=null)q.cur=clamp(pat|0,0,NPAT-1);this.srcOff(1);this.srcOff(4);
-    q.playing=true;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.tdir=1;q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);
+    this.lkOn=false;this.setLk(null);q.playing=true;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.tdir=1;q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);
     this.emit({t:'patsw',i:q.cur})}
   /* start on the rack's bar: if the audio thread only woke after that moment, join on the grid a few steps in instead of starting late */
   startAt(m){const q=this.q;q.nextTick=m.at*this.sr-this.cf;
     if(m.spf){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}
     const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick;
     if(late>0){const k=Math.ceil(late/sl),p=this.S.pats[q.cur];q.nextTick+=k*sl;q.tot=k;q.cnt=k%(p?p.len:16)}}
-  stop(){const q=this.q;q.playing=false;this.pend=null;const keep=[];for(const e of this.evq)if(e.x)keep.push(e);this.evq=keep;this.srcOff(1);this.srcOff(4);
+  stop(){const q=this.q;q.playing=false;this.lkOn=false;this.setLk(null);this.pend=null;const keep=[];for(const e of this.evq)if(e.x)keep.push(e);this.evq=keep;this.srcOff(1);this.srcOff(4);
     if(this.nout&&this.cf!=null)this.emit({t:'nout',k:'off',n:null,v:0,f:this.frame+this.cf});
     q.aTick=this.frame+8;q.aCnt=0;this.kmQ=[];this.emit({t:'pos',pl:false})}
   genStep(){const q=this.q,S=this.S,G=this.G;
@@ -402,6 +408,7 @@ class Eng{
         else if(G.tumO===1){if(k+q.tdir>=fs.length||k+q.tdir<0)q.tdir=-q.tdir;k+=q.tdir}else k=(k+1)%fs.length;
         this.tf=fs[k];this.push({f:tick,k:'face',i:fs[k],x:1})}}
     if(st){if(st.f>0)this.push({f:base,k:'face',i:st.f-1,x:1});
+      if(st.k||this.lkOn&&st.n&&st.n.length){this.lkOn=!!st.k;this.push({f:base,k:'lk',o:st.k||null})}
       if(st.n&&st.n.length){const off=base+(Math.max(1,st.l|0)-.12)*stepLen,vel=clamp((st.v||100)/127,.05,1);
         for(const n0 of st.n){const n=this.kmAt(n0,base),id=this.uid++;this.push({f:base,k:'on',n,v:vel,id,src:1});this.push({f:off,k:'off',n,id})}}}
     this.push({f:tick,k:'tick',s:q.cnt,pat:q.cur,x:1});
@@ -420,6 +427,7 @@ class Eng{
     case'on':this.noteOn(e.n,e.v,e.id,e.src);break;
     case'off':this.noteOff(e.id);break;
     case'face':this.goFace(e.i);break;
+    case'lk':this.setLk(e.o);break;
     case'tick':this.emit({t:'pos',pl:true,s:e.s,pat:e.pat});break}}
   /* ---------- audio ---------- */
   process(L,R,n,SL,SR){const sr=this.sr,q=this.q,V=this.v,x=this.x,G=this.G,evq=this.evq;
@@ -437,7 +445,7 @@ class Eng{
       if((f&15)===0)this.ctl();
       if(!this.act){L[i]=0;R[i]=0;if(SL)SL[i]=0;if(SR)SR[i]=0;this.frame++;continue}
       let l=0,r=0,m=0;
-      for(let j=0;j<NV;j++){const v=V[j];if(!v.on)continue;
+      for(let j=0;j<V.length;j++){const v=V[j];if(!v.on)continue;
         if(v.st===1){v.e+=(1.3-v.e)*v.aK;if(v.e>=1){v.e=1;v.st=2}}else if(v.st===2)v.e+=(v.sus-v.e)*v.dK;else if(v.st===3){v.e-=v.e*v.rK;if(v.e<1e-4){v.e=0;v.st=0}}
         v.kg+=((v.gate?1:0)-v.kg)*kgK;
         if(!v.gate&&(v.vca?v.kg<1e-4:v.st===0)){v.on=false;continue}
@@ -575,7 +583,8 @@ function rollPattern(d){const iv=SCALES[d.scale]||SCALES.Minor,root=d.root|0,p=b
       if(!n)put(0,[deg(0,5)],1,110)}}
   return p}
 function fixPat(p){const b=blankPat(16);if(!p||!Array.isArray(p.st))return b;b.len=clamp(p.len|0||16,1,MAXS);b.sw=clamp(+p.sw||50,50,75);
-  for(let i=0;i<MAXS;i++){const s=p.st[i];if(s)b.st[i]={n:(Array.isArray(s.n)?s.n:[]).filter(n=>n>=0&&n<128).slice(0,8),l:clamp(s.l|0||1,1,MAXS),v:clamp(s.v|0||100,1,127),f:clamp(s.f|0,0,NF)}}return b}
+  for(let i=0;i<MAXS;i++){const s=p.st[i];if(s)b.st[i]={n:(Array.isArray(s.n)?s.n:[]).filter(n=>n>=0&&n<128).slice(0,8),l:clamp(s.l|0||1,1,MAXS),v:clamp(s.v|0||100,1,127),f:clamp(s.f|0,0,NF)};
+    if(s&&s.k&&typeof s.k==='object'){const k={};for(const n of CONT)if(typeof s.k[n]==='number'&&isFinite(s.k[n]))k[n]=clamp(s.k[n],0,1);if(Object.keys(k).length)b.st[i].k=k}}return b}
 
 /* ---------- state ---------- */
 const RACKED=!!window.RACK,LS=RACKED?'fwh60.rack.v1':'fwh60.v1';
@@ -585,11 +594,11 @@ function defaultState(){const pats=Array.from({length:NPAT},()=>blankPat(16));
     dice:{chr:'Any',wild:.35,locks:{}},pd:{root:9,scale:'Minor',style:'Stab'},chord:'Off',shape:null,hold:false,oct:0}}
 /* saved values come back inside each knob's range (0–1 unless listed; a third entry = whole steps), or as the default: one bad number would silence the synth */
 const P_RNG={pwmS:[0,2,1],oct:[-1,1,1],subO:[0,1,1],pol:[0,1,1],vca:[0,1,1],lfoW:[0,2,1],lfoS:[0,1,1],cho:[0,3,1],mode:[0,2,1]};
-const G_RNG={tune:[-12,12],dt:[0,5,1],sct:[0,1,1],tum:[0,1,1],tumN:[4,64,1],tumO:[0,2,1],tumM:[0,63,1],mt:[0,7,1],arp:[0,1,1],arpM:[0,4,1],arpO:[1,3,1],arpR:[0,3,1]};
+const G_RNG={tune:[-12,12],dt:[0,5,1],sct:[0,1,1],tum:[0,1,1],tumN:[4,64,1],tumO:[0,2,1],tumM:[0,63,1],mt:[0,7,1],arp:[0,1,1],arpM:[0,4,1],arpO:[1,3,1],arpR:[0,3,1],nv:[6,12,1]};
 function rng(D,o,R){const r=Object.assign({},D);if(o&&typeof o==='object')for(const k in D){const v=o[k]===null||o[k]===''?NaN:+o[k],g=R[k]||[0,1];if(Number.isFinite(v))r[k]=clamp(g[2]?Math.round(v):v,g[0],g[1])}return r}
 function loadState(){try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(!s||!Array.isArray(s.F))return null;const d=defaultState();
   const o=Object.assign(d,s);o.F=Array.from({length:NF},(_,i)=>rng(P0,s.F[i],P_RNG));o.names=Array.from({length:NF},(_,i)=>(s.names&&s.names[i])||'Face '+(i+1));
-  o.pats=Array.from({length:NPAT},(_,i)=>fixPat(s.pats&&s.pats[i]));o.G=rng(G0,s.G,G_RNG);if(![4,8,16,32,64].includes(o.G.tumN))o.G.tumN=G0.tumN;o.dice=Object.assign(defaultState().dice,s.dice);o.pd=Object.assign(defaultState().pd,s.pd);
+  o.pats=Array.from({length:NPAT},(_,i)=>fixPat(s.pats&&s.pats[i]));o.G=rng(G0,s.G,G_RNG);o.G.nv=o.G.nv>6?12:6;if(![4,8,16,32,64].includes(o.G.tumN))o.G.tumN=G0.tumN;o.dice=Object.assign(defaultState().dice,s.dice);o.pd=Object.assign(defaultState().pd,s.pd);
   if(!SCALES[o.pd.scale])o.pd.scale='Minor';o.pd.root=clamp(o.pd.root|0,0,11);o.oct=clamp(o.oct|0,-2,3);
   o.cur=clamp(o.cur|0,0,NPAT-1);o.face=clamp(o.face|0,0,NF-1);o.bpm=clamp(+o.bpm||126,40,240);return o}catch(e){return null}}
 let S=loadState()||defaultState();
@@ -633,7 +642,10 @@ function onEng(m){switch(m.t){
   case'pos':if(!m.pl){U.playing=false;U.pos=-1;renderTransport();markNow()}else{U.pos=m.s;U.ppat=m.pat;markNow()}break;
   case'patsw':U.queued=-1;if(m.i!==S.cur){S.cur=m.i;U.sel=0;U.page=0;renderSeq()}renderPats();break;
   case'face':if(m.i!==S.face){S.face=m.i;renderVoice();saveSoon()}renderFaces();break;
-  case'vu':U.vu=m;renderLeds();break}}
+  case'cut':cutNote(m.n);break;
+  case'vu':m.g|=m.g>>6;m.o|=m.o>>6;U.vu=m;renderLeds();break}}
+/* more notes held than voices: say which ones were cut, all of one moment together */
+let cutS=new Set(),cutT=0,cutC=0;function cutNote(n){cutS.add(n);if(cutT)return;cutT=setTimeout(()=>{cutT=0;const l=[...cutS].sort((a,b)=>a-b).map(nn),t='More than '+S.G.nv+' notes at once: '+l.join(', ')+(l.length>1?' were':' was')+' cut short.'+(S.G.nv<12?' Set 12 voices to keep them.':'');cutS.clear();status(t);clearTimeout(cutC);cutC=setTimeout(()=>{if($('#status').textContent===t)status('')},5000)},60)}
 
 /* ---------- controls ---------- */
 const PM={saw:['Saw',pct],pul:['Pulse',pct],pw:['Width',v=>Math.round(50+45*v)+'%'],pwm:['PWM',pct],sub:['Sub',pct],noi:['Noise',pct],
@@ -653,24 +665,29 @@ const SECS=[
   ['SPACE',[['f','drv'],['f','dly'],['f','rev']]]];
 const SECN={lfoR:'LFO',lfoD:'LFO',vib:'DCO',pwm:'DCO',pw:'DCO',saw:'DCO',pul:'DCO',sub:'DCO',noi:'DCO',hpf:'HPF',cut:'VCF',res:'VCF',env:'VCF',lfoF:'VCF',kyb:'VCF',velF:'VCF',lvl:'VCA',velA:'VCA',a:'ENV',d:'ENV',s:'ENV',r:'ENV'};
 const FD={},SG={},AS={};   // AS: where the rack is holding a knob (automation), for the panel to draw
-const kv=k=>k in AS?AS[k]:S.F[S.face][k];
+/* Lock: while it is on, a fader writes its value into the selected step only (locks: k on the step), and draws what that step plays */
+const lkOf=k=>{const o=U.lock&&P().st[U.sel].k;return o&&k in o?o[k]:null};
+const kv=k=>{const l=lkOf(k);return l!=null?l:k in AS?AS[k]:S.F[S.face][k]};
+const hv=k=>{const l=lkOf(k);return l!=null?l:S.F[S.face][k]};   // what a hand on the fader moves from
+function setLock(k,v){const s=P().st[U.sel];if(v==null){if(s.k){delete s.k[k];if(!Object.keys(s.k).length)delete s.k}}else(s.k||(s.k={}))[k]=v;sendPat();renderSeq()}
 /* only the panel's own controls call this, so every call is a hand on a knob */
-function setP(k,v){delete AS[k];S.F[S.face][k]=v;send({t:'p',f:S.face,k,v});if(window.RACK&&RACK.knob)RACK.knob(k,k in SG);saveSoon()}
-function showP(k){const m=PM[k],v=S.F[S.face][k];ro((SECN[k]?SECN[k]+' ':'')+m[0].toUpperCase()+' · '+m[1](v))}
+function setP(k,v){if(U.lock&&k in FD){setLock(k,v);return}delete AS[k];S.F[S.face][k]=v;send({t:'p',f:S.face,k,v});if(window.RACK&&RACK.knob)RACK.knob(k,k in SG);saveSoon()}
+function showP(k){const m=PM[k],l=lkOf(k),v=hv(k);ro((l!=null?'STEP '+(U.sel+1)+' · ':'')+(SECN[k]?SECN[k]+' ':'')+m[0].toUpperCase()+' · '+m[1](v))}
 function fader(k){const cap=h('i',{class:'fc'}),tr=h('div',{class:'ft',role:'slider',tabindex:0,'aria-label':PM[k][0],'aria-valuemin':0,'aria-valuemax':100},cap),e=h('div',{class:'fd'},tr,h('span',{class:'lab'},PM[k][0]));
-  const draw=()=>{const v=kv(k);cap.style.bottom='calc(4px + '+(v*100).toFixed(1)+'% - '+(v*8).toFixed(1)+'px)';tr.setAttribute('aria-valuenow',Math.round(v*100))};
+  const draw=()=>{const v=kv(k);tr.classList.toggle('lkd',lkOf(k)!=null);cap.style.bottom='calc(4px + '+(v*100).toFixed(1)+'% - '+(v*8).toFixed(1)+'px)';tr.setAttribute('aria-valuenow',Math.round(v*100))};
   let y0=0,v0=0,on=false,lt=0;
-  tr.addEventListener('pointerdown',ev=>{const now=performance.now();if(now-lt<300){setP(k,P0[k]);draw();showP(k);lt=0;return}lt=now;on=true;y0=ev.clientY;v0=S.F[S.face][k];tr.setPointerCapture(ev.pointerId);showP(k);ev.preventDefault()});
+  tr.addEventListener('pointerdown',ev=>{const now=performance.now();if(now-lt<300){setP(k,U.lock?null:P0[k]);draw();showP(k);lt=0;return}lt=now;on=true;y0=ev.clientY;v0=hv(k);tr.setPointerCapture(ev.pointerId);showP(k);ev.preventDefault()});
   tr.addEventListener('pointermove',ev=>{if(!on)return;const H=tr.clientHeight-8;setP(k,clamp(v0+(y0-ev.clientY)/H*(ev.shiftKey?.25:1),0,1));draw();showP(k)});
   const up=()=>{on=false};tr.addEventListener('pointerup',up);tr.addEventListener('pointercancel',up);
-  tr.addEventListener('keydown',ev=>{const d=ev.key==='ArrowUp'||ev.key==='ArrowRight'?1:ev.key==='ArrowDown'||ev.key==='ArrowLeft'?-1:0;if(!d)return;ev.preventDefault();setP(k,clamp(S.F[S.face][k]+d*(ev.shiftKey?.1:.02),0,1));draw();showP(k)});
+  tr.addEventListener('keydown',ev=>{const d=ev.key==='ArrowUp'||ev.key==='ArrowRight'?1:ev.key==='ArrowDown'||ev.key==='ArrowLeft'?-1:0;if(!d)return;ev.preventDefault();setP(k,clamp(hv(k)+d*(ev.shiftKey?.1:.02),0,1));draw();showP(k)});
   FD[k]=draw;return e}
 function vseg(k,labs,vals){const sw=h('div',{class:'sw'}),bs=labs.map((l,i)=>h('button',{class:'btn',onclick:()=>{const v=vals?vals[i]:i;setP(k,v);draw();ro(k.toUpperCase()+' · '+l);if(k==='lfoS')FD.lfoR()}},l));sw.append(...bs);
   const draw=()=>{const v=kv(k);bs.forEach((b,i)=>b.setAttribute('aria-pressed',(vals?vals[i]:i)===v))};SG[k]=draw;return h('div',{class:'vs'},sw)}
 function buildVoice(){const root=$('#secs');for(const[name,items]of SECS){const sb=h('div',{class:'sb'});for(const it of items)sb.append(it[0]==='f'?fader(it[1]):vseg(it[1],it[2],it[3]));root.append(h('div',{class:'sec'},h('h3',null,name),sb))}
   const o=$('#outs'),rng=(lab,k,min,max,step,fmt)=>{const i=h('input',{type:'range',min,max,step,'aria-label':lab});i.value=S.G[k];i.oninput=()=>{S.G[k]=+i.value;send({t:'G',k,v:S.G[k]});if(window.RACK&&RACK.knob)RACK.knob('G.'+k);ro(lab.toUpperCase()+' · '+fmt(S.G[k]));saveSoon()};return h('label',null,h('span',{class:'lab'},lab),i)};
   const dt=h('select',{'aria-label':'Echo time'},['1/16','1/8','3/16','1/4','3/8','1/2'].map((t,i)=>h('option',{value:i},'Echo '+t)));dt.value=S.G.dt;dt.onchange=()=>{S.G.dt=+dt.value;send({t:'G',k:'dt',v:S.G.dt});saveSoon()};
-  o.append(dt,rng('Repeat','dfb',0,1,.01,pct),rng('Room size','rs',0,1,.01,pct),rng('Tune','tune',-12,12,1,v=>(v>0?'+':'')+v+' st'),rng('Volume','vol',0,1,.01,pct))}
+  const nv=h('select',{'aria-label':'Voices',title:'How many notes can sound at once. With 12, eight-note chords and long tails keep every note (more CPU while they ring)'},[6,12].map(n=>h('option',{value:n},n+' voices')));nv.value=S.G.nv;nv.onchange=()=>{S.G.nv=+nv.value;send({t:'G',k:'nv',v:S.G.nv});saveSoon()};
+  o.append(nv,dt,rng('Repeat','dfb',0,1,.01,pct),rng('Room size','rs',0,1,.01,pct),rng('Tune','tune',-12,12,1,v=>(v>0?'+':'')+v+' st'),rng('Volume','vol',0,1,.01,pct))}
 function renderVoice(){for(const k in FD)FD[k]();for(const k in SG)SG[k]();$('#vInfo').textContent='face '+(S.face+1)+' · '+S.names[S.face]}
 
 /* ---------- the die ---------- */
@@ -714,6 +731,8 @@ function buildSeq(){const pr=$('#pats');for(let i=0;i<NPAT;i++)pr.append(h('butt
   $('#swing').oninput=e=>{P().sw=+e.target.value;ro('SWING · '+P().sw+'%');sendPat()};
   $('#bLm').onclick=()=>{const s=P().st[U.sel];s.l=Math.max(1,s.l-1);sendPat();renderSeq()};$('#bLp').onclick=()=>{const s=P().st[U.sel];s.l=Math.min(P().len,s.l+1);sendPat();renderSeq()};
   $('#bSClear').onclick=()=>{P().st[U.sel]={n:[],l:1,v:100,f:0};sendPat();renderSeq()};
+  $('#bLock').onclick=()=>{U.lock=!U.lock;$('#bLock').setAttribute('aria-pressed',U.lock);status(U.lock?'Lock: pick a step, then move a fader. The step plays with that value until the next note. Double-click a fader to take its lock off.':'');renderSeq();renderVoice()};
+  $('#bLkC').onclick=()=>{delete P().st[U.sel].k;sendPat();renderSeq()};
   $('#bWrite').onclick=()=>{U.write=!U.write;U.wOpen=false;$('#bWrite').setAttribute('aria-pressed',U.write);status(U.write?'Write: play a note or a chord, it lands on the lit step and moves on.':'')};
   $('#bPCopy').onclick=()=>{U.pclip=clone(P());ro('PATTERN COPIED')};$('#bPPaste').onclick=()=>{if(!U.pclip)return;S.pats[S.cur]=clone(U.pclip);sendPat();renderSeq()};
   $('#bPClear').onclick=()=>{S.pats[S.cur]=blankPat(P().len);sendPat();renderSeq()};
@@ -729,9 +748,9 @@ function renderSeq(){renderPats();const p=P(),pg=Math.ceil(p.len/16);if(U.page>=
   const tail=new Set();for(let i=0;i<p.len;i++){const s=p.st[i];if(s.n.length)for(let k=1;k<s.l;k++)tail.add((i+k)%p.len)}
   [...$('#steps').children].forEach((c,j)=>{const i=U.page*16+j,s=p.st[i],has=i<p.len&&s.n.length>0;
     c.className='st'+(j%4===0?' b4':'')+(has?' has':tail.has(i)?' tail':'')+(i===U.sel?' sel':'')+(i>=p.len?' off':'');c.dataset.i=i;
-    c.replaceChildren(has?nn(s.n[s.n.length-1]):String(i+1),has?h('small',null,(s.n.length>1?'+'+(s.n.length-1):'')+(s.l>1?' ×'+s.l:'')||'·'):'',s.f&&i<p.len?h('span',{class:'fp'},s.f):'');
+    c.replaceChildren(has?nn(s.n[s.n.length-1]):String(i+1),has?h('small',null,(s.n.length>1?'+'+(s.n.length-1):'')+(s.l>1?' ×'+s.l:'')||'·'):'',s.f&&i<p.len?h('span',{class:'fp'},s.f):'',s.k&&i<p.len?h('span',{class:'lp',title:'Locks: '+Object.keys(s.k).map(k=>(SECN[k]?SECN[k]+' ':'')+PM[k][0]).join(', ')}):'');
     c.setAttribute('aria-label','Step '+(i+1)+(has?': '+s.n.map(nn).join(' '):''))});
-  const s=p.st[U.sel];$('#cLen').textContent=s.l;[...$('#svel').children].forEach((b,i)=>b.setAttribute('aria-pressed',[70,100,124][i]===s.v));[...$('#sface').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===s.f));markNow()}
+  const s=p.st[U.sel];$('#cLen').textContent=s.l;[...$('#svel').children].forEach((b,i)=>b.setAttribute('aria-pressed',[70,100,124][i]===s.v));[...$('#sface').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===s.f));$('#bLkC').disabled=!s.k;if(U.lock||U.lkWas){U.lkWas=U.lock;for(const k in FD)FD[k]()}markNow()}
 function markNow(){const cs=$('#steps').children,on=U.playing&&U.ppat===S.cur;for(let j=0;j<cs.length;j++)cs[j].classList.toggle('now',on&&U.pos===U.page*16+j)}
 
 /* ---------- transport ---------- */
