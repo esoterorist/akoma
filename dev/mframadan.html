@@ -357,6 +357,7 @@ select option{background:var(--surface);color:var(--ink)}
    filter → level, with delay and hall sends. Then ping-pong tape delay, FDN hall, drive, glue, width, clip. */
 function MFR_ENGINE(){
 "use strict";
+const CUTK=['1.cut','2.cut','3.cut','4.cut'];
 const NC=4,MAXS=64,NG=128,WT=1024,TAU=6.283185307179586,NB=480,BLK=64;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x;
 const pmod=(a,b)=>((a%b)+b)%b;
@@ -417,16 +418,24 @@ class Engine{
       ln:[1559,1949,2297,2711].map(n=>({b:new Float32Array(Math.round(n*s)+40),n:Math.round(n*s),i:0,lp:0})),lph:0,g:[0,0,0,0],dmp:.3};
     this.mst={drv:0,env:0,gr:1,djL1:0,djL2:0,djR1:0,djR2:0,djx:0,crH:0,crL:0,crR:0,chop:1,vg:0};
     this.take={st:0,startF:-1,endF:-1,log:null,L:null,R:null,w:0};this.viz=false;this.vizF=0;this.vzw=0;this.vzE=0;
-    this.grab=null;this.seedN=1;this.upd();
+    this.grab=null;this.seedN=1;
+    /* knobs the rack plays (see RackAuto in rack-client.js): "1.cut" = cloud 1's cutoff, "g.dfb" = an effect knob. A step's own lock still wins.
+       They keep the context's frames, so a nap of this node cannot shift them */
+    this.ak=new Map();const at=k=>{let a=this.ak.get(k);if(!a)this.ak.set(k,a=[k[0]==='g'?-1:(k.charCodeAt(0)-49)&3,k.slice(2)]);return a};
+    this.au=typeof RackAuto==='function'?new RackAuto(k=>{const a=at(k);return(a[0]<0?this.P.g:this.P.c[a[0]])[a[1]]},
+      (k,v)=>{const a=at(k);if(a[0]>=0)this.P.c[a[0]][a[1]]=v;else{this.P.g[a[1]]=v;if(a[1][0]==='r')this.updHall()}}):null;
+    this.upd();
   }
+  /* where the hand left a cloud's knob (what motion recording writes), also while the rack plays it */
+  hv(c,k){const a=this.au&&this.au.m.size?this.au.m.get((c+1)+'.'+k):null;return a?a.b:this.P.c[c][k]}
   rnd(){let x=this.seedN|0;x^=x<<13;x^=x>>>17;x^=x<<5;this.seedN=x;return (x>>>0)/4294967296}
   emit(){}
   /* ---------- derived values ---------- */
-  upd(){const G=this.P.g,sr=this.sr;
+  upd(){this.updHall();for(const C of this.cl)this.winFor(C)}
+  updHall(){const G=this.P.g,sr=this.sr;
     const rt=this.pf.wash?Math.max(12,K.rt(G.rsize)):K.rt(G.rsize),hl=this.hl;
     for(let k=0;k<4;k++)hl.g[k]=Math.pow(10,-3*hl.ln[k].n/(sr*rt));
-    hl.dmp=this.pf.wash?.15:.05+(G.rdamp/100)*.75;
-    for(const C of this.cl)this.winFor(C)}
+    hl.dmp=this.pf.wash?.15:.05+(G.rdamp/100)*.75}
   winFor(C){const p=this.P.c[C.i],lk=C.lk;const sh=lk&&lk.shape!=null?lk.shape:p.shape,key=sh+':'+p.edge;if(key!==C.wk){C.wk=key;windowTable(C.W,sh,p.edge)}}
   /* ---------- messages ---------- */
   /* rack key: note map from audio time m.at (null = as written). A later map drops any queued at or after it. */
@@ -438,11 +447,12 @@ class Engine{
   msg(m){const q=this.q,S=this.S;if(m.t==='ext'){this.ext=!!m.on;this.xd=!!m.dl;this.xb=!!m.bare;return}if(m.t==='lean'){this.lean=!!m.on;return}
     switch(m.t){
       case'km':this.setKm(m);break;
-      case'all':this.S=m.S;if(m.P){this.P={c:m.P.c.map(x=>Object.assign({},C0,x)),g:Object.assign({},G0,m.P.g)}}if(q.cur>=this.S.patterns.length)q.cur=0;this.upd();break;
+      case'all':this.S=m.S;if(m.P){this.P={c:m.P.c.map(x=>Object.assign({},C0,x)),g:Object.assign({},G0,m.P.g)}}if(q.cur>=this.S.patterns.length)q.cur=0;if(m.P&&this.au&&this.au.m.size){this.au.reload();this.au.tick(this.frame+(this.cf||0))}this.upd();break;
+      case'au':if(this.au)this.au.put(m.L,this.frame+(this.cf||0),this.sr);break;
       case'pat':S.patterns[m.i]=m.p;break;
-      case'pc':this.P.c[m.c][m.k]=m.v;if(m.k==='shape'||m.k==='edge')this.winFor(this.cl[m.c]);if(q.mh[m.c+':'+m.k]&&q.playing)this.motWrite(m.c,m.k);break;
-      case'Pc':this.P.c[m.c]=Object.assign({},C0,m.v);this.winFor(this.cl[m.c]);break;
-      case'pg':this.P.g[m.k]=m.v;this.upd();break;
+      case'pc':if(!(this.au&&this.au.own((m.c+1)+'.'+m.k,m.v)))this.P.c[m.c][m.k]=m.v;if(m.k==='shape'||m.k==='edge')this.winFor(this.cl[m.c]);if(q.mh[m.c+':'+m.k]&&q.playing)this.motWrite(m.c,m.k);break;
+      case'Pc':{const N=Object.assign({},C0,m.v);if(this.au)for(const[k,a]of this.au.m){const w=this.ak.get(k);if(w[0]===m.c){this.au.own(k,N[w[1]]);N[w[1]]=a.c}}this.P.c[m.c]=N;}this.winFor(this.cl[m.c]);break;
+      case'pg':if(this.au&&this.au.own('g.'+m.k,m.v))break;this.P.g[m.k]=m.v;this.upd();break;
       case'bpm':S.bpm=m.v;break;
       case'chain':S.chain=m.chain;break;
       case'seed':S.seed=m.v;break;
@@ -527,7 +537,7 @@ class Engine{
     const ixs=[0,0,0,0];
     for(let c=0;c<NC;c++){const Ln=clamp(p.L[c]|0||p.len,1,MAXS),ix=pmod(ec,Ln);ixs[c]=ix;const lane=p.s[c];let st=lane[ix];
       // motion record: a held fader writes its value into every step it passes on the selected cloud
-      for(const k in q.mh){const [cc,kk]=k.split(':');if(+cc!==c)continue;if(!st.lk)st.lk={};st.lk[kk]=this.P.c[c][kk];if(st.g==='r')st.g='l';this.emit({t:'patw',i:q.cur,c,ix,st})}
+      for(const k in q.mh){const [cc,kk]=k.split(':');if(+cc!==c)continue;if(!st.lk)st.lk={};st.lk[kk]=this.hv(c,kk);if(st.g==='r')st.g='l';this.emit({t:'patw',i:q.cur,c,ix,st})}
       if(st.g==='r'||st.g==='t')continue;
       const t0=base+(st.mi|0)/24*stepLen;
       if(st.g==='l'){this.push({f:t0,k:'lk',c,lk:st.lk,n:st.n|0});continue}
@@ -539,7 +549,7 @@ class Engine{
     this.push({f:tick,k:'tick',info:{ix:ixs,pat:q.cur,cnt:q.cnt,tot:q.tot,cyc:q.cyc}});
     q.cnt++;q.lc++;q.tot++;q.nextTick=tick+stepLen}
   motWrite(c,k){/* a fader moved while held: the step now playing gets it too */const q=this.q,p=this.pat();if(!p||!q.lastIx)return;const ix=q.lastIx[c],st=p.s[c][ix];if(!st)return;
-    if(!st.lk)st.lk={};st.lk[k]=this.P.c[c][k];if(st.g==='r')st.g='l';this.emit({t:'patw',i:q.cur,c,ix,st})}
+    if(!st.lk)st.lk={};st.lk[k]=this.hv(c,k);if(st.g==='r')st.g='l';this.emit({t:'patw',i:q.cur,c,ix,st})}
   runEvents(){const a=this.evq,f=this.frame;while(a.length&&a[0].f<=f+.5){const e=a.shift();this.apply(e)}}
   apply(e){const C=e.c!=null?this.cl[e.c]:null;
     switch(e.k){
@@ -600,11 +610,11 @@ class Engine{
   /* ---------- audio ---------- */
   process(L,R,n,SL,SR,IL,IR){let i=0;const q=this.q;
     if(this.niq&&this.niq.length&&this.cf!=null){for(const e of this.niq){e.f=Math.max(this.frame,e.fa-this.cf);this.push(e)}this.niq.length=0}
-    while(i<n){
+    while(i<n){const aut=this.au&&this.au.m.size>0;if(aut)this.au.tick(this.frame+(this.cf||0));
       while(q.playing&&q.nextTick<this.frame+BLK)this.genStep();
       this.runEvents();
       if(q.stopF!=null&&this.frame>=q.stopF){q.stopF=null;this.stop()}
-      let m=n-i;if(m>BLK)m=BLK;
+      let m=n-i;if(m>BLK)m=BLK;if(aut&&m>16)m=16;   // knobs the rack plays move every 16 samples
       if(this.evq.length){const ne=Math.ceil(this.evq[0].f-this.frame);if(ne>=1&&ne<m)m=ne}
       this.block(L,R,i,m,SL,SR,IL,IR);this.frame+=m;i+=m}
     if(this.grab&&this.grab.st===1)this.grabStep();
@@ -637,12 +647,12 @@ class Engine{
     const mL=this.mL,mR=this.mR,dsL=this.dsL,dsR=this.dsR,hsL=this.hsL,hsR=this.hsR;mL.fill(0,0,m);mR.fill(0,0,m);dsL.fill(0,0,m);dsR.fill(0,0,m);hsL.fill(0,0,m);hsR.fill(0,0,m);
     let anyChop=pf.chop?1:0,chopT=1;if(anyChop){const fr=pmod(p0,1);chopT=fr<.5?1:0}
     const ms=this.mst;ms.chop+=(chopT-ms.chop)*(1-Math.exp(-m/(sr*.004)));
-    const solo=this.o.solo;
+    const solo=this.o.solo,aut=this.au&&this.au.m.size>0;
     for(let c=0;c<NC;c++){const C=this.cl[c],p=P.c[c],xL=this.cL[c],xR=this.cR[c];
       const on=C.gate||C.kg||p.hold,tg=on?1:0;
       if(!on&&C.env<1e-5&&C.n===0){C.env=0;C.pk*=.9;continue}
       const aC=1-Math.exp(-4.6/(K.att(p.att)*sr)),rC=1-Math.exp(-4.6/(K.rel(p.rel)*sr));
-      const fc=K.cut(this.v(C,'cut')),res=this.v(C,'res')/100;C.fc=C.fc?C.fc+(fc-C.fc)*.25:fc;
+      const fc=K.cut(this.v(C,'cut')),res=this.v(C,'res')/100;C.fc=C.fc?C.fc+(fc-C.fc)*(aut&&!this.au.m.has(CUTK[c])?.0694:.25):fc;
       const gF=Math.tan(Math.PI*clamp(C.fc,15,sr*.45)/sr),kF=2-1.94*res,a1=1/(1+gF*(gF+kF)),ft=p.ftype|0;
       let lv=(p.mute&&solo==null)||(solo!=null&&solo!==c)?0:K.lvl(this.v(C,'lvl'))*C.vel;
       const ds=this.v(C,'dsend')/100,rs=Math.min(1.4,this.v(C,'rsend')/100+(pf.wash?.7:0));
@@ -964,7 +974,7 @@ async function loadFile(i,f){if(!f)return;if(f.size>200e6){toast('That file is t
   catch(e){toast('Could not read that file: '+(e&&e.message||'unknown format'))}}
 
 /* ---------- audio + engine link ---------- */
-const WSRC=MFR_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+MFR_ENGINE.toString()+`
 const E=MFR_ENGINE();
 class MFRProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate,{});this.e.emit=(m,tr)=>this.port.postMessage(m,tr||(m.t==='tkd'?[m.L.buffer,m.R.buffer]:[]));this.port.onmessage=ev=>{/* a slept node misses process(), so its frame offset goes stale: refresh it before converting times */this.e.cf=currentFrame-this.e.frame;this.e.msg(ev.data)}}
   process(i,o){this.e.cf=currentFrame-this.e.frame;const c=o[0],s=o[1],x=i[0];if(c&&c[0])this.e.process(c[0],c[1]||c[0],c[0].length,s&&s[0],s&&(s[1]||s[0]),x&&x[0],x&&(x[1]||x[0]));return true}}
@@ -1021,13 +1031,19 @@ function tog(label,get,set,o){const b=el('button',Object.assign({type:'button',c
 function refreshToggles(){for(const b of document.querySelectorAll('.btn[aria-pressed]'))if(b._r)b._r()}
 
 /* ---------- cloud parameters ---------- */
+/* AS: where the rack is holding a knob (automation), for the panel to draw: "1.cut" = cloud 1's cutoff, "g.dfb" = an effect knob */
+const AS={},kvC=(c,k)=>{const a=AS[(c+1)+'.'+k];return a!=null?a:S.P.c[c][k]},kvG=k=>{const a=AS['g.'+k];return a!=null?a:S.P.g[k]};
+const rackKnob=(k,tap)=>{delete AS[k];if(window.RACK&&RACK.knob)RACK.knob(k,tap)};
+const sendDb=v=>v<1?'Off':(20*Math.log10(v/100)).toFixed(1)+' dB',driveDb=v=>v<1?'Off':'+'+(20*Math.log10(1+v/100*3)).toFixed(1)+' dB',djTxt=v=>Math.abs(v)<2?'Off':v<0?'LP '+hz(20000*Math.pow(2,v*.085)):'HP '+hz(18*Math.pow(2,v*.09));
+/* the hall's damping low pass: its -3 dB point, where it has one */
+const dampTxt=v=>{const c=.95-v/100*.75;return c>.82?'Open':hz(Math.acos(1-c*c/(2*(1-c)))*A.sr/6.283185307)};
 const F={
   pos:v=>Math.round(v)+'%',scan:v=>{const x=K.scan(v);return Math.abs(v)<1?'Still':(x<0?'◀ ':'▶ ')+'×'+Math.abs(x).toFixed(Math.abs(x)<.1?3:2)},
   spray:v=>v<1?'Off':'±'+ms(K.spray(v)),size:v=>ms(K.size(v)),sj:v=>v<1?'Off':'±'+Math.round(v*.85)+'%',dens:v=>{const d=K.dens(v);return(d<10?d.toFixed(1):Math.round(d))+' /s'},
   chaos:v=>v<1?'Even':Math.round(v)+'%',pitch:v=>sgn(v)+' st',fine:v=>sgn(v)+' ct',pspr:v=>v<1?'Off':'±'+(v*.24).toFixed(v*.24<10?1:0)+' st',
   rev:v=>v<1?'Off':Math.round(v)+'%',shape:v=>v<35?'Perc '+Math.round(50-v):v>65?'Swell '+Math.round(v-50):'Even',edge:v=>v<40?'Narrow':v>60?'Flat '+Math.round(v-50):'Hann',
-  spread:v=>Math.round(v)+'%',pan:v=>v===0?'C':(v<0?'L':'R')+Math.abs(v),cut:v=>hz(K.cut(v)),res:v=>Math.round(v)+'%',att:v=>ms(K.att(v)),rel:v=>ms(K.rel(v)),
-  gl:v=>Math.round(v)+'%',lvl:v=>{const g=K.lvl(v);return g<1e-4?'−∞':(20*Math.log10(g)).toFixed(1)+' dB'},dsend:v=>v<1?'Off':Math.round(v)+'%',rsend:v=>v<1?'Off':Math.round(v)+'%'};
+  spread:v=>Math.round(v)+'%',pan:v=>(v=Math.round(v))===0?'C':(v<0?'L':'R')+Math.abs(v),cut:v=>hz(K.cut(v)),res:v=>Math.round(v)+'%',att:v=>ms(K.att(v)),rel:v=>ms(K.rel(v)),
+  gl:v=>Math.round(v)+'%',lvl:v=>{const g=K.lvl(v);return g<1e-4?'−∞':(20*Math.log10(g)).toFixed(1)+' dB'},dsend:sendDb,rsend:sendDb};
 const FD={};
 function cfader(k,label,min,max){const id='f_'+k,inp=el('input',{type:'range',id,min,max,step:1}),out=el('output',{for:id}),w=el('div',{class:'fd'},el('label',{for:id},label),inp,out);
   inp.addEventListener('input',()=>setC(S.sel,k,+inp.value,true));
@@ -1039,15 +1055,15 @@ window.addEventListener('pointerup',()=>{if(U.drag){const k=U.drag;U.drag=null;i
 /* a fader move: the cloud's own value, or (Lock mode with a step picked) a lock on that step */
 function setC(c,k,v,fromUI){
   if(fromUI&&U.lockW&&LOCKK.includes(k)&&c===S.sel){const i=U.sel,p=P();if(i<p.L[c]){const st=p.s[c][i];pushUndoOnce();if(!st.lk)st.lk={};st.lk[k]=v;if(st.g==='r')st.g='l';sendPat();renderGrid();renderStep();showC(k);return}}
-  S.P.c[c][k]=v;send({t:'pc',c,k,v});if(c===S.sel)showC(k);saveSoon();U.winDirty=true;
+  S.P.c[c][k]=v;send({t:'pc',c,k,v});rackKnob((c+1)+'.'+k,k==='sync'||k==='ftype');/* only the panel's own controls call this */if(c===S.sel)showC(k);saveSoon();U.winDirty=true;
   if(k==='reel'||k==='lvl'||k==='mute'||k==='hold'){renderMix();renderGridLabels();U.vizDirty=true;U.bgDirty=true}if(k==='reel'&&c===S.sel){renderCtabs();if(U.rtab!==v){U.rtab=v;renderReelTabs();renderReelCtl()}}}
 let undoOnceT=0;function pushUndoOnce(){const t=performance.now();if(t-undoOnceT>600)pushUndo();undoOnceT=t}
 function lockNow(k){const c=S.sel,p=P();if(U.lockW){const i=U.sel;const st=i<p.L[c]?p.s[c][i]:null;return st&&st.lk&&st.lk[k]!=null?st.lk[k]:null}
   if(U.playing&&U.pos&&U.pos.info&&U.pos.info.pat===S.cur){const st=p.s[c][U.pos.info.ix[c]];return st&&st.g!=='r'&&st.lk&&st.lk[k]!=null?st.lk[k]:null}return null}
-function showC(k){const f=FD[k];if(!f)return;const lk=lockNow(k),v=lk!=null?lk:S.P.c[S.sel][k];if(U.drag!==k||lk!=null)f.inp.value=v;setRangeP(f.inp,v,f.min,f.max);f.out.textContent=F[k]?F[k](v):Math.round(v);
+function showC(k){const f=FD[k];if(!f)return;const lk=lockNow(k),v=lk!=null?lk:kvC(S.sel,k);if(U.drag!==k||lk!=null)f.inp.value=v;setRangeP(f.inp,v,f.min,f.max);f.out.textContent=F[k]?F[k](v):Math.round(v);
   f.w.classList.toggle('lkd',lk!=null);f.w.classList.toggle('wr',U.lockW&&LOCKK.includes(k))}
 function showAllC(){for(const k in FD)showC(k);for(const s of document.querySelectorAll('#cGrain .seg,#cPitch .seg,#cTone .seg'))if(s._r)s._r();U.winDirty=true}
-function cseg(k,items,cls){return seg(items,()=>C()[k],v=>setC(S.sel,k,v),cls)}
+const CS={};function cseg(k,items,cls){return CS[k]=seg(items,()=>kvC(S.sel,k),v=>setC(S.sel,k,v),cls)}
 function buildCloud(){const g=$('#cGrain'),p=$('#cPitch'),t=$('#cTone');
   g.append(el('div',{class:'segrow'},el('span',{class:'lbl'},'Reel'),cseg('reel',REELS.map((l,i)=>[i,l]))),
     cfader('pos','Position',0,100),cfader('scan','Scan',-100,100),cfader('spray','Spray',0,100),cfader('size','Size',4,100),cfader('sj','Size jitter',0,100),
@@ -1316,7 +1332,7 @@ function buildMix(){const m=$('#mix');m.textContent='';STRIPS.length=0;
     const mt=el('div',{class:'mtr'},el('i'));
     const s=el('div',{class:'strip',onclick:e=>{if(e.target.closest('button,input'))return;selectCloud(c)}},el('div',{class:'nm'},el('b',null,String(c+1)),el('small')),lv,mt,el('div',{class:'bt'},mu,ho));
     m.append(s);STRIPS.push({s,lv,mu,ho,mt:mt.firstChild,nm:s.querySelector('small')})}}
-function renderMix(){STRIPS.forEach((x,c)=>{const o=S.P.c[c];x.s.classList.toggle('on',c===S.sel);x.nm.textContent=reelName(o.reel);x.lv.value=o.lvl;setRangeP(x.lv,o.lvl,0,100);
+function renderMix(){STRIPS.forEach((x,c)=>{const o=S.P.c[c];x.s.classList.toggle('on',c===S.sel);x.nm.textContent=reelName(o.reel);x.lv.value=kvC(c,'lvl');setRangeP(x.lv,kvC(c,'lvl'),0,100);
   x.mu.setAttribute('aria-pressed',String(!!o.mute));x.ho.setAttribute('aria-pressed',String(!!o.hold))});renderGridLabels();if(FD.lvl)showC('lvl')}
 const KM={KeyA:0,KeyW:1,KeyS:2,KeyE:3,KeyD:4,KeyF:5,KeyT:6,KeyG:7,KeyY:8,KeyH:9,KeyU:10,KeyJ:11,KeyK:12};
 const KEYL=Object.fromEntries(Object.entries(KM).map(([k,v])=>[v,k.slice(3)]));
@@ -1346,20 +1362,20 @@ function buildPerf(){const box=$('#perf');const pads=el('div',{class:'pads'});
   for(const d of PADS){const b=el('button',{type:'button',class:'pad','data-k':d.k,'aria-pressed':'false'},el('b',null,d.nm),el('small',null,d.s+' · '+d.key.replace('Key','').replace('Slash','/')));
     b.addEventListener('pointerdown',e=>{ensureAudio();if(U.latch)setPerf(d.k,!U.perf[d.k]);else{setPerf(d.k,true);try{b.setPointerCapture(e.pointerId)}catch(_){}}});
     const off=()=>{if(!U.latch)setPerf(d.k,false)};b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);pads.append(b)}
-  box.append(pads,ctl('djf','DJ filter',-100,100,()=>S.P.g.djf,v=>setG('djf',v),v=>Math.abs(v)<2?'Off':v<0?'LP '+hz(20000*Math.pow(2,v*.085)):'HP '+hz(18*Math.pow(2,v*.09)),1,0),
+  box.append(pads,ctl('djf','DJ filter',-100,100,()=>kvG('djf'),v=>{setG('djf',v);rackKnob('g.djf')},djTxt,1,0),
     el('p',{class:'hint'},'Hold a pad, or Latch to make them stick. Freeze holds every cloud where it is and stops the Live ring. Stutter jumps back to where you pressed it every 16th.'));
   $('#bLatch').onclick=()=>{U.latch=!U.latch;$('#bLatch').setAttribute('aria-pressed',String(U.latch));if(!U.latch)for(const k in U.perf)if(U.perf[k])setPerf(k,false)}}
 
 /* ---------- effects ---------- */
-function gseg(k,items,cls){return seg(items,()=>S.P.g[k],v=>setG(k,v),cls)}
-function buildFx(){const box=$('#fx'),G=()=>S.P.g,f=(k,l,min,max,fmt,def)=>ctl('g_'+k,l,min,max,()=>G()[k],v=>setG(k,v),fmt,1,def);const pct=v=>Math.round(v)+'%';
+const GS={},GF={};function gseg(k,items,cls){return GS[k]=seg(items,()=>kvG(k),v=>{setG(k,v);rackKnob('g.'+k,true)},cls)}
+function buildFx(){const box=$('#fx'),f=(k,l,min,max,fmt,def)=>{GF[k]=[l,fmt];return ctl('g_'+k,l,min,max,()=>kvG(k),v=>{setG(k,v);rackKnob('g.'+k)},fmt,1,def)};const pct=v=>Math.round(v)+'%';
   box.append(el('div',{class:'sub-h'},'Tape echo',el('small',null,'Echo send on each cloud')),el('div',{class:'segrow'},el('span',{class:'lbl'},'Time'),gseg('dlyT',DLYL.map((l,i)=>[i,l]))),
     f('dfb','Feedback',0,100,pct,45),f('dtone','Tone',0,100,v=>hz(600*Math.pow(2,v/100*5)),55),f('dwob','Wobble',0,100,v=>v<1?'Off':pct(v),20),
     el('div',{class:'segrow'},el('span',{class:'lbl'},'Mode'),gseg('dmode',[[0,'Ping-pong'],[1,'Stereo']])),
     el('div',{class:'sub-h'},'Hall',el('small',null,RACKED?'In the rack, plays into the shared Reverb when there is one':'Hall send on each cloud')),
-    f('rsize','Decay',0,100,v=>K.rt(v).toFixed(1)+' s',60),f('rdamp','Damp',0,100,pct,45),f('rpre','Pre-delay',0,100,v=>Math.round(v/100*200)+' ms',15),
+    f('rsize','Decay',0,100,v=>K.rt(v).toFixed(1)+' s',60),f('rdamp','Damp',0,100,dampTxt,45),f('rpre','Pre-delay',0,100,v=>Math.round(v/100*200)+' ms',15),
     el('div',{class:'sub-h'},'Master',el('small',null,'Drive · glue · width')),
-    f('drv','Drive',0,100,v=>v<1?'Off':pct(v),15),f('glue','Glue',0,100,v=>v<1?'Off':pct(v),30),f('width','Width',0,100,v=>Math.round(v*1.5)+'%',60),
+    f('drv','Drive',0,100,driveDb,15),f('glue','Glue',0,100,v=>v<1?'Off':pct(v),30),f('width','Width',0,100,v=>Math.round(v*1.5)+'%',60),
     f('vol','Volume',0,100,v=>{const g=Math.pow(v/100,2)*1.25;return g<1e-4?'−∞':(20*Math.log10(g)).toFixed(1)+' dB'},78))}
 
 /* ---------- song + export ---------- */
@@ -1602,7 +1618,25 @@ function rkMsg(t0){const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp
 <script>
 /* rack link: the rack owns the clock and tempo, this machine follows. Its Live ring can listen to the other machines. */
 if(window.RACK){
+  /* the knobs automation lanes and mod nodes can play: 21 for each cloud and 11 effect knobs. Not here: Shape and Edge (each change draws the
+     grain window again), Hall pre-delay (its read point jumps), Size jitter, Fine, Stack and Spray to (kept back to stay under 100 in all),
+     the reel, Mute and Hold, the Live input, and Volume (the rack fader) */
+  const KN=[],STPS={sync:['Free'].concat(DIVL),ftype:['LP 12','BP','HP'],dlyT:DLYL,dmode:['Ping-pong','Stereo']};
+  const kn=(k,name,grp,get,lo,hi,fmt)=>KN.push({k,name,grp,fmt:n=>fmt(lo+n*(hi-lo)),get:()=>clamp((get()-lo)/(hi-lo),0,1),to:n=>lo+n*(hi-lo)}),
+    sw=(k,name,grp,get,labs,lo)=>KN.push({k,name,grp,step:labs.length,fmt:n=>labs[Math.round(n*(labs.length-1))],get:()=>clamp((get()-lo)/(labs.length-1),0,1),to:n=>Math.round(n*(labs.length-1))+lo});
+  for(let c=0;c<4;c++){const g='Cloud '+(c+1),f=(k,name)=>{const w=FD[k];kn((c+1)+'.'+k,name,g,()=>S.P.c[c][k],w.min,w.max,F[k])},s=(k,name,labs,lo)=>sw((c+1)+'.'+k,name,g,()=>S.P.c[c][k],labs,lo);
+    f('pos','Position');f('scan','Scan');f('spray','Spray');f('size','Size');s('sync','Timing',STPS.sync,-1);f('dens','Density');f('chaos','Chaos');s('pitch','Pitch',Array.from({length:49},(_,i)=>F.pitch(i-24)),-24);f('pspr','Pitch spray');f('rev','Reverse');f('spread','Spread');f('pan','Pan');
+    s('ftype','Filter',STPS.ftype,0);f('cut','Cutoff');f('res','Resonance');f('att','Attack');f('rel','Release');f('gl','Gate');f('lvl','Level');f('dsend','Echo send');f('rsend','Hall send')}
+  sw('g.dlyT','Time','Echo',()=>S.P.g.dlyT,STPS.dlyT,0);sw('g.dmode','Mode','Echo',()=>S.P.g.dmode,STPS.dmode,0);
+  for(const[k,grp]of[['dfb','Echo'],['dtone','Echo'],['dwob','Echo'],['rsize','Hall'],['rdamp','Hall'],['drv','Master'],['glue','Master'],['width','Master']])kn('g.'+k,GF[k][0],grp,()=>S.P.g[k],0,100,GF[k][1]);
+  kn('g.djf','DJ filter','Master',()=>S.P.g.djf,-100,100,djTxt);
+  const KT={};for(const x of KN)KT[x.k]=x;
   RACK.register({
+    knobs:KN,autoSend(L){send({t:'au',L})},
+    autoShow(k,n){if(n==null)delete AS[k];else AS[k]=KT[k].to(n);const p=k.slice(2);
+      if(k[0]==='g'){const f=CT[p==='djf'?'djf':'g_'+p];if(f)f.show();else if(GS[p])GS[p]._r();return}
+      const c=+k[0]-1;if(p==='lvl'&&STRIPS[c]){const x=STRIPS[c],v=kvC(c,'lvl');x.lv.value=v;setRangeP(x.lv,v,0,100)}
+      if(c===S.sel){if(FD[p])showC(p);else if(CS[p])CS[p]._r()}},
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     // a held cloud or a listening Live ring keeps this machine awake even when it is stopped and quiet
