@@ -65,7 +65,7 @@
     function setV(v) {
       const { min, max } = range();
       v = Math.round(U.clamp(v, min, max));
-      if (v !== row.get()) {
+      if (v !== row.get() || (row.shown && row.shown())) {
         row.set(v);
         P.edited(row, v, (v - min) / (max - min || 1));
       }
@@ -137,25 +137,30 @@
     const scene = () => (mode === 'sound' ? PF.editScene() : null);
     const show = m().show && m().show[d.id];
     let shadow;                                    // the value last written during live REC
+    const ak = mode === 'sound' && HX.auto ? HX.auto.key(i, d.id) : null;   // its name in the rack
+    const shown = () => (ak && !scene() ? HX.auto.shown(ak) : undefined);
+    const params = () => Object.assign({}, HX.sound.base(T(), mode === 'lock' ? first() : null).params, mode === 'lock' && first() ? first().locks : null);
     return {
       key: d.id, label: d.label, hint: m().hint ? m().hint[d.id] : '',
       min: d.min, max: d.max, bipolar: d.bipolar,
-      fmt: show || d.fmt,
+      fmt: show ? v => show(v, params()) : d.fmt,
+      ak, shown: () => shown() !== undefined,
       get() {
         if (mode === 'lock') { const s = first(); return s && s.locks[d.id] !== undefined ? s.locks[d.id] : lockBase(s); }
         const sc = scene();
         if (sc && sc.t[i][d.id] !== undefined) return sc.t[i][d.id];
         if (shadow !== undefined && HX.seq.rec && HX.seq.playing && !sc && !PF.all) return shadow;
+        const a = shown(); if (a !== undefined) return a;
         return T().params[d.id];
       },
       set(v) {
         if (mode === 'lock') { selSteps(T()).forEach(s => { s.locks[d.id] = v; }); return; }
         const sc = scene();
         if (sc) { sc.t[i][d.id] = v; PF.refresh(); return; }
-        if (PF.all) { PF.allSet(i, d.id, v); return; }
+        if (PF.all) { PF.allSet(i, d.id, v); if (ak) HX.auto.handAll(d.id); return; }
         const k = HX.seq.recLock(i, d.id, v);
         if (k != null) { shadow = v; P.recNote = 'REC LOCK · STEP ' + String(k + 1).padStart(2, '0'); return; }
-        T().params[d.id] = v; T().sdirty = 1;
+        T().params[d.id] = v; T().sdirty = 1; if (ak) HX.auto.hand(ak);
       },
       locked: () => (mode === 'lock' ? selSteps(T()).some(s => s.locks[d.id] !== undefined) : !!(scene() && scene().t[i][d.id] !== undefined)),
       reset() {
@@ -163,8 +168,8 @@
         const sc = scene();
         if (sc) { delete sc.t[i][d.id]; PF.refresh(); return; }
         const def = m().defaults[d.id] !== undefined ? m().defaults[d.id] : d.def;
-        if (PF.all) { PF.allSet(i, d.id, def); return; }
-        T().params[d.id] = def;
+        if (PF.all) { PF.allSet(i, d.id, def); if (ak) HX.auto.handAll(d.id); return; }
+        T().params[d.id] = def; if (ak) HX.auto.hand(ak);
       },
     };
   }
@@ -225,12 +230,15 @@
     const fx = () => S.project.fx;
     const inScenes = PF.MASTER_IDS.includes(d.id);
     const scene = () => (inScenes ? PF.editScene() : null);
+    const ak = HX.auto ? HX.auto.key(-1, d.id) : null, shown = () => (ak && !scene() ? HX.auto.shown(ak) : undefined);
+    const put = v => { fx()[d.id] = v; HX.audio.applyFx(fx()); if (ak) HX.auto.hand(ak); };
     return {
       key: d.id, label: d.label, min: d.min, max: d.max, fmt: d.fmt,
       hint: !inScenes && PF.edit ? 'not part of scenes' : '',
-      get: () => { const sc = scene(); return sc && sc.m[d.id] !== undefined ? sc.m[d.id] : fx()[d.id]; },
-      set(v) { const sc = scene(); if (sc) { sc.m[d.id] = v; PF.refresh(); } else { fx()[d.id] = v; HX.audio.applyFx(fx()); } },
-      reset() { const sc = scene(); if (sc) { delete sc.m[d.id]; PF.refresh(); } else { fx()[d.id] = d.def; HX.audio.applyFx(fx()); } },
+      ak, shown: () => shown() !== undefined,
+      get: () => { const sc = scene(), a = shown(); return sc && sc.m[d.id] !== undefined ? sc.m[d.id] : a !== undefined ? a : fx()[d.id]; },
+      set(v) { const sc = scene(); if (sc) { sc.m[d.id] = v; PF.refresh(); } else put(v); },
+      reset() { const sc = scene(); if (sc) { delete sc.m[d.id]; PF.refresh(); } else put(d.def); },
       locked: () => { const sc = scene(); return !!(sc && sc.m[d.id] !== undefined); },
     };
   }
@@ -379,6 +387,9 @@
       }
     }
   };
+
+  // one slider, for a knob the rack is playing
+  P.redraw = k => { if (P.st) rows.forEach(r => { if (r.row.ak === k) r.update(); }); };
 
   function addRows(list) { list.forEach(r => { const s = P.slider(r); rows.push(s); bodyEl.appendChild(s.el); }); }
   function addHTML(html) { const d = document.createElement('div'); d.innerHTML = html; while (d.firstChild) bodyEl.appendChild(d.firstChild); }

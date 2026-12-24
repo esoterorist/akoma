@@ -6,7 +6,7 @@
    Call register({...}) with:
      id, name            unique id + display name
      hint                one-line description per macro (COLOR/SHAPE/SWEEP/CONTOUR)
-     show                optional: custom readout for a macro, (raw 0..127) → text
+     show                optional: custom readout for a SYN slider, (raw 0..127, all the sound's params) → text
      defaults            starting values for the SYN page (raw param units)
      gm | notes(p)       MIDI export: a General MIDI drum note, or the notes it plays
      play(v, p) → secs   build the sound. Return how long it rings.
@@ -28,6 +28,9 @@
   const register = def => { M.list.push(def); M.byId[def.id] = def; };
   M.register = register;
 
+  // readouts in real units, from the maps in play() below
+  const n1 = v => v / 127, sq = v => v / 127 * v / 127, st = r => '+' + (12 * Math.log2(r)).toFixed(1) + ' st';
+
   /* ---------- envelope helpers ---------- */
   // Exponential decay from `peak` to silence over `dur` seconds.
   function decayEnv(param, t, peak, dur) {
@@ -46,6 +49,7 @@
   register({
     id: 'kick', name: 'KICK', glyph: 'kick', gm: 36,
     hint: { color: 'FM grit', shape: 'mod ratio', sweep: 'pitch drop', contour: 'drop time' },
+    show: { decay: v => U.sec(0.08 + sq(v) * 2.2), shape: v => '×' + (0.5 + n1(v) * 3).toFixed(2), sweep: v => st(Math.pow(2, n1(v) * 4.5)), contour: v => U.sec(0.004 + sq(v) * 0.11) },
     defaults: { pitch: 0, decay: 44, color: 18, shape: 22, sweep: 84, contour: 30 },
     play(v, p) {
       const t = v.t;
@@ -84,6 +88,7 @@
   register({
     id: 'snare', name: 'SNARE', glyph: 'snare', gm: 38,
     hint: { color: 'tone ↔ noise', shape: 'noise color', sweep: 'body drop', contour: 'snap ↔ tail' },
+    show: { decay: v => U.sec(0.04 + sq(v) * 0.6), shape: v => U.hz(3500 + n1(v) * 11000), sweep: v => st(1 + n1(v) * 2.5), contour: (v, p) => U.sec((0.04 + sq(p.decay) * 0.6) * (0.5 + n1(v) * 2.4) + 0.02) },
     defaults: { pitch: 0, decay: 32, color: 70, shape: 56, sweep: 24, contour: 36 },
     play(v, p) {
       const t = v.t;
@@ -127,6 +132,7 @@
   register({
     id: 'metal', name: 'METAL', glyph: 'metal', gm: 42,
     hint: { color: 'brightness', shape: 'alloy (ratios)', sweep: 'filter shimmer', contour: 'hold ↔ choke' },
+    show: { decay: v => U.sec(0.025 + Math.pow(n1(v), 2.2) * 2.6), color: v => U.hz(5200 + n1(v) * 7500), contour: (v, p) => U.sec(n1(v) * (0.025 + Math.pow(n1(p.decay), 2.2) * 2.6) * 0.6) },
     defaults: { pitch: 0, decay: 16, color: 72, shape: 18, sweep: 12, contour: 0 },
     play(v, p) {
       const t = v.t;
@@ -159,7 +165,7 @@
   register({
     id: 'perc', name: 'PERC', glyph: 'perc', gm: 47,
     hint: { color: 'FM amount', shape: 'mod ratio', sweep: 'pitch drop', contour: 'mod decay' },
-    show: { shape: v => '×' + pick(PERC_RATIOS, v / 127.001) },
+    show: { shape: v => '×' + pick(PERC_RATIOS, v / 127.001), decay: v => U.sec(0.03 + sq(v) * 1.6), sweep: v => st(1 + n1(v) * 3), contour: v => U.sec(0.008 + sq(v) * 0.4) },
     defaults: { pitch: 0, decay: 38, color: 40, shape: 40, sweep: 34, contour: 30 },
     play(v, p) {
       const t = v.t;
@@ -187,7 +193,7 @@
   register({
     id: 'tone', name: 'TONE', glyph: 'tone',
     hint: { color: 'mod ratio', shape: 'FM index', sweep: 'feedback', contour: 'mod envelope' },
-    show: { color: v => '×' + pick(TONE_RATIOS, v / 127.001) },
+    show: { color: v => '×' + pick(TONE_RATIOS, v / 127.001), decay: v => U.sec(0.06 + sq(v) * 3.4), contour: v => U.sec(0.012 + sq(v) * 1.6) },
     notes: p => [48 + Math.round(p.semi)],                    // MIDI export
     defaults: { pitch: -12, decay: 46, color: 30, shape: 44, sweep: 12, contour: 26 },
     play(v, p) {
@@ -231,6 +237,8 @@
     show: {
       shape: v => pick(CHORDS, v / 127.001).n,
       color: v => (v < 43 ? 'SINE' : v < 85 ? 'TRI' : 'SAW'),
+      decay: v => U.sec(0.1 + sq(v) * 4), sweep: v => '±' + (n1(v) * 28).toFixed(1) + ' ct',
+      contour: (v, p) => U.hz(Math.min(18000, U.mtof(48 + p.pitch) * (1.6 + n1(v) * 26))),
     },
     defaults: { pitch: 0, decay: 52, color: 96, shape: 46, sweep: 40, contour: 54 },
     notes: p => pick(CHORDS, p.shape * 0.9999).i.map(iv => 48 + Math.round(p.semi) + iv),   // MIDI export

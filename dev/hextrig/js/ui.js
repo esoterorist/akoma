@@ -41,10 +41,11 @@
     const PF = HX.perform;
     const sweepRow = {
       key: 'sweep', label: 'SWEEP', hint: 'low-pass ◀ · ▶ high-pass', min: -64, max: 63, bipolar: true,
-      fmt: v => (v === 0 ? 'OPEN' : v < 0 ? 'LP ' + -v : 'HP ' + v),
-      get: () => { const sc = PF.editScene(); return sc && sc.m.sweep !== undefined ? sc.m.sweep : HX.audio._sweep || 0; },
-      set: v => { const sc = PF.editScene(); if (sc) { sc.m.sweep = v; PF.refresh(); } else HX.audio.setSweep(v); },
-      reset: () => { const sc = PF.editScene(); if (sc) { delete sc.m.sweep; PF.refresh(); } else HX.audio.setSweep(0); },
+      fmt: v => { const w = HXT_CORE.sweepOf(v); return v === 0 ? 'OPEN' : v < 0 ? 'LP ' + U.hz(w.lf) : 'HP ' + U.hz(w.hf); },
+      shown: () => !!HX.auto && !PF.editScene() && HX.auto.shown('dj') !== undefined,
+      get: () => { const sc = PF.editScene(); const a = !sc && HX.auto ? HX.auto.shown('dj') : undefined; return sc && sc.m.sweep !== undefined ? sc.m.sweep : a !== undefined ? a : HX.audio._sweep || 0; },
+      set: v => { const sc = PF.editScene(); if (sc) { sc.m.sweep = v; PF.refresh(); } else { HX.audio.setSweep(v); if (HX.auto) HX.auto.hand('dj'); } },
+      reset: () => { const sc = PF.editScene(); if (sc) { delete sc.m.sweep; PF.refresh(); } else { HX.audio.setSweep(0); if (HX.auto) HX.auto.hand('dj'); } },
       locked: () => { const sc = PF.editScene(); return !!(sc && sc.m.sweep !== undefined); },
     };
     ui.sweep = HX.panel.slider(sweepRow, { compact: true });

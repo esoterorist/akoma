@@ -61,7 +61,7 @@
   const stepSec = (T, spp) => (spp || map.spp) * HX.SPEEDS[T.speed].len;
   seq.stepDur = stepSec;
   const player = HX.sound.Player(A);      // live: the audio module is the engine
-  const resolve = (i, T, st, lfoPos, spp, view) => HX.sound.resolve(i, T, st, lfoPos, spp || map.spp, view);
+  const resolve = (i, T, st, lfoPos, spp, view) => HX.sound.resolve(i, T, st, lfoPos, spp || map.spp, view, HX.auto ? HX.auto.hit(i, A.now() + 0.004) : null);   // played at once (fireNow)
   seq.resolve = resolve;
 
   /* ---------- timer ---------- */

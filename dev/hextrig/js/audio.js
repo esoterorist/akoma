@@ -50,8 +50,11 @@
   // the core as a worklet module: one load per context (absolute URL, so it also resolves inside the rack)
   const CORE_URL = new URL('js/core.js', document.baseURI).href;
   const MODS = new WeakMap();
+  // in the rack: its RackAuto goes in first, so the core can play knobs from automation lanes and mods
+  const autoMod = ac => { if (!(window.RACK && RACK.autoSrc)) return Promise.resolve();
+    const u = URL.createObjectURL(new Blob([RACK.autoSrc + 'globalThis.RackAuto=RackAuto;'], { type: 'text/javascript' })), done = () => URL.revokeObjectURL(u); return ac.audioWorklet.addModule(u).then(done, done); };
   const loadCore = ac => {
-    if (!MODS.has(ac)) MODS.set(ac, (ac.audioWorklet ? ac.audioWorklet.addModule(CORE_URL).then(() => true) : Promise.resolve(false)).catch(() => false));
+    if (!MODS.has(ac)) MODS.set(ac, (ac.audioWorklet ? autoMod(ac).then(() => ac.audioWorklet.addModule(CORE_URL)).then(() => true) : Promise.resolve(false)).catch(() => false));
     return MODS.get(ac);
   };
   const rackLean = () => !!(window.RACK && RACK.lean && RACK.lean());
@@ -100,11 +103,7 @@
       dt: Math.min(3.9, HX.DELAY_DIVS[fx.dlyTime].s * (15 / b)), fb: (fx.dlyFb / 127) * 0.9, tone: U.cutoffHz(50 + fx.dlyTone * 0.6),
       dr: fx.mDrive / 127, c: fx.comp / 127, vol: Math.pow(fx.volume / 100, 2) * 0.88,
     });
-    const sweepMsg = v => {
-      const x = Math.abs(v) / 64, q = v === 0 ? 0.7 : 0.7 + x * 3.2;
-      return { lf: v < 0 ? 22000 * Math.pow(90 / 22000, Math.pow(x, 0.8)) : 22000, lq: v < 0 ? q : 0.7,
-        hf: v > 0 ? 10 * Math.pow(7000 / 10, Math.pow(x, 0.9)) : 10, hq: v > 0 ? q : 0.7 };
-    };
+    const sweepMsg = v => CORE.sweepOf(v);
     const procOpts = () => ({ rack: racked, clean, lean: E.lean, msgs: queue.splice(0) });
     function attach(n, s) {
       node = n; sp = s;
@@ -270,7 +269,8 @@
       const dur = Math.min(att + CORE.dur(snd.machine.id, p), 12);
       const lfoTo = snd.lfo ? snd.lfo.dest : null;
       const has = { delay: false, reverb: false };
-      const wants = k => snd[k] > 0 || lfoTo === k || !!(snd.from && snd.from.sec > 0 && snd.from.cont[k] > 0);
+      const held = k => !offline && HX.auto && HX.auto.held(i, k);   // a lane or mod may open this send while the note rings
+      const wants = k => snd[k] > 0 || lfoTo === k || held(k) || !!(snd.from && snd.from.sec > 0 && snd.from.cont[k] > 0);
       has.delay = wants('delay'); has.reverb = wants('reverb');
       let sl = null;
       if (snd.from && snd.from.sec > 0) {
@@ -282,7 +282,7 @@
       send({ c: 'v', id, i, t, m: snd.machine.id,
         p: { semi: p.semi, decay: p.decay, color: p.color, shape: p.shape, sweep: p.sweep, contour: p.contour, slideFrom: p.slideFrom, slideSec: p.slideSec },
         att, drv: snd.drive, vel, cut: MAP.cutoff(snd.cutoff), res: MAP.reso(snd.reso), lvl: MAP.level(snd.level), pan: MAP.pan(snd.pan),
-        dly: MAP.delay(snd.delay), rev: MAP.reverb(snd.reverb), sl, lfo });
+        dly: MAP.delay(snd.delay), rev: MAP.reverb(snd.reverb), sl, lfo, own: snd.own | 0 });
       if (!offline && window.RACK && RACK.note) RACK.note();
 
       // monophonic per track. Voices can be created out of time order (a live pad between scheduled notes), so: choke
@@ -329,7 +329,7 @@
         r.cur[id] = vals[id];
         if (pre && pre[id] !== undefined) r.pre[id] = pre[id];
       });
-      send({ c: 'lk', id: r.id, t, tc, vals: out });
+      send({ c: 'lk', id: r.id, t, tc, vals: out, own: 1 });
       r.hold(r);
       return true;
     };
@@ -352,6 +352,12 @@
         send({ c: 'lk', id: r.id, t: Math.max(now, r.t), tc: 0.025, vals: out });   // ≈ the master FX glide
         r.hold(r);
       }));
+    };
+
+    /* Knobs the rack plays while notes ring (rack.js). A reverb send that opens on a ringing note needs the room fed. */
+    E.auto = function (m) {
+      send(m);
+      (m.L || []).forEach(o => { if (/\.rvb$/.test(o[0]) && o[1] != null) tracks[o[0][1] - 1].voices.forEach(r => { r.has.reverb = true; r.hold(r); }); });
     };
 
     /* Cancel every voice scheduled to start after `time` (tails already sounding keep ringing). */
@@ -474,7 +480,9 @@
   A.applyFx = (fx, immediate) => { if (live) live.applyFx(PFfx(fx), immediate, HX.state.project.bpm); };
   A.setSweep = v => { A._sweep = v; if (live) live.setSweep(PFsweep(v)); };
   A.lockVoice = (i, t, vals, pre, sec) => (live ? live.lockVoice(i, t, vals, pre, sec) : false);
+  A.auto = m => { if (live) live.auto(m); };
   A.retouch = () => {
+    if (HX.auto) HX.auto.sync();
     if (!live || !HX.perform) return;
     const view = HX.perform.view();
     live.retouch((i, id, base) => HX.perform.blend(view, 't', i, id, base));

@@ -241,8 +241,9 @@ function bqSet(F, type, freq, Q, sr) {
 function Bq(type, freq, Q, sr) { this.t = type; this.sr = sr; this.x1 = this.x2 = this.y1 = this.y2 = 0; this.f = new Par(freq); this.q = new Par(Q); bqSet(this, type, freq, Q, sr); }
 /* one block in place. While frequency or Q move, the browser recomputes the coefficients every sample (measured, 98 dB match);
    here they are recomputed whenever the frequency has moved by 1/10 000 or Q by 1/10 000 dB since (88 dB match, a fraction of the work) */
-Bq.prototype.run = function (x, cnt, F0, S, S2) {
-  const fm = this.f.fill(S, F0, cnt), qm = this.q.fill(S2, F0, cnt);
+Bq.prototype.run = function (x, cnt, F0, S, S2, O, V) {   // O, V: the engine and voice whose cutoff / resonance the rack is playing
+  let fm = this.f.fill(S, F0, cnt), qm = this.q.fill(S2, F0, cnt);
+  if (O) { if (O.over(V, 0, S, F0, cnt, 0, 0)) fm = true; if (O.over(V, 1, S2, F0, cnt, 0, 0)) qm = true; }
   if (!fm && !qm) { if (S[0] !== this.cf || S2[0] !== this.cq) bqSet(this, this.t, S[0], S2[0], this.sr); bqRun(this, x, 0, cnt); return; }
   let b0 = this.b0, b1 = this.b1, b2 = this.b2, a1 = this.a1, a2 = this.a2, x1 = this.x1, x2 = this.x2, y1 = this.y1, y2 = this.y2;
   for (let k = 0; k < cnt; k++) {
@@ -518,6 +519,16 @@ function render(C, V, X, cnt, n0, F0) {
    opt: { rack, clean, lean, fx, sweep, gates, msgs }   msgs = messages to apply at once (offline bounces)
    ===================================================================== */
 const PAR_IDS = ['cutoff', 'reso', 'level', 'pan', 'delay', 'reverb'];
+// knob values → engine values, for the knobs the rack plays while a note rings (the same maps as audio.js), in PAR_IDS' order
+const cutHz = v => 30 * Math.pow(18000 / 30, v / 127), sq127 = v => (v / 127) * (v / 127);
+const AKEY = ['cut', 'res', 'lvl', 'pan', 'dly', 'rvb'], AMAP = [cutHz, v => .5 + sq127(v) * 16, v => (v / 100) * (v / 100), v => clamp(v / 64, -1, 1), sq127, sq127];
+const XKEY = ['dj', 'dfb', 'dtone', 'comp'];
+// DJ sweep position (-64 … 0 open … 63) → the two filters
+function sweepOf(v, o) {
+  const x = Math.abs(v) / 64, q = v === 0 ? 0.7 : 0.7 + x * 3.2; o = o || {};
+  o.lf = v < 0 ? 22000 * Math.pow(90 / 22000, Math.pow(x, 0.8)) : 22000; o.lq = v < 0 ? q : 0.7;
+  o.hf = v > 0 ? 10 * Math.pow(7000 / 10, Math.pow(x, 0.9)) : 10; o.hq = v > 0 ? q : 0.7; return o;
+}
 // high-pass then low-pass, in place over [a, b)
 function dj2(H, L, x, a, b) {
   const hb0 = H.b0, hb1 = H.b1, hb2 = H.b2, ha1 = H.a1, ha2 = H.a2, lb0 = L.b0, lb1 = L.b1, lb2 = L.b2, la1 = L.a1, la2 = L.a2;
@@ -549,6 +560,10 @@ function Core(sr, opt) {
   this.dN = Math.ceil(4.2 * sr); this.dLb = new Float64Array(this.dN); this.dRb = new Float64Array(this.dN); this.dW = 0;
   this.dT = { v: .3 * sr, t: .3 * sr }; this.dHP = bqPlain(HP, 160, .7, sr); this.dTone = bqPlain(LP, 4000, .5, sr); this.toneF = { v: 4000, t: 4000 };
   this.dHot = 0; this.mHot = 0; this.cold = true; this.vsh = 128 - OS_LAT;
+  // knobs the rack plays while notes ring (see RackAuto in rack-client.js): "t1.cut" .res .lvl .pan .dly .rvb, and dj, dfb, dtone, comp.
+  // aB: where the hand has each one; aK: what the scene crossfade makes of it (value × k + c), gliding like the crossfade does
+  this.aB = {}; this.aK = {}; this.au = typeof RackAuto === 'function' ? new RackAuto(k => this.aB[k], () => {}) : null; this.aX = 0; this.fxT = null;
+  this.T.forEach((t, i) => { t.k = AKEY.map(k => 't' + (i + 1) + '.' + k); t.an = 0; });
   if (opt.fx) this.fx(opt.fx, true);
   if (opt.sweep) this.sweep(opt.sweep, true);
   if (opt.gates) opt.gates.forEach((on, i) => this.gate(i, on, true));
@@ -558,7 +573,7 @@ Core.prototype.latency = function () { const c = Math.floor(.006 * this.sr), os 
   return this.clean ? os : os + os + (this.bare ? 0 : c) + (this.rack ? 0 : c); };
 // fx: { dt (s), fb, tone (Hz), dr (0..1), c (0..1), vol }
 Core.prototype.fx = function (x, imm) {
-  const sr = this.sr;
+  const sr = this.sr; this.fxT = x;
   this.dT.t = x.dt * sr; this.fbG.t = x.fb; this.toneF.t = x.tone;
   const dr = x.dr, ck = Math.round(dr * .5 * 32);
   if (ck !== this.dk) { this.dk = ck; this.curve = driveCurve(dr * .5); this.shp = [new Shp(this.curve), new Shp(this.curve)]; }
@@ -572,8 +587,49 @@ Core.prototype.sweep = function (s, imm) { const w = this.sw; w.lfT = s.lf; w.lq
 Core.prototype.swSet = function () { const w = this.sw, sr = this.sr; bqSet(this.hp[0], HP, w.hf, w.hq, sr); bqSet(this.hp[1], HP, w.hf, w.hq, sr); bqSet(this.lp[0], LP, w.lf, w.lq, sr); bqSet(this.lp[1], LP, w.lf, w.lq, sr); };
 Core.prototype.gate = function (i, on, imm) { const T = this.T[i]; T.gt = on ? 1 : 0; if (imm) T.g = T.gt; };
 
+/* ---------- knobs the rack plays ---------- */
+Core.prototype.auMsg = function (m) {
+  const au = this.au; if (!au) return;
+  for (const k in m.B) { this.aB[k] = m.B[k]; au.own(k, m.B[k]); }
+  for (const k in m.K) { const n = m.K[k], q = this.aK[k]; if (q && au.m.has(k)) { q.kt = n[0]; q.ct = n[1]; } else this.aK[k] = { k: n[0], c: n[1], k1: n[0], c1: n[1], kt: n[0], ct: n[1] }; }
+  if (m.L) au.put(m.L, this.f, this.sr);
+  this.auSet();
+};
+// which knobs a lane or mod holds; one that let go leaves ringing notes at the hand's value
+Core.prototype.auSet = function () {
+  const m = this.au.m;
+  for (let i = 0; i < 6; i++) { const t = this.T[i]; let b = 0; for (let p = 0; p < 6; p++) if (m.has(t.k[p])) b |= 1 << p;
+    const off = t.an & ~b; t.an = b;
+    if (off) for (const V of this.vs) if (V.i === i) for (let p = 0; p < 6; p++) if (off >> p & 1 && V.lkF[p] > this.f) { const q = this.aK[t.k[p]], P = V.P[PAR_IDS[p]], v = AMAP[p](this.aB[t.k[p]] * q.kt + q.ct); if (V.lkF[p] === Infinity) P.settle(v); else P.set(v, this.f); } }
+  let x = 0; for (let p = 0; p < 4; p++) if (m.has(XKEY[p])) x |= 1 << p;
+  const off = this.aX & ~x, F = this.fxT; this.aX = x;
+  if (off && F) { if (off & 2) this.fbG.t = F.fb; if (off & 4) this.toneF.t = F.tone; if (off & 8) this.compSet(F.c); }
+};
+Core.prototype.compSet = function (c) { this.comp.set(-4 - c * 26, 1.5 + c * 6); this.mk.t = 1 + c * .9; };
+// a knob at frame f, scenes included
+Core.prototype.auAt = function (k, f, o) { const q = this.aK[k], x = clamp((o - this.f) / 128, 0, 1); return this.au.at(k, f) * (q.k + (q.k1 - q.k) * x) + q.c + (q.c1 - q.c) * x; };
+// once a block. The echo's feedback and tone glide over 30 ms: read that much ahead, so a ramp is on time
+Core.prototype.auBlk = function (f0) {
+  const sr = this.sr, lag = this.lean ? 0 : OS_LAT;
+  this.au.tick(f0 - 128); this.auSet();
+  const g = 1 - Math.exp(-128 / (.025 * sr)); for (const k in this.aK) { const q = this.aK[k]; q.k = q.k1; q.c = q.c1; if (q.k !== q.kt || q.c !== q.ct) { q.k1 += (q.kt - q.k1) * g; q.c1 += (q.ct - q.c1) * g; if (Math.abs(q.k1 - q.kt) < 1e-5) q.k1 = q.kt; if (Math.abs(q.c1 - q.ct) < 1e-3) q.c1 = q.ct; } }
+  const x = this.aX, ld = .03 * sr;
+  if (x & 2) this.fbG.t = clamp(this.auAt('dfb', f0 - lag + ld, f0), 0, 127) / 127 * .9;
+  if (x & 4) this.toneF.t = cutHz(50 + clamp(this.auAt('dtone', f0 - lag + ld, f0), 0, 127) * .6);
+  if (x & 8) this.compSet(clamp(this.auAt('comp', f0 - 2 * lag, f0), 0, 127) / 127);
+};
+/* lay a knob the rack plays over a voice's own timeline, 16 frames at a time with straight lines between. sh: how far that timeline runs
+   ahead of the sound, lag: how late the sound is here. False when it isn't played, or this voice has its own value (a step's lock, its LFO) */
+Core.prototype.over = function (V, p, dst, F0, n, sh, lag) {
+  const t = this.T[V.i]; if (!(t.an >> p & 1)) return false;
+  const m = Math.min(n, Math.ceil(V.lkF[p] - F0 - sh)); if (m <= 0) return false;
+  const k = t.k[p], map = AMAP[p]; let a = map(this.auAt(k, F0 - lag, F0));
+  for (let s = 0; s < m;) { const e = Math.min(m, s + 16), b = map(this.auAt(k, F0 + e - lag, F0 + e)), d = (b - a) / (e - s); for (let j = s; j < e; j++) dst[j] = a + d * (j - s); a = b; s = e; }
+  return true;
+};
+
 /* a voice: { id, i, t, m, p, att, drv, vel, cut, res, lvl, pan, dly, rev, sl: { sec, from: {id: value} } | null,
-   lfo: { dest, c: [values], d: seconds } | null }   (mix values already in audio units) */
+   lfo: { dest, c: [values], d: seconds } | null, own: bits in PAR_IDS' order the step or its LFO holds }   (mix values already in audio units) */
 Core.prototype.voice = function (m) {
   const sr = this.sr, e = m.t * sr, st = Math.ceil(e);   // exactly as the browser rounds a start time (no tolerance)
   const V = { id: m.id, i: m.i, st: Math.max(st, 0), n: 0 };
@@ -588,6 +644,7 @@ Core.prototype.voice = function (m) {
   if (m.sl && m.sl.sec > 0) { const tc = m.sl.sec / 4 * sr, now = { cutoff: m.cut, reso: m.res, level: m.lvl, pan: m.pan, delay: m.dly, reverb: m.rev };
     for (const id of PAR_IDS) { const from = m.sl.from[id]; if (from === undefined || id === lfoTo || from === now[id]) continue; V.P[id].set(from, e).tgt(now[id], e, tc); } }
   if (m.lfo && V.P[lfoTo]) V.P[lfoTo].curve(m.lfo.c, e, d * sr);
+  V.lkF = [0, 1, 2, 3, 4, 5].map(p => (m.own >> p & 1 ? -1 : Infinity));   // from this frame on the voice's own value stays in charge of a knob the rack plays
   this.byId.set(V.id, V);
   const q = this.pend; let k = q.length; while (k > 0 && q[k - 1].st > V.st) k--; q.splice(k, 0, V);
   return V;
@@ -596,12 +653,15 @@ Core.prototype.msg = function (m) {
   const sr = this.sr;
   switch (m.c) {
     case 'v': this.voice(m); break;
-    case 'lk': { const V = this.byId.get(m.id); if (!V) break; const F = m.t * sr, tc = m.tc * sr; for (const id in m.vals) if (V.P[id]) V.P[id].tgt(m.vals[id], F, tc); break; }
+    case 'lk': { const V = this.byId.get(m.id); if (!V) break; const F = m.t * sr, tc = m.tc * sr; for (const id in m.vals) if (V.P[id]) {
+      if (m.own) { const p = PAR_IDS.indexOf(id), k = this.T[V.i].k[p]; if (this.T[V.i].an >> p & 1 && V.lkF[p] > F) V.P[id].set(AMAP[p](this.auAt(k, F - (p > 1 && !this.lean ? 128 : 0), this.f)), F); V.lkF[p] = Math.min(V.lkF[p], F); }   // glides on from where the lane had it
+      V.P[id].tgt(m.vals[id], F, tc); } break; }
     case 'ch': { const V = this.byId.get(m.id); if (!V) break; const F = m.t * sr; V.vca.hold(F); V.vca.tgt(0, F, .004 * sr); V.endF = Math.min(V.endF, Math.ceil((m.t + .04) * sr) + 128); V.cut = Math.ceil((m.t + .04) * sr); break; }
     case 'k': { const V = this.byId.get(m.id); if (!V) break; this.byId.delete(m.id); let j = this.pend.indexOf(V); if (j >= 0) this.pend.splice(j, 1); j = this.vs.indexOf(V); if (j >= 0) this.vs.splice(j, 1); break; }
     case 'fx': this.fx(m.fx, m.imm); break;
     case 'sw': this.sweep(m.s, m.imm); break;
     case 'g': this.gate(m.i, m.on, m.imm); break;
+    case 'au': this.auMsg(m); break;
     case 'lean': this.lean = !!m.on; break;
     case 'vsh': this.vsh = m.v; break;   // tests only
     case 'sup': this.xd = !!m.xd; if (!!m.bare !== this.bare) { this.bare = !!m.bare; this.comp.settle(); } break;
@@ -612,6 +672,7 @@ Core.prototype.msg = function (m) {
 Core.prototype.process = function (inL, inR, outL, outR, sL, sR, n, xL, xR) {
   const f0 = this.f, sr = this.sr, B = this.B, X = this.X, lean = this.lean;
   const bl = B.bl, br = B.br, dl = B.dl, dr = B.dr, rl = B.rl, rr = B.rr;
+  if (this.au && this.au.m.size) this.auBlk(f0);
   bl.fill(0, 0, n); br.fill(0, 0, n); dl.fill(0, 0, n); dr.fill(0, 0, n); rl.fill(0, 0, n); rr.fill(0, 0, n);
   while (this.pend.length && this.pend[0].st < f0 + n) { const V = this.pend.shift(); if (V.st < f0) V.st = f0; this.vs.push(V); }
   let any = false, dAny = false, rAny = false;
@@ -622,15 +683,16 @@ Core.prototype.process = function (inL, inR, outL, outR, sL, sR, n, xL, xR) {
     if (cnt <= 0) { this.vs.splice(v, 1); v--; this.byId.delete(V.id); continue; }
     any = true; const F0 = f0 + j, tr = T[V.i]; tr.hot = true;
     if (V.cut != null && F0 >= V.cut) X.fill(0, 0, cnt); else { render(this, V, X, cnt, V.n, F0); if (V.cut != null && F0 + cnt > V.cut) X.fill(0, V.cut - F0, cnt); }
-    V.flt.run(X, cnt, F0, this.S, this.S5);
+    V.flt.run(X, cnt, F0, this.S, this.S5, tr.an & 3 ? this : null, V);
     if (V.shp) { const pg = V.pre, s = V.shp, c = s.c; if (lean) for (let k = 0; k < cnt; k++) X[k] = shapeT(c, X[k] * pg); else s.block(X, cnt, pg); }
     else if (!lean) { const a = V.al; for (let k = 0; k < cnt; k++) X[k] = a.run(X[k]); }
     /* The old graph's VCA, level, pan and sends sat after the voice's 128-frame shaper delay, so their automation ran
        128 frames ahead of the sound (an attack ramp started 2.9 ms early, a choke cut 2.9 ms early). The sound here is
        only OS_LAT late, so these timelines lead by the rest. Lean had no delay there, and has none here. */
     const G = this.G, Lv = this.Lv, Pn = this.Pn, Ds = this.Ds, Rs = this.Rs, Fm = F0 + (lean ? 0 : this.vsh);
-    V.vca.fill(G, Fm, cnt); V.P.level.fill(Lv, Fm, cnt); const pm = V.P.pan.fill(Pn, Fm, cnt);
-    const dm = V.P.delay.fill(Ds, Fm, cnt), rm = V.P.reverb.fill(Rs, Fm, cnt);
+    V.vca.fill(G, Fm, cnt); V.P.level.fill(Lv, Fm, cnt); let pm = V.P.pan.fill(Pn, Fm, cnt);
+    let dm = V.P.delay.fill(Ds, Fm, cnt), rm = V.P.reverb.fill(Rs, Fm, cnt);
+    if (tr.an & 60) { const sh = Fm - F0, lg = lean ? 0 : OS_LAT; this.over(V, 2, Lv, F0, cnt, sh, lg); if (this.over(V, 3, Pn, F0, cnt, sh, lg)) pm = true; if (this.over(V, 4, Ds, F0, cnt, sh, lg)) dm = true; if (this.over(V, 5, Rs, F0, cnt, sh, lg)) rm = true; }
     const hasD = dm || Ds[0] !== 0, hasR = rm || Rs[0] !== 0;
     let gl0 = 0, gr0 = 0; if (!pm) { const x = (Pn[0] + 1) / 2; gl0 = Math.cos(x * Math.PI / 2); gr0 = Math.sin(x * Math.PI / 2); }
     const oL = tr.dl, oR = tr.dr, sl = tr.sl, srr = tr.sr, ql = tr.rl, qr = tr.rr;
@@ -704,7 +766,9 @@ Core.prototype.process = function (inL, inR, outL, outR, sL, sR, n, xL, xR) {
   // DJ filter (coefficients every 8 samples while it moves)
   const w = this.sw, moving = w.lf !== w.lfT || w.hf !== w.hfT || w.lq !== w.lqT || w.hq !== w.hqT;
   const dI = this.dIn, dO = this.dOut, shp = this.shp, c = this.curve;
-  if (moving) for (let k = 0; k < n; k += 8) { const a = Math.pow(this.mfm, 8), b = Math.pow(this.mqm, 8);
+  if (this.aX & 1) for (let k = 0; k < n; k += 8) { sweepOf(clamp(this.auAt('dj', f0 + k - (lean ? 0 : OS_LAT), f0 + k), -64, 63), w); this.swSet();
+      dj2(this.hp[0], this.lp[0], bl, k, Math.min(n, k + 8)); dj2(this.hp[1], this.lp[1], br, k, Math.min(n, k + 8)); }
+  else if (moving) for (let k = 0; k < n; k += 8) { const a = Math.pow(this.mfm, 8), b = Math.pow(this.mqm, 8);
       w.lf = w.lfT + (w.lf - w.lfT) * a; w.hf = w.hfT + (w.hf - w.hfT) * a; w.lq = w.lqT + (w.lq - w.lqT) * b; w.hq = w.hqT + (w.hq - w.hqT) * b;
       if (Math.abs(w.lf - w.lfT) < .01) w.lf = w.lfT; if (Math.abs(w.hf - w.hfT) < .001) w.hf = w.hfT; if (Math.abs(w.lq - w.lqT) < 1e-5) w.lq = w.lqT; if (Math.abs(w.hq - w.hqT) < 1e-5) w.hq = w.hqT;
       this.swSet(); dj2(this.hp[0], this.lp[0], bl, k, Math.min(n, k + 8)); dj2(this.hp[1], this.lp[1], br, k, Math.min(n, k + 8)); }
@@ -729,7 +793,7 @@ Core.prototype.process = function (inL, inR, outL, outR, sL, sR, n, xL, xR) {
 };
 Core.prototype.busy = function () { return this.pend.length > 0 || this.vs.length > 0 || this.mHot > 0; };
 
-return { Core, dur, driveCurve, OS_LAT, MACH, PAR_IDS, waveSet, sineSet, fft, Par, Osc, Bq, bqSet, LP, HP, BP };
+return { Core, dur, driveCurve, OS_LAT, MACH, PAR_IDS, sweepOf, waveSet, sineSet, fft, Par, Osc, Bq, bqSet, LP, HP, BP };
 })();
 
 /* ---------- the worklet ---------- */

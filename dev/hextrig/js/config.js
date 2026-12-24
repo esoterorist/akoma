@@ -30,7 +30,11 @@ window.HX = window.HX || {};
     mtof: m => 440 * Math.pow(2, (m - 69) / 12),
     noteName: m => NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1),
     cutoffHz: v => 30 * Math.pow(18000 / 30, v / 127),
-    hz: f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + 'k' : Math.round(f) + ''),
+    hz: f => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + ' kHz' : Math.round(f) + ' Hz'),
+    sec: s => (s >= 0.9995 ? s.toFixed(2) + ' s' : (s * 1000).toFixed(s < 0.00995 ? 1 : 0) + ' ms'),
+    db: g => { if (g < 1e-4) return '−∞ dB'; const d = Math.round(200 * Math.log10(g)) / 10; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(1) + ' dB'; },
+    // gain of a quiet sound through a drive curve (tanh(kx)/tanh(k), as in core.js), amount 0..1
+    drv: a => { const k = 1 + Math.round(a * 32) / 32 * 14; return k / Math.tanh(k); },
   };
   const U = HX.util;
 
@@ -124,15 +128,15 @@ window.HX = window.HX || {};
     { id: 'sweep',   page: 'syn', label: 'SWEEP',   min: 0, max: 127, def: 32, lfo: 'trig' },
     { id: 'contour', page: 'syn', label: 'CONTOUR', min: 0, max: 127, def: 32, lfo: 'trig' },
 
-    { id: 'level',   page: 'amp', label: 'LEVEL',   min: 0, max: 127, def: 96, lfo: 'cont' },
-    { id: 'attack',  page: 'amp', label: 'ATTACK',  min: 0, max: 127, def: 0, lfo: 'trig' },
-    { id: 'drive',   page: 'amp', label: 'DRIVE',   min: 0, max: 127, def: 0, lfo: 'trig' },
+    { id: 'level',   page: 'amp', label: 'LEVEL',   min: 0, max: 127, def: 96, fmt: v => U.db(v / 100 * v / 100), lfo: 'cont' },
+    { id: 'attack',  page: 'amp', label: 'ATTACK',  min: 0, max: 127, def: 0, fmt: v => { const s = v / 127 * v / 127 * 1.5; return s > 0.002 ? U.sec(s) : 'OFF'; }, lfo: 'trig' },
+    { id: 'drive',   page: 'amp', label: 'DRIVE',   min: 0, max: 127, def: 0, fmt: v => (v > 1 ? U.db((1 + v / 127 * 1.2) * U.drv(v / 127)) : 'OFF'), lfo: 'trig' },
     { id: 'pan',     page: 'amp', label: 'PAN',     min: -64, max: 63, def: 0, fmt: fmt.pan, bipolar: true, lfo: 'cont' },
-    { id: 'delay',   page: 'amp', label: 'DELAY',   min: 0, max: 127, def: 0, lfo: 'cont' },
-    { id: 'reverb',  page: 'amp', label: 'REVERB',  min: 0, max: 127, def: 0, lfo: 'cont' },
+    { id: 'delay',   page: 'amp', label: 'DELAY',   min: 0, max: 127, def: 0, fmt: v => U.db(v / 127 * v / 127), lfo: 'cont' },
+    { id: 'reverb',  page: 'amp', label: 'REVERB',  min: 0, max: 127, def: 0, fmt: v => U.db(v / 127 * v / 127), lfo: 'cont' },
 
     { id: 'cutoff',  page: 'mod', label: 'CUTOFF',  min: 0, max: 127, def: 127, fmt: v => U.hz(U.cutoffHz(v)), lfo: 'cont' },
-    { id: 'reso',    page: 'mod', label: 'RESO',    min: 0, max: 127, def: 0, lfo: 'cont' },
+    { id: 'reso',    page: 'mod', label: 'RESO',    min: 0, max: 127, def: 0, fmt: v => (0.5 + v / 127 * v / 127 * 16).toFixed(1) + ' dB', lfo: 'cont' },
     enumP({ id: 'lfoRate', page: 'mod', label: 'LFO RATE', def: 2 }, HX.LFO_RATES.map(r => r.label)),
     enumP({ id: 'lfoWave', page: 'mod', label: 'LFO WAVE', def: 0 }, HX.LFO_WAVES),
     enumP({ id: 'lfoDest', page: 'mod', label: 'LFO DEST', def: 7 }, HX.LFO_DESTS.map(d => d.toUpperCase())),
@@ -165,7 +169,7 @@ window.HX = window.HX || {};
     enumP({ id: 'change', label: 'PAT CHANGE', def: 0, hint: 'when a queued pattern starts' }, HX.CHANGE_MODES.map(m => m.label)),
     enumP({ id: 'swingGrid', label: 'SWING GRID', def: 0, hint: 'which notes swing' }, ['1/16', '1/8']),
     enumP({ id: 'metro', label: 'METRONOME', def: 0 }, ['OFF', 'ON', 'REC ONLY']),
-    { id: 'metroLevel', label: 'CLICK LEVEL', min: 0, max: 127, def: 70, fmt: fmt.int },
+    { id: 'metroLevel', label: 'CLICK LEVEL', min: 0, max: 127, def: 70, fmt: v => U.db(0.5 * v / 127) },
     enumP({ id: 'countIn', label: 'COUNT-IN', def: 1, hint: 'before recording from stop' }, ['OFF', '1 BAR', '2 BARS']),
     { id: 'recQuant', label: 'REC QUANT', min: 0, max: 100, def: 100, fmt: fmt.pct, hint: 'below 100% keeps your feel as micro timing' },
     enumP({ id: 'sync', label: 'CLOCK', def: 0, hint: 'external = follow MIDI clock' }, ['INTERNAL', 'MIDI IN']),
@@ -192,14 +196,14 @@ window.HX = window.HX || {};
   /* ---------- master FX (FX popover) ---------- */
   HX.FX_PARAMS = [
     enumP({ id: 'dlyTime', tab: 'FX', label: 'DLY TIME', def: 4 }, HX.DELAY_DIVS.map(d => d.label)),
-    { id: 'dlyFb',   tab: 'FX', label: 'DLY FDBK',  min: 0, max: 127, def: 64, fmt: fmt.int },
-    { id: 'dlyTone', tab: 'FX', label: 'DLY TONE',  min: 0, max: 127, def: 70, fmt: fmt.int },
-    { id: 'revSize', tab: 'FX', label: 'REV SIZE',  min: 0, max: 127, def: 76, fmt: fmt.int },
-    { id: 'revTone', tab: 'FX', label: 'REV TONE',  min: 0, max: 127, def: 60, fmt: fmt.int },
+    { id: 'dlyFb',   tab: 'FX', label: 'DLY FDBK',  min: 0, max: 127, def: 64, fmt: v => Math.round(v / 127 * 90) + '%' },
+    { id: 'dlyTone', tab: 'FX', label: 'DLY TONE',  min: 0, max: 127, def: 70, fmt: v => U.hz(U.cutoffHz(50 + v * 0.6)) },
+    { id: 'revSize', tab: 'FX', label: 'REV SIZE',  min: 0, max: 127, def: 76, fmt: v => (0.5 + v / 127 * 5.5).toFixed(2) + ' s' },
+    { id: 'revTone', tab: 'FX', label: 'REV TONE',  min: 0, max: 127, def: 60, fmt: v => U.hz(U.cutoffHz(60 + v * 0.53)) },
     { id: 'revPre',  tab: 'FX', label: 'REV PRE',   min: 0, max: 127, def: 10, fmt: v => Math.round(v / 127 * 250) + ' ms' },
-    { id: 'mDrive',  tab: 'MASTER', label: 'DRIVE',  min: 0, max: 127, def: 18, fmt: fmt.int },
-    { id: 'comp',    tab: 'MASTER', label: 'COMP',   min: 0, max: 127, def: 44, fmt: fmt.int },
-    { id: 'volume',  tab: 'MASTER', label: 'VOLUME', min: 0, max: 127, def: 100, fmt: fmt.int },
+    { id: 'mDrive',  tab: 'MASTER', label: 'DRIVE',  min: 0, max: 127, def: 18, fmt: v => U.db((1 + v / 127 * 1.5) * U.drv(v / 254) / (1 + v / 127 * 0.9)) },
+    { id: 'comp',    tab: 'MASTER', label: 'COMP',   min: 0, max: 127, def: 44, fmt: v => '−' + (4 + v / 127 * 26).toFixed(1) + ' dB' },
+    { id: 'volume',  tab: 'MASTER', label: 'VOLUME', min: 0, max: 127, def: 100, fmt: v => U.db(v / 100 * v / 100 * 0.88) },
   ];
 
   /* ---------- LFO waveforms ----------
