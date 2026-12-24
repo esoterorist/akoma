@@ -711,7 +711,7 @@ const PRESETS=[
 const RACKED=!!window.RACK,LS=RACKED?'hwd01.rack.v1':'hwd01.v1';
 const defP=()=>JSON.parse(JSON.stringify(ENG.DEF));
 const KEEP=['mode','note','hz','gate','div','gl','hold'];
-function fix(P){if(!['note','fixed'].includes(P.mode))P.mode='note';if(!['drone','notes','clock'].includes(P.gate))P.gate='notes';
+function fix(P){if(!['note','fixed'].includes(P.mode))P.mode='note';if(!['seq','drone','notes','clock'].includes(P.gate))P.gate='notes';
   for(const k in ENG.DEF){const d=ENG.DEF[k];if(typeof d==='number'&&!isFinite(+P[k]))P[k]=d;else if(typeof d==='string'&&typeof P[k]!=='string')P[k]=d}return P}
 const subFix=o=>{if(o&&typeof o==='object'&&o.subDv==null&&o.subOct===2)o.subDv=4;return o};
 function load(){const d={bpm:124,oct:3,view:'wave',name:'Init',user:Array(8).fill(null),P:defP(),sq:null};
