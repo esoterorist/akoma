@@ -476,7 +476,7 @@ function decode(ctx,ab){ return new Promise((res,rej)=>{ const p=ctx.decodeAudio
 async function loadFiles(files){ const a=audio(); let i=S.sel, n=0;
   for(const f of files){ if(i>15) break; try{ const buf=await decode(a.ctx,await f.arrayBuffer()); S.pads[i]=mkPad(cleanName(f.name),buf); drawPad(i); i++; n++; }
     catch(e){ toast("Can't read "+f.name); } }
-  if(n){ toast(n>1?`${n} samples → pads ${S.sel+1}–${S.sel+n}`:'Loaded'); refreshSample(); renderSeq(); renderPads(); } }
+  if(n){ saveNow(); toast(n>1?`${n} samples → pads ${S.sel+1}–${S.sel+n}`:'Loaded'); refreshSample(); renderSeq(); renderPads(); } }
 $('#file').addEventListener('change',e=>{ const f=[...e.target.files]; e.target.value=''; if(f.length) loadFiles(f); });
 const openFile=()=>$('#file').click();
 let dragN=0;
@@ -649,7 +649,7 @@ async function split(){ const p=S.pads[S.sel]; if(!p||!p.buf||!canSplit()) retur
   const start=Math.min(S.sel,12);
   out.stems.forEach((s,k)=>{ const b=a.ctx.createBuffer(2,src.length,src.sampleRate); b.copyToChannel(s.L,0); b.copyToChannel(s.R,1);
     S.pads[start+k]=mkPad(`${base} ${LAB[k]}`.slice(0,24),b,{st:p.st,en:p.en,snd:p.snd}); drawPad(start+k); });
-  select(start); renderPads(); toast(`4 stems → pads ${start+1}–${start+4}`); }
+  saveNow(); select(start); renderPads(); toast(`4 stems → pads ${start+1}–${start+4}`); }
 $('#s-split').addEventListener('click',split);
 /* waveform drag */
 (function(){ const w=$('#wave'); let drag=null;
@@ -692,7 +692,7 @@ function renderFdots(){ const pt=P(); $$('#fdots i').forEach((d,k)=>{ d.classLis
 function renderTransport(){ $('#t-play').innerHTML=S.playing?STOP:PLAY; $('#t-play').classList.toggle('on',S.playing);
   $('#t-rec').setAttribute('aria-pressed',String(S.rec)); $('#t-met').setAttribute('aria-pressed',String(S.metro));
   const b=S.bpm; $('#bpm').innerHTML=Number.isInteger(b)?String(b):`${Math.floor(b)}<small>.${Math.round((b%1)*10)}</small>`; renderFdots(); }
-function setBpm(v){ S.bpm=clamp(Math.round(v*10)/10,40,240); renderTransport(); fxSync(); }
+function setBpm(v){ S.bpm=clamp(Math.round(v*10)/10,40,240); renderTransport(); fxSync(); saveSoon(); }
 $('#t-play').addEventListener('click',()=>play());
 $('#t-rec').addEventListener('click',()=>{ S.rec=!S.rec; renderTransport(); if(S.rec&&!S.playing) toast('Press play, then tap pads'); });
 $('#t-met').addEventListener('click',()=>{ S.metro=!S.metro; renderTransport(); });
@@ -806,7 +806,7 @@ $('#o-take').addEventListener('click',()=>{ const a=audio(), b=$('#o-take');
   const th=.0012; let s=0, e=len-1; while(s<len&&Math.abs(L[s])<th&&Math.abs(R[s])<th) s++; while(e>s&&Math.abs(L[e])<th&&Math.abs(R[e])<th) e--;
   if(e-s<sr*.05){ toast('Silent take'); return; } s=Math.max(0,s-Math.round(sr*.005)); e=Math.min(len,e+Math.round(sr*.05));
   const buf=newBuf(e-s,2,sr); buf.getChannelData(0).set(L.subarray(s,e)); buf.getChannelData(1).set(R.subarray(s,e));
-  S.takes.push({buf,name:`take${pad2(S.takes.length+1)}`}); renderTakes(); });
+  S.takes.push({buf,name:`take${pad2(S.takes.length+1)}`}); saveNow(); renderTakes(); });
 let takeSrc=null;
 function renderTakes(){ const h=$('#takes'); h.innerHTML='';
   S.takes.forEach((tk,k)=>{ const r=document.createElement('div'); r.className='tk'; r.innerHTML=`<b>${tk.name.toUpperCase()} ${tk.buf.duration.toFixed(1)}s</b>`;
@@ -825,14 +825,64 @@ addEventListener('keydown',e=>{ if(e.repeat||e.metaKey||e.ctrlKey||e.target.tagN
 /* ================================================= frame loop */
 function frame(){
   if(A&&S.playing){ const now=A.ctx.currentTime; let ch=false;
-    while(pending.length&&pending[0].t<=now){ const ev=pending.shift(); if(ev.pat){ renderPats(); if(S.view>=P().len) S.view=0; ch=true; continue; } S.ph=ev.idx; S.phT=ev.t; ev.hits.forEach(flash); ch=true; }
+    while(pending.length&&pending[0].t<=now){ const ev=pending.shift(); if(ev.pat){ saveSoon(); renderPats(); if(S.view>=P().len) S.view=0; ch=true; continue; } S.ph=ev.idx; S.phT=ev.t; ev.hits.forEach(flash); ch=true; }
     if(ch&&S.page==='seq') renderSeq(); else if(ch) renderFdots(); }
   if(S.page==='sample'&&S.wv&&A&&A.ctx.currentTime-S.wv.t<S.wv.dur+.05) drawWave();
   requestAnimationFrame(frame); }
 
+/* ================================================= saving
+   Settings, patterns and pads go to localStorage; the samples behind the pads and the resampled takes go to IndexedDB, each once
+   however many pads (chops) play it. The factory sounds are made again at every start, so they are saved by name only.
+   A sample that is not back yet, or could not be read, keeps its pad's place in the save (LOST): nothing is dropped by saving early. */
+const LSK=window.RACK?'ftf.rack.v1':'ftf.v1', DBN=window.RACK?'ftf-rack':'ftf';
+const BID=new WeakMap(), HAVE=new Set(), LOST=Array(16).fill(null); let lostTakes=[];
+let saveT=0, lastSave='', smpReady=Promise.resolve(), smpQ=Promise.resolve(), idSeq=0;
+const bufId=b=>{ let id=BID.get(b); if(!id){ id='s'+Date.now().toString(36)+(idSeq++).toString(36)+Math.random().toString(36).slice(2,6); BID.set(b,id); } return id; };
+function dbOpen(){ return new Promise((res,rej)=>{ const q=indexedDB.open(DBN,1);
+  q.onupgradeneeded=()=>{ if(!q.result.objectStoreNames.contains('smp')) q.result.createObjectStore('smp'); };
+  q.onsuccess=()=>{ const d=q.result; d.onversionchange=()=>d.close(); res(d); }; q.onerror=()=>rej(q.error); q.onblocked=()=>rej(new Error('blocked')); }); }
+async function dbDo(mode,fn){ const d=await dbOpen(); try{ return await new Promise((res,rej)=>{ const t=d.transaction('smp',mode); let q=fn(t.objectStore('smp'));
+  t.oncomplete=()=>res(q&&q.result); t.onerror=t.onabort=()=>rej(t.error||new Error('aborted')); }); } finally{ d.close(); } }
+const packPad=p=>({name:p.name,id:bufId(p.buf),srcName:p.src.name,st:p.st,en:p.en,tune:p.tune,lvl:p.lvl,dec:p.dec,cut:p.cut,pan:p.pan,snd:p.snd,rev:!!p.rev});
+function packState(){ return JSON.stringify({v:1,bpm:S.bpm,swing:S.swing,metro:S.metro,sel:S.sel,pat:S.next!=null&&!S.playing?S.next:S.pat,mute:[...S.mute],solo:[...S.solo],fx:S.fx,exp:S.exp,
+  pads:S.pads.map((p,i)=>p?packPad(p):LOST[i]),pats:S.pats,takes:S.takes.map(t=>({name:t.name,id:bufId(t.buf)})).concat(lostTakes)}); }
+// samples first (they take longer), then the settings, then the samples nothing uses any more
+function saveNow(){ clearTimeout(saveT); saveT=0; const live=new Map();
+  for(const b of S.pads.map(p=>p&&p.buf).concat(S.takes.map(t=>t.buf))) if(b) live.set(bufId(b),b);
+  for(const [id,b] of live) if(!id.startsWith('demo:')&&!HAVE.has(id)){ HAVE.add(id);
+    const v={sr:b.sampleRate,ch:[...Array(b.numberOfChannels)].map((_,c)=>b.getChannelData(c))};
+    smpQ=smpQ.then(()=>dbDo('readwrite',o=>o.put(v,id))).catch(()=>{ HAVE.delete(id); toast("Storage full: a sample won't be kept"); }); }
+  const j=packState(); if(j!==lastSave) try{ localStorage.setItem(LSK,j); lastSave=j; }catch(e){ return; }
+  const keep=new Set([...live.keys(),...LOST.filter(Boolean).map(p=>p.id),...lostTakes.map(t=>t.id)]);
+  for(const id of [...HAVE]) if(!keep.has(id)){ HAVE.delete(id); smpQ=smpQ.then(()=>dbDo('readwrite',o=>o.delete(id))).catch(()=>{}); } }
+function saveSoon(){ clearTimeout(saveT); saveT=setTimeout(saveNow,400); }
+function restore(){ let j=null; try{ j=JSON.parse(localStorage.getItem(LSK)||'null'); }catch(e){} if(!j||typeof j!=='object'||!Array.isArray(j.pads)||!Array.isArray(j.pats)) return;
+  const num=(v,a,b,d)=>Number.isFinite(v)?clamp(v,a,b):d, int=(v,a,b,d)=>Math.round(num(v,a,b,d)), set=v=>new Set((Array.isArray(v)?v:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<16)), str=(v,d)=>typeof v==='string'&&v?v.slice(0,40):d, sid=v=>typeof v==='string'&&v;
+  S.bpm=num(j.bpm,40,240,S.bpm); S.swing=int(j.swing,50,75,S.swing); S.metro=!!j.metro; S.sel=int(j.sel,0,15,0); S.pat=int(j.pat,0,3,0); S.mute=set(j.mute); S.solo=set(j.solo);
+  const fx=j.fx||{}, ex=j.exp||{}; for(const k in S.fx) S.fx[k]=k==='time'?int(fx[k],0,ECHO_T.length-1,S.fx[k]):num(fx[k],0,1,S.fx[k]);
+  S.exp={bits:ex.bits===16?16:24,fx:ex.fx!==false,norm:!!ex.norm,loops:[1,2,4].includes(ex.loops)?ex.loops:1};
+  S.pats=S.pats.map((_,k)=>{ const q=j.pats[k]||{}, p=newPat(int(q.len,1,4,2)); (Array.isArray(q.tr)?q.tr:[]).slice(0,16).forEach((r,i)=>{ if(Array.isArray(r)) r.slice(0,32).forEach((x,c)=>{
+    if(x&&typeof x==='object') p.tr[i][c]={v:num(x.v,.05,1,1),p:num(x.p,0,1,1),t:int(x.t,-24,24,0),r:int(x.r,1,4,1)}; }); }); return p; });
+  const demo={}; for(const p of S.pads) if(p) demo[bufId(p.buf)]=p.buf;
+  const mk=(q,buf)=>{ const st=num(q.st,0,.998,0); return mkPad(str(q.name,'sample'),buf,{st,en:num(q.en,st+.002,1,1),tune:num(q.tune,-24,24,0),lvl:num(q.lvl,0,1,.8),dec:num(q.dec,.05,1,1),cut:num(q.cut,0,1,1),pan:num(q.pan,-1,1,0),snd:num(q.snd,0,1,.1),rev:!!q.rev,src:{buf,name:str(q.srcName,'sample')}}); };
+  for(let i=0;i<16;i++){ const q=j.pads[i]; S.pads[i]=null; if(!q||typeof q!=='object'||!sid(q.id)) continue; if(demo[q.id]) S.pads[i]=mk(q,demo[q.id]); else LOST[i]=q; }
+  lostTakes=(Array.isArray(j.takes)?j.takes:[]).filter(t=>t&&sid(t.id));
+  const want=new Set([...LOST.filter(Boolean),...lostTakes].map(q=>q.id)); if(!want.size) return;
+  smpReady=(async()=>{ const got={}; let bad=0;
+    for(const id of want) try{ const v=await dbDo('readonly',o=>o.get(id)), n=v&&Array.isArray(v.ch)&&v.ch[0]?v.ch[0].length:0; if(!n){ bad++; continue; }
+      const b=newBuf(n,v.ch.length,v.sr); v.ch.forEach((d,c)=>b.copyToChannel(d,c)); BID.set(b,id); HAVE.add(id); got[id]=b; }catch(e){ bad++; }
+    for(let i=0;i<16;i++){ const q=LOST[i]; if(!q||!got[q.id]) continue; LOST[i]=null; if(!S.pads[i]){ S.pads[i]=mk(q,got[q.id]); drawPad(i); } }
+    S.takes=lostTakes.filter(t=>got[t.id]).map(t=>({buf:got[t.id],name:str(t.name,'take')})).concat(S.takes); lostTakes=lostTakes.filter(t=>!got[t.id]);
+    if(!bad) try{ for(const k of await dbDo('readonly',o=>o.getAllKeys())) if(!want.has(k)&&!HAVE.has(k)) await dbDo('readwrite',o=>o.delete(k)); }catch(e){}   // left over from a save cut short
+    if(bad) toast(bad>1?`${bad} samples could not be read`:'A sample could not be read');
+    renderPads(); refreshSample(); renderSeq(); renderTakes(); })(); }
+for(const ev of ['pointerup','pointercancel','click','keyup','input','change']) addEventListener(ev,saveSoon,true);
+addEventListener('pagehide',saveNow);   // also how the rack asks for the last edit before it copies, saves or takes this machine off
+
 /* ================================================= init */
-demoKit(); padEls.forEach((_,i)=>drawPad(i));
-setPage('sample'); renderPads(); renderPats(); renderTransport(); refreshSample(); renderSeq(); renderOut(); renderTakes();
+demoKit(); S.pads.forEach(p=>{ if(p) BID.set(p.buf,'demo:'+p.name); }); restore(); lastSave=packState();
+padEls.forEach((_,i)=>drawPad(i));
+FD.forEach(f=>f.show()); setPage('sample'); renderPads(); renderPats(); renderTransport(); refreshSample(); renderSeq(); renderOut(); renderTakes();
 let rT; addEventListener('resize',()=>{ clearTimeout(rT); rT=setTimeout(()=>{ padEls.forEach((_,i)=>drawPad(i)); setPage(S.page); },80); });
 if(document.fonts) document.fonts.ready.then(()=>{ drawXY(); });
 requestAnimationFrame(frame);
@@ -840,13 +890,13 @@ requestAnimationFrame(frame);
 <script>
 /* rack link: the rack owns the clock and tempo, this machine follows */
 if(window.RACK)RACK.register({
-  prepare(){ audio(); return Promise.resolve(); },
+  prepare(){ audio(); return smpReady; },
   playing:()=>!!S.playing,
   busy:()=>!!S.take,
   getTempo:()=>S.bpm,
   tempo:v=>setBpm(v),
   patterns:()=>({n:4,cur:S.pat,label:i=>'ABCD'[i],used:S.pats.map(p=>p.tr.some(r=>r.some(x=>x)))}),
-  cue(i,t){ i=Math.max(0,Math.min(3,i|0)); if(!S.playing){ S.pat=i; S.next=null; S.view=0; renderPats(); renderSeq(); return; } S.next=null; cue={pat:i,t}; renderPats(); },
+  cue(i,t){ i=Math.max(0,Math.min(3,i|0)); if(!S.playing){ S.pat=i; S.next=null; S.view=0; saveSoon(); renderPats(); renderSeq(); return; } S.next=null; cue={pat:i,t}; renderPats(); },
   start(t0,p,pat){ audio(); if(S.playing){ S.playing=false; tOff(); } if(pat!=null){ S.pat=Math.max(0,Math.min(3,pat|0)); S.next=null; S.view=0; renderPats(); } play(t0); },
   stop(at){ if(!S.playing) return; if(at!=null&&A&&at>A.ctx.currentTime+.02){ stopAt=at; return; } stop(); },
   // note wires: pads are notes 36–51 (pad 1 = 36), out as the sequencer plays them; in, a pad note hits its pad and any

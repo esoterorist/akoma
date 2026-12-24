@@ -1344,7 +1344,7 @@ function newCopy(base, from) {
 }
 /* The machines that keep state or audio in IndexedDB, by base id. rack-client.js names a copy's database <db>@<copy id>.
    pre: only rows under the rack key (Mframadan's database is shared with its standalone page). */
-const CP_IDB = { nkonsonkonson: { db: 'nkn-08-rack', stores: ['kv', 'smp'] }, mframadan: { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' }, matemasie: { db: 'matemasie', stores: ['tape'] } };
+const CP_IDB = { nkonsonkonson: { db: 'nkn-08-rack', stores: ['kv', 'smp'] }, mframadan: { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' }, matemasie: { db: 'matemasie', stores: ['tape'] }, funtunfunefu: { db: 'ftf-rack', stores: ['smp'] } };
 const cpDb = id => { const S = CP_IDB[baseOf(id)]; return S ? (COPY_RE.test(id) ? S.db + '@' + id : S.db) : ''; };
 // Duplicate, for those machines: the copy's database is replaced by the source's rows before the copy loads
 async function copyIdb(from, id) {
@@ -6442,21 +6442,22 @@ function showAdd(sx, sy, atPoint) {
 
 
 /* ---------- sessions: start fresh, save everything to one file, open one ----------
-   A rack session is the patch (ant07.v1) plus what every machine keeps under its rack key, and the two machines
-   that keep audio in IndexedDB: Nkonsonkonson (its own rack database) and Mframadan (reels under its rack key, in a
+   A rack session is the patch (ant07.v1) plus what every machine keeps under its rack key, and the machines
+   that keep audio in IndexedDB, such as Nkonsonkonson and Funtunfunefu (their own rack databases) and Mframadan (reels under its rack key, in a
    database it shares with the standalone page). Standalone machines are never touched.
    Fresh = all of that cleared, then a reload: the default patch, and each machine opens the way it does the first
    time in the rack (blank patterns, factory sounds, nothing latched, frozen or listening). Buffer stays. */
-const SESS_LS = ['ant07.v1', 'ant06.v1', 'dwn09.rack.v1', 'akb03.rack.v1', 'hextrig.project.v1.rack', 'v101.rack', 'ans12.rack.v1', 'nky32.rack.v1', 'hwn-mx.rack.v1', 'mfr64.rack.v1', 'fwh60.rack.v1', 'ayd08.rack.v1', 'sws.rack.v1', 'mms01.rack.v1', 'hwd01.rack.v1', 'mmd02.rack.v1', 'abp67.rack.v1', 'dnk22.rack.v1'];
+const SESS_LS = ['ant07.v1', 'ant06.v1', 'dwn09.rack.v1', 'akb03.rack.v1', 'hextrig.project.v1.rack', 'v101.rack', 'ans12.rack.v1', 'nky32.rack.v1', 'hwn-mx.rack.v1', 'mfr64.rack.v1', 'fwh60.rack.v1', 'ayd08.rack.v1', 'sws.rack.v1', 'mms01.rack.v1', 'hwd01.rack.v1', 'mmd02.rack.v1', 'abp67.rack.v1', 'dnk22.rack.v1', 'ftf.rack.v1'];
 const SESS_IDB = [
   { db: 'nkn-08-rack', stores: ['kv', 'smp'], whole: true },
+  { db: 'ftf-rack', stores: ['smp'], whole: true },   // Funtunfunefu's samples and takes
   { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' },
   { db: 'matemasie', stores: ['tape'], pre: 'mms01.rack.v1.' },   // its 4-track tape (the standalone page's rows stay)
   { db: 'ant07-clips', stores: ['a'], whole: true },   // the Arranger's clip recordings
 ];
 // copies of machines (see copyDef) keep their state under localStorage keys starting 'ant.cp.<id>:' and in databases '<db>@<id>'
 const isCpKey = k => /^ant\.cp\.[a-z0-9]+_[2-9]:/.test(k);
-const CP_DB_RE = /^(nkn-08-rack|mframadan|matemasie)@[a-z0-9]+_[2-9]$/;
+const CP_DB_RE = /^(nkn-08-rack|ftf-rack|mframadan|matemasie)@[a-z0-9]+_[2-9]$/;
 const cpStores = name => { const b = name.split('@')[0]; for (const k in CP_IDB) if (CP_IDB[k].db === b) return CP_IDB[k].stores; return []; };
 async function cpDbNames() {
   const o = new Set(st.copies.map(cpDb).filter(Boolean));
