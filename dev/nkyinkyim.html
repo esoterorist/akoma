@@ -407,7 +407,7 @@ class Engine{
     d.sync=p.sync*6;d.senv=p.senv*6;d.width=.5-p.width*.45;d.mix=p.mix;
     d.vowel=p.vowel*4;d.vmove=p.vmove*4;d.buzz=p.buzz;d.shift=Math.pow(2,(p.shift-.5)*1.2);
     d.tilt=.05+p.tilt*.9;d.odd=p.odd;d.stretch=p.stretch*.05;d.cnt=2+Math.round(p.count*10);
-    d.chord=CHORDS[clamp(Math.round(p.chord*(CHORDS.length-1)),0,CHORDS.length-1)][1];d.det=p.detune*.25;d.spread=p.spread;
+    d.chord=CHORDS[clamp(Math.round(p.chord*(CHORDS.length-1))||0,0,CHORDS.length-1)][1];d.det=p.detune*.25;d.spread=p.spread;
     d.bright=p.bright;d.body=p.body}
   /* ---------- messages ---------- */
   /* rack key: note map from audio time m.at (null = as written). A later map drops any queued at or after it. */
@@ -980,9 +980,34 @@ function defState(){return{v:1,style:0,chaos:25,nudge:35,at:1,lockTempo:false,lo
 function rackFix(I){if(!window.RACK||!I||!I.floor)return I;I.floor.on=!!S.floorOn;if(RACK.linked()){const b=+RACK.bpm();if(b)I.bpm=b}
   /* rack key: while the rack sets the key, every idea (rolled, nudged, from history or a slot) plays in it */
   if(window.RKEY){I.root=RKEY.root;I.sc=RKEY.sc}return I}
+/* what comes back from storage (or a session file) is made whole before anything plays it: missing parts get their defaults, numbers are held to their range */
+const fnum=(v,a,b,d)=>{v=typeof v==='number'?v:typeof v==='string'&&v.trim()?+v:NaN;return Number.isFinite(v)?clamp(v,a,b):d},fint=(v,a,b,d)=>Math.round(fnum(v,a,b,d)),obj=o=>o&&typeof o==='object'&&!Array.isArray(o)?o:{};
+const P_RNG={blip:[-24,36],pan:[-1,1],eng:[0,8,1],ft:[0,4,1],rmode:[0,1,1]};
+const nums=(o,d,R,a,b)=>{const r=Object.assign({},o);for(const k in d){const g=R[k]||[a,b];r[k]=(g[2]?fint:fnum)(o[k],g[0],g[1],d[k])}return r};
+function fixTrack(t,d){t=obj(t);const r=Object.assign({},t);r.L=fint(t.L,1,MAXS,d.L);r.spd=fint(t.spd,0,3,d.spd);const st=Array.isArray(t.st)?t.st:[];
+  r.st=Array.from({length:MAXS},(_,i)=>{const s=st[i];if(!s||typeof s!=='object')return null;const x=Object.assign({},s,{v:fnum(s.v,.05,1,.8),ch:fnum(s.ch,0,100,100)});
+    if(s.rt!=null)x.rt=fint(s.rt,1,8,1);if(s.d!=null)x.d=fint(s.d,-64,64,0);if(s.g!=null)x.g=fnum(s.g,.05,1,.5);if(s.mi!=null)x.mi=fnum(s.mi,-23,23,0);return x});return r}
+function fixIdea(I){if(!I||typeof I!=='object')return null;const D=emptyIdea(),F=obj(I.floor),LS=Array.isArray(I.layers)?I.layers:[];
+  return Object.assign({},I,{bpm:fnum(I.bpm,20,300,D.bpm),swing:fnum(I.swing,50,75,D.swing),root:fint(I.root,0,11,D.root),sc:fint(I.sc,0,SCALES.length-1,D.sc),
+    layers:D.layers.map((d,i)=>{const L=obj(LS[i]),r=fixTrack(L,d);r.role=ROLE[L.role]?L.role:d.role;r.base=fint(L.base,0,108,d.base);r.p=nums(obj(L.p),d.p,P_RNG,0,1);
+      const m=nums(obj(L.m),d.m,{oct:[-3,3,1],dens:[-16,16,1]},-50,50);r.m=m;return r}),
+    floor:Object.assign({},F,{on:F.on!==false,k:fixTrack(F.k,D.floor.k),h:fixTrack(F.h,D.floor.h),kp:nums(obj(F.kp),D.floor.kp,{tune:[-12,12],lvl:[0,1]},0,100),hp:nums(obj(F.hp),D.floor.hp,{lvl:[0,1],pan:[-1,1]},0,100)}),
+    fx:nums(obj(I.fx),D.fx,{dt:[0,DLY.length-1,1]},0,100)})}
+/* the seeds an idea was rolled from; without them (or with some missing) it still plays, and gets the start seed's */
+function fixCode(c,I){const has=c&&typeof c==='object'&&c.g&&typeof c.g==='object',b=rollCode(null,{st:0,ch:25,lock:[0,0,0,0],seed:START_SEED}),C=has?c:{},g=obj(C.g),sty=(v,d)=>fint(v,0,STYLES.length-1,d),sd=(v,d)=>Number.isFinite(v)?v>>>0:d;
+  const r=Object.assign({},C,{g:Object.assign({},g,{st:sty(g.st,b.g.st),ch:fnum(g.ch,0,100,b.g.ch),s:sd(g.s,b.g.s),bpm:fnum(g.bpm,20,300,I?I.bpm:b.g.bpm),root:fint(g.root,0,11,I?I.root:b.g.root),sc:fint(g.sc,0,SCALES.length-1,I?I.sc:b.g.sc),swing:fnum(g.swing,50,75,I?I.swing:b.g.swing)}),
+    L:b.L.map((d,i)=>{const l=obj((Array.isArray(C.L)?C.L:[])[i]);return Object.assign({},l,{st:sty(l.st,d.st),ch:fnum(l.ch,0,100,d.ch),sS:sd(l.sS,d.sS),sR:sd(l.sR,d.sR),sN:sd(l.sN,d.sN),dens:fint(l.dens,-16,16,0)})})});
+  const f=obj(C.F);r.F=Object.assign({},f,{st:sty(f.st,b.F.st),ch:fnum(f.ch,0,100,b.F.ch),s:sd(f.s,b.F.s)});return r}
+/* a history entry or kept slot: seeds without an idea roll it again (same seeds, same idea), an idea without seeds is marked edited, neither = empty */
+function fixEntry(e){if(!e||typeof e!=='object')return null;const has=e.code&&typeof e.code==='object'&&e.code.g;let I=fixIdea(e.I);if(!I&&!has)return null;
+  const code=fixCode(e.code,I);if(!I)I=genIdea(code);else if(!has)for(const L of I.layers)L.ed=true;
+  return Object.assign({},e,{code,I})}
 function fixState(){const d=defState();for(const k in d)if(S[k]==null)S[k]=d[k];
-  S.G=Object.assign(d.G,S.G);S.mix=Object.assign(d.mix,S.mix);S.exp=Object.assign(d.exp,S.exp);S.auto=Object.assign(d.auto,S.auto);
-  S.bank=(S.bank||[]).concat(Array(16).fill(null)).slice(0,16);S.style=clamp(S.style|0,0,STYLES.length-1);
+  S.G=nums(obj(S.G),d.G,{djf:[-50,50],rev:[0,150],dly:[0,150]},0,100);S.mix=Object.assign(d.mix,S.mix);S.exp=Object.assign(d.exp,S.exp);S.auto=Object.assign(d.auto,S.auto);
+  S.bank=(Array.isArray(S.bank)?S.bank:[]).concat(Array(16).fill(null)).slice(0,16).map(b=>{const e=fixEntry(b);if(e){e.hex=hex8(e.code.g.s);e.st=e.code.g.st}return e});S.bankCur=fint(S.bankCur,-1,15,-1);if(!S.bank[S.bankCur])S.bankCur=-1;
+  if(S.I){const e=fixEntry({code:S.code,I:S.I});S.code=e.code;S.I=e.I}
+  {const cur=Array.isArray(S.hist)?S.hist[S.hpos]:null,H=(Array.isArray(S.hist)?S.hist:[]).map(e=>[e,fixEntry(e)]).filter(x=>x[1]);S.hist=H.map(x=>x[1]);const k=H.findIndex(x=>x[0]===cur);S.hpos=k>=0?k:S.hist.length-1}
+  S.style=clamp(S.style|0,0,STYLES.length-1);
   if(!S.code||!S.I){const o={st:0,ch:25,lock:[0,0,0,0],seed:START_SEED};S.code=rollCode(null,o);S.I=genIdea(S.code);S.hist=[{code:clone(S.code),I:S.I,t:'seed'}];S.hpos=0;S.tag='seed'}rackFix(S.I)}
 function save(){clearTimeout(save.t);save.t=setTimeout(()=>{save.t=0;try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},400)}addEventListener('pagehide',()=>{if(save.t){clearTimeout(save.t);save.t=0;try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 function load(){try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.I&&j.code){S=j;fixState();return}}catch(e){}S=defState();fixState()}
@@ -1459,7 +1484,7 @@ if(window.RACK){
       renderIdea();save()},
     // the rack's Arranger: its "patterns" are the 16 kept slots
     patterns:()=>({n:16,cur:S.bankCur,label:i=>String(i+1).padStart(2,'0'),used:Array.from({length:16},(_,i)=>!!S.bank[i]),needUsed:true}),
-    cue(i,t){const b=S.bank[i];if(!b)return;
+    cue(i,t){const b=S.bank[i];if(!b||!b.code||!b.I)return;
       S.hist=S.hist.slice(0,S.hpos+1);S.hist.push({code:clone(b.code),I:clone(b.I),t:'slot'});if(S.hist.length>24)S.hist.shift();S.hpos=S.hist.length-1;
       S.code=clone(b.code);S.I=rackFix(clone(b.I));S.tag='slot';S.bankCur=i;
       if(A.ctx){if(A.playing&&t!=null)send({t:'idea',I:S.I,atT:t});else send({t:'idea',I:S.I,at:0})}
