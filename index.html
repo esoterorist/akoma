@@ -1176,9 +1176,9 @@ function normArr(a) {
     }
     const fo = x.fo && typeof x.fo === 'object' && typeof x.fo.to === 'string' && x.fo.to ? { to: x.fo.to, ch: clamp(Math.round(+x.fo.ch || 0), 0, 100) } : null;
     // key: the section's own key (r root, s scale in KSC; 9 scales), null = the song's
-    const key = x.key && typeof x.key === 'object' ? { r: clamp(Math.round(+x.key.r || 0), 0, 11), s: clamp(Math.round(+x.key.s || 0), 0, 8) } : null;
+    const sk = x.key && typeof x.key === 'object' ? { r: clamp(Math.round(+x.key.r || 0), 0, 11), s: clamp(Math.round(+x.key.s || 0), 0, 8) } : null;
     const au = normAu(x.au);
-    secs.push(Object.assign({ id: uid(x.id), name: String(x.name || 'Section ' + (i + 1)).slice(0, 24), bars: clamp(Math.round(+x.bars || 8), 1, 128), sc: sc.id, fo: fo && fo.ch > 0 ? fo : null, key }, Object.keys(au).length ? { au } : {}));
+    secs.push(Object.assign({ id: uid(x.id), name: String(x.name || 'Section ' + (i + 1)).slice(0, 24), bars: clamp(Math.round(+x.bars || 8), 1, 128), sc: sc.id, fo: fo && fo.ch > 0 ? fo : null, key: sk }, Object.keys(au).length ? { au } : {}));
   });
   for (const x of secs) if (x.fo && x.fo.to !== '*' && !secs.some(y => y.id === x.fo.to)) x.fo = null;
   if (!scenes.length) return null;
