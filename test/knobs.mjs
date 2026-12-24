@@ -4,12 +4,13 @@
 // A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
 import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
 const PORT = process.argv[2] || 8765;
-const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], akoben: [], ananse: [], '101': [] };
+const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], akoben: [], ananse: [], '101': [], nkyinkyim: [] };
 // what a machine needs set up before its knobs can be heard (runs in its page, once): a pattern where note wires alone don't reach a voice
 const PREP = {
   akoben: "{const p=P();for(let i=0;i<16;i++){const o=i%2;p.g[i].g='n';p.p[i]={n:o?7:0,o:o};p.a[i]=!o;p.s[i]=!!o;p.bd[i]=2;p.ch[i]=o?0:2;p.oh[i]=o?2:0}sendPat()}",
   ananse: "{const p=P();for(let i=0;i<16;i++){p.g[i].g='n';p.c[i]=[48,55,60,64];p.v[i]=80}sendPat()}",
   '101': "{for(let i=0;i<16;i++){seq.push([45,57][i%2]);pats[pcur].a.push(i%2);pats[pcur].l.push(0)}Object.assign(P,{mode:2,sub:.4,pulse:.4,vcfMod:.3,echo:.3});vis('mode');send({t:'all',p:P});seqChanged();saveNow()}",
+  nkyinkyim: "{const I=S.I;I.layers.forEach((L,i)=>{L.L=2;L.spd=2;L.base=33+i*12;L.m={tone:0,dec:0,oct:0,dens:0};L.st.fill(null);for(let k=0;k<2;k++)L.st[k]={d:k*(i+1),v:.8,g:.5};Object.assign(L.p,{eng:i===1?0:5,ft:0,cut:.6,res:.2,fenv:.2,att:0,dec:.6,blip:0,glide:0,drv:.1,crush:0,rev:.4,dly:.4,duck:.4,pan:0,sync:.3,senv:.3,width:.3,mix:.5,harm:.4,sub:.4,lvl:.6})});const F=I.floor;F.on=true;for(const t of[F.k,F.h]){t.L=2;t.spd=2;t.st.fill(null)}F.k.st[0]={v:.8};F.h.st[1]={v:.8};Object.assign(I.fx,{dt:2,df:50});sendAll();renderIdea();save()}",
 };
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
