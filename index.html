@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><script>try{var t=localStorage.getItem("ant.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><script>try{var t=localStorage.getItem("ant.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script><link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAABlBMVEUNDQz/yDrQCGEBAAAAF0lEQVR42mNgGAUogBENjCoY2QpGOAAAFD4BAX8PtlQAAAAASUVORK5CYII="></head><body>
 <title>Akoma Ntoaso</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -960,6 +960,8 @@ st.bpm = clamp(+st.bpm || 124, 40, 240);
 // levels from a saved patch or a session file: numbers in their range, or the default (a string or a huge value would throw in
 // the audio graph or blast the speakers)
 const num01 = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, 0, 1) : d);
+// a switch from a file: "false", "0" and "off" written as text mean off, not on
+const swOf = (v, d) => (typeof v === 'string' ? !/^(false|0|off|no|)$/i.test(v.trim()) : v == null ? d : !!v);
 st.master = num01(st.master, 0.8);
 if (!st.ch || typeof st.ch !== 'object' || Array.isArray(st.ch)) st.ch = {};
 if (!st.bus || typeof st.bus !== 'object' || Array.isArray(st.bus)) st.bus = {};
@@ -974,7 +976,10 @@ if (!Array.isArray(st.wires)) st.wires = [];
 { const seen = new Set(); st.wires = st.wires.filter(w => { if (!w || !st.nodes[w.a] || !st.nodes[w.b] || !canWire(w.a, w.b, w.k)) return false; if (w.k === 'mod') { if (typeof w.p !== 'string' || !modKeysOf(w.b).includes(w.p)) return false; w.d = clamp(+w.d || 0, -1, 1); } else if (w.k !== 'key' && w.k !== 'note' && w.k !== 'plug') delete w.k; const k = w.a + '>' + w.b + (w.k ? '#' + w.k + (w.p || '') : ''); if (seen.has(k)) return false; seen.add(k); return true; }); }
 if (!st.duck || typeof st.duck !== 'object') st.duck = {};
 const duckDefaults = () => ({ mode: 'key', lows: true, rate: 4, depth: 0.7, rel: 0.51, on: true });
-for (const k in st.nodes) if (typeOf(k) === 'duck') st.duck[k] = Object.assign(duckDefaults(), st.duck[k] || {});
+for (const k in st.nodes) if (typeOf(k) === 'duck') {
+  const o = st.duck[k] && typeof st.duck[k] === 'object' ? st.duck[k] : {}, d = duckDefaults();
+  st.duck[k] = { mode: o.mode === 'beat' ? 'beat' : 'key', lows: swOf(o.lows, d.lows), rate: [2, 4, 8].includes(+o.rate) ? +o.rate : d.rate, depth: num01(o.depth, d.depth), rel: num01(o.rel, d.rel), on: swOf(o.on, d.on) };
+}
 /* Modulation nodes. t: lfo | rnd | env | mac.
    LFO: sh shape (sin tri saw ramp sq), sy synced to the Clock (dv = index into MDIV) or free (hz 0–1 → 0.03–20 Hz), ph phase.
    Random: sy / dv / hz as the LFO, sm smooth (0 = steps, 1 = glides the whole step), seed.
@@ -1091,10 +1096,11 @@ const fxDefaults = {
 if (!st.fx || typeof st.fx !== 'object') st.fx = {};
 for (const k of FXS) {
   const df = fxDefaults[k](), o = st.fx[k], c = st.fx[k] = Object.assign(df, o && typeof o === 'object' ? o : {}); c.frz = false; c.hold = false;
-  for (const f in fxDefaults[k]()) { const d0 = fxDefaults[k]()[f]; if (typeof d0 === 'number' && !(Number.isFinite(+c[f]) && c[f] !== null && c[f] !== '')) c[f] = d0; else if (typeof d0 === 'number') c[f] = +c[f]; }
-  c.vol = num01(c.vol, 0.8); c.mute = !!c.mute;
+  for (const [f, d0] of Object.entries(fxDefaults[k]())) if (typeof d0 === 'number') { const v = c[f]; c[f] = Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, 0, f === 'fb' ? 1.1 : f === 'q' ? 8 : 1) : d0; }   // every knob is 0–1 but Repeat (to 110%) and Time
+  if (k === 'dub') { if (![1, 2, 3, 4, 6, 8].includes(c.q)) c.q = 3; if (c.mode !== 'mono') c.mode = 'ping'; }
+  c.mute = swOf(c.mute, false);
 }
-for (const k in st.bus) { const o = st.bus[k]; if (!/^bus[1-4]$/.test(k) || !o || typeof o !== 'object') { delete st.bus[k]; continue; } o.vol = num01(o.vol, 0.8); o.mute = !!o.mute; }
+for (const k in st.bus) { const o = st.bus[k]; if (!/^bus[1-4]$/.test(k) || !o || typeof o !== 'object') { delete st.bus[k]; continue; } o.vol = num01(o.vol, 0.8); o.mute = swOf(o.mute, false); }
 // rv / dl: this machine's send levels (after its fader); rvOwn: keep its own reverb even when the rack has a Reverb
 // kf: the machine follows the rack key (and section keys)
 // lc: the channel's low cut in Hz (0 = off). Pads, strings, poly and bleeps start with one on, drums and basses without.
@@ -1107,7 +1113,7 @@ const lcOfN = n => (n < 0.01 ? 0 : Math.round(LC_MIN * Math.pow(LC_MAX / LC_MIN,
 const lcTxt = n => { const hz = lcOfN(n); return hz ? hz + ' Hz' : 'off'; };
 DEVS.forEach(d => {
   const o = st.ch[d.id], c = st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, lc: lcDflt(d.id) }, o && typeof o === 'object' ? o : {});
-  c.lc = lcHz(c.lc);
+  c.lc = lcHz(c.lc); c.mute = swOf(c.mute, false); c.solo = swOf(c.solo, false); c.arm = swOf(c.arm, true); c.rvOwn = swOf(c.rvOwn, false); c.kf = swOf(c.kf, true);
   c.vol = num01(c.vol, 0.45); c.rv = num01(c.rv, 0); c.dl = num01(c.dl, 0); c.pan = Number.isFinite(+c.pan) && c.pan !== null ? clamp(+c.pan, -1, 1) : 0;
 });
 /* Audio tracks: what each one listens to. dev = the input device (''= the system's), mode = st | l | r (which side of the input),
@@ -1633,6 +1639,7 @@ H.contextFor = (id, w) => {
 H.register = (id, a, w) => {
   const d = D[id]; if (!d || !d.loaded) return;
   d.adapter = a; d.win = w; d.ready = false; d.prepP = null; d.q = null; a._regT = performance.now(); arrDirty = true;
+  patsFit(d);
   wake(d);
   if (d.c.sync) applyTempo(d);
   if (H.ctx && (d.c.sync || hasPlugs(id))) prep(d);
@@ -3424,6 +3431,13 @@ const songMachines = () => DL.filter(d => d.loaded && d.adapter && d.c.sync && s
 const wantOf = (x, d) => { const sc = x && x.pat ? x : x && st.arr ? st.arr.scenes.find(y => y.id === x.sc) : null; const v = sc && sc.pat[d.id]; return v == null ? -1 : v; };
 const secIx = id => (st.arr ? st.arr.secs.findIndex(s => s.id === id) : -1);
 function patInfo(d) { if (!d || !d.adapter || !d.adapter.patterns) return null; try { return d.adapter.patterns(); } catch (e) { return null; } }
+// a scene from an older or edited file can ask for a pattern this machine does not have: it gets the last one, and a line says so
+function patsFit(d) {
+  const inf = st.arr && patInfo(d), top = inf && Number.isInteger(inf.n) && inf.n > 0 ? inf.n - 1 : -1; if (top < 0) return;
+  const off = st.arr.scenes.filter(x => x.pat[d.id] > top); if (!off.length) return;
+  for (const x of off) x.pat[d.id] = top;
+  save(); toast(d.name + ' has ' + inf.n + ' patterns: ' + (off.length > 1 ? off.length + ' scenes that asked for a later one now play' : 'the scene “' + off[0].name + '” asked for a later one and now plays') + ' ' + patLab(inf, top) + '.');
+}
 const patLab = (inf, w) => (w === -2 ? 'On' : w < 0 ? '—' : inf && inf.label ? inf.label(w) : String(w + 1));
 
 // Tell one machine what to do from rack position p. fresh = the transport is starting, nothing plays yet.
@@ -6530,6 +6544,8 @@ function openSession() {
     txt0 = null;
     let pat = null; try { pat = snap && snap.ls && JSON.parse(snap.ls[LS]); } catch (e) {}
     if (!snap || snap.app !== 'akoma-ntoaso' || !pat || typeof pat !== 'object' || Array.isArray(pat)) { toast('That file is not an Akoma Ntoaso session.'); return; }
+    // the file's own tempo counts when its patch has none (a hand-made or trimmed file)
+    if (!(+pat.bpm > 0) && +snap.bpm > 0) { pat.bpm = clamp(+snap.bpm, 40, 240); snap.ls[LS] = JSON.stringify(pat); }
     const when = snap.saved ? new Date(snap.saved).toLocaleString() : 'an earlier session';
     showMenu(CVW / 2 - 150, 60, 'Open ' + f.name + '?', [
       { text: 'Saved ' + when + '. It replaces the patch and everything in every machine here.' },
