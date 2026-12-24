@@ -242,14 +242,17 @@ class Core{
     this.pats=[{s:[],a:[],l:[]}]; this.pc=0; this.cue=null; this.fl=this.pats[0]; this.tf=Infinity;   // patterns: s notes, a accents, l slides; fl = the one playing
     this.slide=false; this.acT=0; this.acS=0;     // the last step slides into the next one; accent wanted / smoothed
     this.km=null; this.kmQ=[]; this.xn=new Set(); // rack key: note map in force, maps still to come; keys held down by a note wire (already in key)
+    // knobs the rack plays (see RackAuto in rack-client.js): it writes them into this.p, and keeps the hand's value to give back
+    this.au=typeof RackAuto==='function'?new RackAuto(k=>this.p?this.p[k]:undefined,(k,v)=>{this.p[k]=v;}):null;
     this.swg=0; this.lastN=null;                  // rack swing: how late every second 16th comes, in steps; the last 16th played
   }
   msg(d){
     switch(d.t){
-      case 'all': this.p=Object.assign({},d.p);
+      case 'all': this.p=Object.assign({},d.p); if(this.au) this.au.reload();
         if(!this.sm){const p=this.p; this.sm=[p.cutoff,p.res,p.pw,p.pulse,p.saw,p.sub,p.noise,p.drive,p.vol,p.echo];}
         break;
-      case 'p': if(this.p){this.p[d.k]=d.v; if(d.k==='hold') this.holdCh();} break;
+      case 'au': if(this.au) this.au.put(d.L,this.cf,this.sr); break;
+      case 'p': if(this.p&&!(this.au&&this.au.own(d.k,d.v))){this.p[d.k]=d.v; if(d.k==='hold') this.holdCh();} break;
       case 'rk': this.rkMsg(d); break;
       case 'mode': this.setMode(d.m); break;
       case 'seq': this.pats=d.pats; if(d.cur!=null&&this.mode!==2) this.pc=d.cur; this.usePat(this.pc); if(this.si>=this.steps.length) this.si=-1; break;
@@ -301,7 +304,8 @@ class Core{
       if(p.l[(j+k)%L]){ const x=S[(j+k+1)%L]; len=(k+1)*sps+(x!==null&&x!==-1&&x!==s?0.1*sps:-0.02*sps); } }   // a slide overlaps the note it goes to, so a machine wired here slides too
     if(n==null) return;
     if(this.mode===2||!this.xn.has(n)) n=this.kmap(n,G);
-    n=Math.max(0,Math.min(127,Math.round(n+[-12,0,12,24][this.p.range]+[-12,0,12][this.p.trans])));
+    const at=k=>{ const v=this.au?this.au.at(k,F+.5):null; return v==null?this.p[k]:v; };   // a switch the rack plays: where it will be when this note sounds
+    n=Math.max(0,Math.min(127,Math.round(n+[-12,0,12,24][at('range')]+[-12,0,12][at('trans')])));
     this.emit({t:'nout',k:'on',n,v,f:F}); this.emit({t:'nout',k:'off',n,v:0,f:F+len}); }
   capStart(){ this.capArm=2; this.capI=0; this.capB=-1; this.eb.fill(0); this.elp=0; if(this.emit) this.emit({t:'rs'}); }
   play(n,legato){
@@ -367,8 +371,15 @@ class Core{
     }
   }
   render(L,R,n){
+    if(!this.p){L.fill(0); if(R!==L) R.fill(0); return;}
+    const au=this.au, rk=this.rk, nq=this.nq;
+    // rack automation: in pieces of 16 frames, cut where a note starts, so the knobs move smoothly and each note gets the values of its own frame
+    if(au&&au.m.size) for(let a=0,b;a<n;a=b){ b=Math.min(n,a+16); let e=this.mode&&rk&&rk.go!=null?Math.ceil(rk.go)-this.cf:n; if(e>a&&e<b) b=e; e=nq.length?Math.ceil(nq[0].f)-this.cf:n; if(e>a&&e<b) b=e; au.tick(this.cf+a); this.part(L,a,b); }
+    else this.part(L,0,n);
+    if(R!==L) R.set(L);
+  }
+  part(L,from,to){
     const p=this.p;
-    if(!p){L.fill(0); if(R!==L) R.fill(0); return;}
     const sr=this.sr, sm=this.sm;
     const sat=x=>{ if(x>3) return 1; if(x<-3) return -1; const x2=x*x; return x*(27+x2)/(27+9*x2); };
     const blep=(t,d)=>{ if(t<d){t/=d; return t+t-t*t-1;} if(t>1-d){t=(t-1)/d; return t*t+t+t+1;} return 0; };
@@ -382,7 +393,9 @@ class Core{
     const eA=p.env*8, fM=p.vcfMod*p.vcfMod*5, kb=p.kybd, xm=p.fm*p.fm*5;
     const sps=this.sps=sr*15/Math.round(40+p.rate*260);
     const edT=(0.04+p.echoT*p.echoT*1.16)*sr;
-    const z=1-Math.exp(-1/(0.012*sr)), PI_SR=Math.PI/sr, fmax=sr*0.45;
+    const A=this.au&&this.au.m.size?this.au.m:null, z=1-Math.exp(-1/(0.012*sr)), zf=A?1-Math.exp(-1/(0.0015*sr)):z;   // a knob the rack plays keeps to its frame: 1.5 ms of smoothing, not the hand's 12
+    const zcf=A&&A.has('cutoff')?zf:z,zrs=A&&A.has('res')?zf:z,zpw=A&&A.has('pw')?zf:z,zpu=A&&A.has('pulse')?zf:z,zsa=A&&A.has('saw')?zf:z,zsu=A&&A.has('sub')?zf:z,znz=A&&A.has('noise')?zf:z,zdr=A&&A.has('drive')?zf:z,zec=A&&A.has('echo')?zf:z;
+    const PI_SR=Math.PI/sr, fmax=sr*0.45;
     const pwm=p.pwm, lw=p.lfoWave, trig=p.trig, vcaG=p.vca===1, subT=p.subT;
     const sf=c=> subT===0?((c&1)?-1:1):subT===1?((c&2)?-1:1):((c&3)===0?1:-1);
     const tcf=p.cutoff,trs=p.res,tpw=p.pw,tpu=p.pulse,tsa=p.saw,tsu=p.sub,tnz=p.noise,tdr=p.drive,tvo=p.vol,tec=p.echo;
@@ -390,19 +403,19 @@ class Core{
     let ph=this.ph,cnt=this.cnt,lph=this.lph,lrnd=this.lrnd,lnz=this.lnz,lfoS=this.lfoS,hf=this.hf;
     const acA=p.acc; let acS=this.acS;
     let env=this.env,vg=this.vg,bS=this.bS,mS=this.mS,s1=this.s1,s2=this.s2,s3=this.s3,s4=this.s4;
-    const cfr=this.cf, rk=this.rk;
-    if(rk){ if(rk.gF==null){ let k=Math.max(0,Math.ceil((cfr-rk.f)/rk.gS)); if(k&&((rk.n0+k-1)&1)&&this.lastN===rk.n0+k-2&&rk.f+(k-1+this.swg)*rk.gS>=cfr) k--; /* a new tempo map between a grid line and its swung step must not drop the step */ rk.gF=rk.f+k*rk.gS; rk.n=rk.n0+k; this.rkGo(); } else if(rk.go<cfr-1){ /* take tempo segments that began while nothing ticked (not ARP, or asleep) before catching up, or the grid lands in the past and ticks every sample */ while(rk.q.length&&rk.q[0].f<=cfr){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; rk.n=x.n; } if(rk.gF<cfr-1){ const k=Math.ceil((cfr-rk.gF)/rk.gS); rk.gF+=k*rk.gS; rk.n+=k; } this.rkGo(); } }
-    if(this.capAt!=null&&this.capAt<cfr+n&&this.cap){ const at=this.capAt; this.capAt=null; this.capStart(); this.capI=Math.round(cfr-at); }
+    const cfr=this.cf, h=cfr+from, rk=this.rk;
+    if(rk){ if(rk.gF==null){ let k=Math.max(0,Math.ceil((h-rk.f)/rk.gS)); if(k&&((rk.n0+k-1)&1)&&this.lastN===rk.n0+k-2&&rk.f+(k-1+this.swg)*rk.gS>=h) k--; /* a new tempo map between a grid line and its swung step must not drop the step */ rk.gF=rk.f+k*rk.gS; rk.n=rk.n0+k; this.rkGo(); } else if(rk.go<h-1){ /* take tempo segments that began while nothing ticked (not ARP, or asleep) before catching up, or the grid lands in the past and ticks every sample */ while(rk.q.length&&rk.q[0].f<=h){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; rk.n=x.n; } if(rk.gF<h-1){ const k=Math.ceil((h-rk.gF)/rk.gS); rk.gF+=k*rk.gS; rk.n+=k; } this.rkGo(); } }
+    if(this.capAt!=null&&this.capAt<cfr+to&&this.cap){ const at=this.capAt; this.capAt=null; this.capStart(); this.capI=Math.round(h-at); }
     const rec=this.capArm===2, cap=this.cap, capT=cap?cap.length:0; let capI=this.capI;
     const eb=this.eb, EL=this.EL; let ew=this.ew,elp=this.elp,edS=this.edS,dx=this.dx,dy=this.dy;
-    const nq=this.nq; this.now=cfr; while(this.kmQ.length&&this.kmQ[0].f<=cfr) this.km=this.kmQ.shift().tab;
-    for(let i=0;i<n;i++){
+    const nq=this.nq; this.now=h; while(this.kmQ.length&&this.kmQ[0].f<=h) this.km=this.kmQ.shift().tab;
+    for(let i=from;i<to;i++){
       if(nq.length&&nq[0].f<=cfr+i){ while(nq.length&&nq[0].f<=cfr+i){ const e=nq.shift(); this.now=cfr+i; if(e.k==='on'){ this.xn.add(e.n); this.on(e.n); } else { this.off(e.n); this.xn.delete(e.n); } } }
       const mode=this.mode;
       if(mode){ if(rk){ this.kick=false; if(cfr+i>=rk.go){ this.now=cfr+i; this.tf=rk.gF; this.tick(); this.lastN=rk.n; rk.gF+=rk.gS; rk.n++; while(rk.q.length&&rk.gF>=rk.q[0].f-0.5){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; rk.n=x.n; } this.rkGo(); this.ann(rk.gF,rk.gS,rk.go); } }
         else if(this.kick){this.kick=false; this.clk=0; this.now=cfr+i; this.tf=Infinity; this.tick(); this.ann(cfr+i+sps,sps);} else if(++this.clk>=sps){this.clk-=sps; this.now=cfr+i; this.tf=Infinity; this.tick(); this.ann(cfr+i+sps,sps);} if(this.goff>0&&--this.goff===0) this.gateOff(); }
-      cf+=(tcf-cf)*z; rs+=(trs-rs)*z; pw+=(tpw-pw)*z; pu+=(tpu-pu)*z; sa+=(tsa-sa)*z;
-      su+=(tsu-su)*z; nz+=(tnz-nz)*z; dr+=(tdr-dr)*z; vo+=(tvo-vo)*z; ec+=(tec-ec)*z;
+      cf+=(tcf-cf)*zcf; rs+=(trs-rs)*zrs; pw+=(tpw-pw)*zpw; pu+=(tpu-pu)*zpu; sa+=(tsa-sa)*zsa;
+      su+=(tsu-su)*zsu; nz+=(tnz-nz)*znz; dr+=(tdr-dr)*zdr; vo+=(tvo-vo)*z; ec+=(tec-ec)*zec;
       // LFO
       lph+=ldt; let wrap=false; if(lph>=1){lph-=1; wrap=true; lrnd=Math.random()*2-1;}
       let lv;
@@ -463,7 +476,6 @@ class Core{
       L[i]=sat(yy);
       if(rec&&capI<capT) cap[capI++]=L[i];
     }
-    if(R!==L) R.set(L);
     sm[0]=cf;sm[1]=rs;sm[2]=pw;sm[3]=pu;sm[4]=sa;sm[5]=su;sm[6]=nz;sm[7]=dr;sm[8]=vo;sm[9]=ec;
     this.ph=ph;this.cnt=cnt;this.lph=lph;this.lrnd=lrnd;this.lnz=lnz;this.lfoS=lfoS;this.hf=hf;
     this.acS=acS;this.env=env;this.vg=vg;this.bS=bS;this.mS=mS;this.s1=s1;this.s2=s2;this.s3=s3;this.s4=s4;
@@ -554,7 +566,7 @@ async function buildEngine(){
   let ok=false;
   if(ctx.audioWorklet&&window.AudioWorkletNode){
     try{
-      const url=URL.createObjectURL(new Blob([Core.toString()+WORKLET_TAIL],{type:'application/javascript'}));
+      const url=URL.createObjectURL(new Blob([(window.RACK&&RACK.autoSrc||'')+Core.toString()+WORKLET_TAIL],{type:'application/javascript'}));
       await Promise.race([ctx.audioWorklet.addModule(url),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),2500))]);
       node=new AudioWorkletNode(ctx,'v101',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
       node.port.onmessage=e=>onDsp(e.data);
@@ -623,14 +635,24 @@ function infoText(){
 }
 function flash(msg,ms=1000){ $('#pinfo').textContent=msg; flashUntil=performance.now()+ms; setTimeout(info,ms+20); }
 
+// what a fader reads in, worked out from the engine: v = where it stands, 0 to 1. Envelope and glide times are to within 5 % of where they end up
+const fHz=f=>f<100?f.toFixed(f<10?2:1)+' Hz':f<1000?Math.round(f)+' Hz':(f/1000).toFixed(f<10000?2:1)+' kHz', fMs=s=>s<.01?(s*1000).toFixed(1)+' ms':s<1?Math.round(s*1000)+' ms':s.toFixed(s<10?2:1)+' s',
+  fDb=g=>g<1e-4?'−∞ dB':(20*Math.log10(g)).toFixed(1).replace('-','−')+' dB', fSt=s=>s<1?'±'+Math.round(s*100)+' ct':'±'+s.toFixed(1)+' st', fPc=v=>Math.round(v*100)+'%';
+const UNIT={lfoRate:v=>fHz(.1*Math.pow(300,v)*(kv('lfoFast')?10:1)),vcoMod:v=>fSt(v*v*12),pw:v=>Math.round(50-45*v)+'%',pulse:v=>fDb(v),saw:v=>fDb(v),sub:v=>fDb(v*.9),noise:v=>fDb(v*.8),
+  cutoff:v=>fHz(20*Math.pow(2,v*10)),env:v=>'+'+(v*8).toFixed(1)+' oct',vcfMod:v=>'±'+(v*v*5).toFixed(1)+' oct',kybd:fPc,a:v=>fMs(1.609*.0015*Math.pow(2666,v)),d:v=>fMs(3*.003*Math.pow(3333,v)),s:fPc,r:v=>fMs(3*.003*Math.pow(3333,v)),
+  portaT:v=>fMs(3*(.004+v*v*1.6)),tune:v=>{ const c=Math.round((v-.5)*200); return (c>0?'+':c<0?'−':'')+Math.abs(c)+' ct'; },vol:v=>fDb(v*v*2.6),drive:v=>fDb(1+v*7),echo:v=>fDb(v*.8),echoT:v=>fMs(.04+v*v*1.16),
+  bendVco:v=>'±'+(v*12).toFixed(1)+' st',bendVcf:v=>'±'+(v*4).toFixed(1)+' oct',lfoModD:v=>fSt(v*v*12),rate:v=>Math.round(40+v*260)+' BPM'};
+const readK=(k,v)=>UNIT[k]?UNIT[k](v):(v*10).toFixed(1);
+const AS={}, kv=k=>k in AS?AS[k]:P[k];   // AS: where the rack is holding a knob (automation), for the panel to draw
 function vis(k){
   const w=WG[k]; if(!w) return;
-  if(w.fd){ w.fd.style.setProperty('--v',P[k]); w.fd.setAttribute('aria-valuenow',(P[k]*10).toFixed(1)); }
-  else if(w.sw){ for(const b of w.sw.querySelectorAll('button')) b.setAttribute('aria-pressed',String(+b.dataset.v===P[k])); }
+  if(w.fd){ const v=kv(k); w.fd.style.setProperty('--v',v); w.fd.setAttribute('aria-valuenow',(v*10).toFixed(1)); w.fd.setAttribute('aria-valuetext',readK(k,v)); }
+  else if(w.sw){ for(const b of w.sw.querySelectorAll('button')) b.setAttribute('aria-pressed',String(+b.dataset.v===kv(k))); }
 }
 function allVis(){ for(const k in WG) vis(k); }
-function setP(k,v){
-  P[k]=v; vis(k); send({t:'p',k,v});
+/* only the panel's own controls call this, so every call is a hand on a knob */
+function setP(k,v,tap){
+  delete AS[k]; P[k]=v; vis(k); send({t:'p',k,v}); if(window.RACK&&RACK.knob) RACK.knob(k,!!tap);
   if(k==='mode') onModeSw();
   if(k==='hold') btnVis();
   if(k==='rate'||k==='dir') info();
@@ -648,13 +670,13 @@ function fader(k,label,sec,icon){
   el.innerHTML=`<div class="trk"><div class="cap"></div></div><label>${icon||label}</label>`;
   const name=(k==='pulse'||k==='saw')?label:(sec==='Mod board'?label:sec+' '+label);
   WG[k]={fd:el};
-  const show=()=>{ if(k==='rate') flash(`CLOCK ${bpm()} BPM`,900); else flash(`${name.toUpperCase()} ${(P[k]*10).toFixed(1)}`,900); };
+  const show=()=>{ if(k==='rate') flash(`CLOCK ${bpm()} BPM`,900); else flash(`${name.toUpperCase()} ${readK(k,P[k])}`,900); };
   let last=0;
   el.addEventListener('pointerdown',e=>{
     if(e.button>0) return;
     e.preventDefault(); el.focus({preventScroll:true});
     const now=performance.now();
-    if(now-last<300){ setP(k,DEF[k]); show(); last=0; return; }
+    if(now-last<300){ setP(k,DEF[k],true); show(); last=0; return; }
     last=now;
     el.setPointerCapture(e.pointerId);
     const sy=e.clientY, sv=P[k], H=Math.max(40,el.querySelector('.trk').clientHeight-14);
@@ -678,7 +700,7 @@ function fader(k,label,sec,icon){
 function swtch(k,label,opts){
   const el=h('div','sw'); el.setAttribute('role','group'); el.setAttribute('aria-label',label);
   el.innerHTML=`<span class="swl">${label}</span>`+opts.map(o=>`<button type="button" data-v="${o[1]}">${o[0]}</button>`).join('');
-  el.addEventListener('click',e=>{const b=e.target.closest('button'); if(b) setP(k,+b.dataset.v);});
+  el.addEventListener('click',e=>{const b=e.target.closest('button'); if(b) setP(k,+b.dataset.v,true);});
   WG[k]={sw:el};
   return el;
 }
@@ -1146,7 +1168,15 @@ if(window.RACK){
   window.RK101={rec(){ if(!RACK.linked()||!ctx) return {}; const o={bpm:RACK.bpm()};
     if(RACK.playing()) o.at=Math.round(RACK.nextGrid(ctx.currentTime+0.05,16)*ctx.sampleRate); return o; }};
   const hasSteps=()=>pats.some(hasNotes); let nOut=false;
+  /* the knobs automation lanes and mod nodes can play: every fader and switch of the sound. Left out: Volume (the rack's fader), the clock, Mode, Hold and Arp (which notes play), and what only the bender uses */
+  const KN=[], NOK=new Set(['mode','dir','rate','vol']), TT={'Arpeggio / Sequencer':'Seq','Source Mixer':'Mixer','Modulator':'LFO'};
+  for(const s of [...R1,...R2]) for(const c of s.c){ const k=c.k; if(!k||NOK.has(k)) continue; const grp=TT[s.t]||s.t;
+    if(c.f) KN.push({k,name:c.l,grp,fmt:n=>readK(k,n),get:()=>P[k]});
+    else { const L=c.o.slice().sort((a,b)=>a[1]-b[1]).map(o=>o[0]), m=L.length-1; KN.push({k,name:c.l,grp,step:m+1,fmt:n=>L[Math.round(n*m)],get:()=>P[k]/m,to:n=>Math.round(n*m)}); } }
+  const KT={}; for(const x of KN) KT[x.k]=x;
   RACK.register({
+    knobs:KN, autoSend(L){ send({t:'au',L}); },
+    autoShow(k,n){ if(n==null) delete AS[k]; else AS[k]=KT[k].to?KT[k].to(n):n; vis(k); if(k==='lfoFast') vis('lfoRate'); },
     prepare(){ wake(); return new Promise(r=>{ let n=0; const go=()=>{ if(ready||n++>80){ rkSync(); r(); } else setTimeout(go,40); }; go(); }); },
     playing:()=>P.mode===2&&ui.play,
     getTempo:()=>Math.round(40+P.rate*260),

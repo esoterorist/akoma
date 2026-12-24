@@ -4,11 +4,12 @@
 // A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
 import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
 const PORT = process.argv[2] || 8765;
-const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], akoben: [], ananse: [] };
+const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], akoben: [], ananse: [], '101': [] };
 // what a machine needs set up before its knobs can be heard (runs in its page, once): a pattern where note wires alone don't reach a voice
 const PREP = {
   akoben: "{const p=P();for(let i=0;i<16;i++){const o=i%2;p.g[i].g='n';p.p[i]={n:o?7:0,o:o};p.a[i]=!o;p.s[i]=!!o;p.bd[i]=2;p.ch[i]=o?0:2;p.oh[i]=o?2:0}sendPat()}",
   ananse: "{const p=P();for(let i=0;i<16;i++){p.g[i].g='n';p.c[i]=[48,55,60,64];p.v[i]=80}sendPat()}",
+  '101': "{for(let i=0;i<16;i++){seq.push([45,57][i%2]);pats[pcur].a.push(i%2);pats[pcur].l.push(0)}Object.assign(P,{mode:2,sub:.4,pulse:.4,vcfMod:.3,echo:.3});vis('mode');send({t:'all',p:P});seqChanged();saveNow()}",
 };
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
