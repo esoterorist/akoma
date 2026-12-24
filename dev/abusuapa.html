@@ -298,7 +298,7 @@ function ABP_ENGINE(){
     const P=JSON.parse(JSON.stringify(DEF));
     const TAB=tables();
     const mkF=()=>({c1:0,c2:0,g:0,k:2,lp:0,bp:0,hp:0});
-    const mkL=()=>({a6:0,a7:0,t:0,vel:1,w6:0,w7:0,cg:1,chk:0,pl:.7,pr:.7,
+    const mkL=()=>({a6:0,a7:0,t:0,vel:1,w6:0,w7:0,cg:1,chk:0,pl:.7,pr:.7,gl:.7,gr:.7,il:0,ir:0,nw:true,
       ph1:0,ph2:0,e1:0,e2:0,e3:0,ep:0,k1:1,k2:1,k3:1,kp:1,f1:0,f2:0,pd:0,sat:1,sn:1,clk:0,fa:mkF(),fb:mkF(),
       tab:null,tab2:null,m2:0,pos:0,rate:1,e7:0,k7:1,f7:mkF(),hc:1,hv:0});
     const ST=Array.from({length:NL},mkL);
@@ -311,17 +311,23 @@ function ABP_ENGINE(){
       s.c1=2*v1-s.c1;s.c2=2*v2-s.c2;s.lp=v2;s.bp=v1;s.hp=x-k*v1-v2};
     // shared settings, worked out when they change
     let dg=1,dn=1,lin=0,gh=0,qlv=0,cG=10400,vol=.8,nv=.73,flamF=0;
-    function derive(){
+    function derive(){shared();for(let l=0;l<NL;l++)place(l)}
+    function shared(){
       const d=clamp(+P.drv||0,0,1);dg=1+d*d*12;dn=d>0?1/TH(Math.min(dg,3)):1;
       const G=clamp(+P.grit,0,1);lin=G<.5?1-G*2:0;gh=G>.5?TR*(1-(G-.5)*1.5)/sr:0;if(gh>=1)gh=0;qlv=G>.5?Math.pow(2,7-(G-.5)*8):0;cG=18000*Math.pow(6000/18000,G);
-      vol=clamp(+P.vol,0,1.5);nv=1-.45*clamp(+P.acc,0,1);flamF=Math.round(clamp(+P.flam||.018,.002,.06)*sr);
-      for(let l=0;l<NL;l++){const p=P.v[l],L=ST[l],a=(clamp(+p.pan||0,-1,1)+1)*Math.PI/4,lv=clamp(+p.lvl,0,1.5);L.pl=Math.cos(a)*Math.SQRT2*lv*.5;L.pr=Math.sin(a)*Math.SQRT2*lv*.5}}
+      vol=clamp(+P.vol,0,1.5);nv=1-.45*clamp(+P.acc,0,1);flamF=flamN(P.flam)}
+    function flamN(v){return Math.round(clamp(+v||.018,.002,.06)*sr)}
+    function place(l){const p=P.v[l],L=ST[l],a=(clamp(+p.pan||0,-1,1)+1)*Math.PI/4,lv=clamp(+p.lvl,0,1.5);L.pl=Math.cos(a)*Math.SQRT2*lv*.5;L.pr=Math.sin(a)*Math.SQRT2*lv*.5}
     derive();
+    /* knobs the rack plays (see RackAuto in rack-client.js): "bd.dec" a voice's, "drv" a shared one. Only Level, Pan and the shared ones need working out again */
+    const LK=LANES.map(x=>x[0].toLowerCase()),at={},K=k=>at[k]||(at[k]=(i=>i<0?[-1,k]:[LK.indexOf(k.slice(0,i)),k.slice(i+1)])(k.indexOf('.')));let auD=false;
+    const put=(k,v)=>{const a=K(k);if(a[0]<0){P[a[1]]=v;auD=true}else{P.v[a[0]][a[1]]=v;if(a[1]==='lvl'||a[1]==='pan')place(a[0])}},val=(o,k)=>{const a=K(k);return a[0]<0?o[a[1]]:o.v&&o.v[a[0]]?o.v[a[0]][a[1]]:undefined};
+    const au=typeof RackAuto==='function'?new RackAuto(k=>val(P,k),put):null;
 
     /* ---- a hit: both sides start, each only if its share of the gene is heard ---- */
     function trig(l,vel){
       const p=P.v[l],L=ST[l],g=clamp(+p.g,0,1);
-      L.w6=Math.cos(g*1.5707963);L.w7=Math.sin(g*1.5707963);L.vel=vel;L.t=0;L.cg=1;L.chk=0;
+      if(!L.a6&&!L.a7)L.nw=true;L.w6=Math.cos(g*1.5707963);L.w7=Math.sin(g*1.5707963);L.vel=vel;L.t=0;L.cg=1;L.chk=0;
       const tr=Math.pow(2,clamp(+p.tune,-24,24)/12),dm=Math.pow(2,(clamp(+p.dec,0,1)-.5)*4),tn=clamp(+p.tone,0,1),acc=vel>.97;
       L.a6=L.w6>.002?1:0;L.a7=L.w7>.002?1:0;
       if(L.a6)set6(l,L,tr,dm,tn,acc);
@@ -413,11 +419,13 @@ function ABP_ENGINE(){
         const gs=g?g.get(l*32+i):null,s=gs!=null?gs:pat.st[l][i]|0;if(!(s&1)||P.mute[l])continue;
         const cz=s>>5&7;if(cz&&sRnd()>=CHN[cz])continue;
         const vel=(s&2)||acAll?1:nv,rl=(s>>3&3)+1;
-        if(rl>1){const sub=sF/rl;for(let k=0;k<rl;k++){const fk=Math.round(f+k*sub),vk=k?vel*(.55+.45*(1-k/rl)):vel;
-          if(s&4&&!k){push({f:fk,k:'hit',l,v:vk*.55});push({f:fk+Math.min(flamF,Math.floor(sub*.5)),k:'hit',l,v:vk})}else push({f:fk,k:'hit',l,v:vk});
+        /* na: a hit without an accent, for an automated Accent to weigh when it sounds */
+        const na=(s&2)||acAll?0:1,fl=s&4?(au&&au.m.has('flam')?flamN(au.at('flam',f)):flamF):0;
+        if(rl>1){const sub=sF/rl;for(let k=0;k<rl;k++){const fk=Math.round(f+k*sub),w=k?.55+.45*(1-k/rl):1,vk=k?vel*w:vel;
+          if(s&4&&!k){push({f:fk,k:'hit',l,v:vk*.55,na:na*w*.55});push({f:fk+Math.min(fl,Math.floor(sub*.5)),k:'hit',l,v:vk,na:na*w})}else push({f:fk,k:'hit',l,v:vk,na:na*w});
           if(nout&&E.emit){E.emit({t:'nout',k:'on',n:NOUT[l],v:Math.round(127*vk),f:fk});E.emit({t:'nout',k:'off',n:NOUT[l],v:0,f:fk+Math.round(Math.min(.06*sr,sub*.5))})}}
           continue}
-        if(s&4){push({f,k:'hit',l,v:vel*.55});push({f:f+flamF,k:'hit',l,v:vel})}else push({f,k:'hit',l,v:vel});
+        if(s&4){push({f,k:'hit',l,v:vel*.55,na:na*.55});push({f:f+fl,k:'hit',l,v:vel,na})}else push({f,k:'hit',l,v:vel,na});
         if(nout&&E.emit){E.emit({t:'nout',k:'on',n:NOUT[l],v:Math.round(127*vel),f});E.emit({t:'nout',k:'off',n:NOUT[l],v:0,f:f+Math.round(.06*sr)})}}
       push({f,k:'mark',pi:Q.pats.indexOf(pat),i:ix,a:ai})}
     // Grow: a few hits come and go every 16 steps, more in busy lanes, never the accents or the kick's beats
@@ -429,13 +437,16 @@ function ABP_ENGINE(){
       if(ch.length&&E.emit)E.emit({t:'grow',pat:pi,ch})}
     function seqKill(){for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='hit'||evq[i].k==='mark')evq.splice(i,1)}
     function doEv(ev,fr){switch(ev.k){
-      case'hit':trig(ev.l,ev.v);break;
+      case'hit':trig(ev.l,ev.na&&au&&au.m.has('acc')?ev.na*nv:ev.v);break;
       case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,a:ev.a,pat:ev.pi>=0?ev.pi:Q?Q.cur:0/* the pattern the step came from, which a cue may already have replaced */});break;
       case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;ungrow();sqInit();sqBase=ev.s!=null&&Q&&Q.pats[Q.cur]?Math.round((ev.p-ev.s)/(Q.pats[Q.cur].rate||1)):0;seqAhead(fr);break;
       case'stop':run=false;seqKill();if(E.emit)E.emit({t:'sq',i:null,pat:Q?Q.cur:0});break}}
     function noteIn(m){if(m.k!=='on')return;const l=NIN[m.n|0];if(l==null)return;push({f:m.at!=null?F(m.at):0,k:'hit',l,v:clamp((m.v||100)/127,.1,1)})}
     E.msg=m=>{switch(m.t){
-      case'p':{const mu=P.mute;Object.assign(P,m.P);if(!Array.isArray(P.mute))P.mute=mu||Array(NL).fill(0);if(!(P.grow>0))ungrow();derive();break}
+      case'p':{const mu=P.mute;Object.assign(P,m.P);if(!Array.isArray(P.mute))P.mute=mu||Array(NL).fill(0);
+        if(au)for(const[k,a]of au.m){const v=val(m.P,k);if(v!==undefined)au.own(k,v);put(k,a.c)}   // what the hand left there waits under the automation
+        auD=false;if(!(P.grow>0))ungrow();derive();break}
+      case'au':if(au)au.put(m.L,E.frame,sr);break;   // the engine counts in the context's own frames
       case'trig':trig(clamp(m.l|0,0,NL-1),m.v==null?1:+m.v);break;
       case'nin':noteIn(m);break;
       case'sq':{const c=Q?Q.cur:null;Q=m.Q;if(c!=null&&run&&m.keep)Q.cur=c;ungrow();break}
@@ -455,28 +466,31 @@ function ABP_ENGINE(){
     E.process=(Lo,Ro,n)=>{const fr0=E.frame;seqAhead(fr0);
       let i=0;
       while(i<n){
+        const on=au&&au.m.size;if(on){au.tick(fr0+i);if(auD){auD=false;shared()}}   // 32 samples at a time, and right at each hit
         while(evq.length&&evq[0].f<=fr0+i)doEv(evq.shift(),fr0+i);
-        const end=evq.length?Math.min(n,Math.max(i+1,evq[0].f-fr0)):n;
+        let end=evq.length?Math.min(n,Math.max(i+1,evq[0].f-fr0)):n;if(on)end=Math.min(end,(i|31)+1);
         render(Lo,Ro,i,end,fr0);i=end}
       E.frame+=n;
       if(E.emit&&vis){rep+=n;if(rep>=sr/30){rep=0;E.emit({t:'vu',pk:peak,sc:lean?null:Array.from(sc),sci});peak*=.5}}};
     const act=[];
     function render(Lo,Ro,i0,i1,fr0){
       if(run){while(tq.length&&tq[0].f<=fr0+i1)spf=tq.shift().spf;cpos+=(i1-i0)/spf}
-      act.length=0;let needM=0;for(let l=0;l<NL;l++){const L=ST[l];if(L.a6||L.a7){act.push(l);if(l>=8&&L.a6)needM=1}}
+      act.length=0;const ramp=au&&au.m.size>0;let needM=0;for(let l=0;l<NL;l++){const L=ST[l];if(L.a6||L.a7){act.push(l);
+        /* an automated level or pan glides between its 32-sample steps; a hit out of silence starts right on it */
+        if(ramp&&!L.nw){L.il=(L.pl-L.gl)/(i1-i0);L.ir=(L.pr-L.gr)/(i1-i0)}else{L.gl=L.pl;L.gr=L.pr;L.il=L.ir=0}L.nw=false;if(l>=8&&L.a6)needM=1}}
       if(!act.length){for(let i=i0;i<i1;i++){Lo[i]=0;Ro[i]=0}return}
       for(let i=i0;i<i1;i++){
         const m=needM?metal():0;let a=0,b=0;
         for(let k=0;k<act.length;k++){const l=act[k],L=ST[l];if(!L.a6&&!L.a7)continue;
           let y=0;if(L.a6)y+=r6(l,L,m)*K6[l]*L.w6;if(L.a7)y+=r7(L)*K7[l]*L.w7;
           y*=L.vel*L.cg;if(L.chk){L.cg*=L.chk;if(L.cg<1e-4){L.a6=0;L.a7=0}}
-          L.t++;a+=y*L.pl;b+=y*L.pr}
+          L.t++;L.gl+=L.il;L.gr+=L.ir;a+=y*L.gl;b+=y*L.gr}
         let l_=a*vol,r_=b*vol;l_=l_>.9||l_<-.9?TH(l_):l_;r_=r_>.9||r_<-.9?TH(r_):r_;Lo[i]=l_;Ro[i]=r_;
         const mm=Math.abs(l_)>Math.abs(r_)?Math.abs(l_):Math.abs(r_);if(mm>peak)peak=mm;
         if(vis&&!lean&&++scDec>=4){scDec=0;sc[sci]=(l_+r_)*.5;sci=(sci+1)%SCN}}}
     E._dbg={ST,P,TAB,get run(){return run},get cpos(){return cpos}};
     return E}
-  return{DEF,DEFV,LANES,NL,NOUT,K6,K7,create}
+  return{DEF,DEFV,LANES,NL,NOUT,K6,K7,T7,create}
 }
 </script>
 
@@ -548,6 +562,9 @@ const S=load();
 let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},400)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 const U={playing:false,vu:null,vuT:0,sqI:null,acI:null,cue:null,ed:'hit',hist:[],clip:null,hitT:new Float64Array(NL),vis:true,gr:{}/* what Grow plays on top of each written pattern: lane*32+step → step int */};
 const A={ctx:null,send:null,starting:null,node:null};
+/* the knobs to the rack: "bd.dec" a voice's, "drv" a shared one. AS: where the rack is holding a knob (automation, 0..1), for the panel to draw.
+   moved(): a hand on a knob, never a kit, a roll or an undo */
+const LK=LN.map(x=>x[0].toLowerCase()),AS={},moved=(k,tap)=>{delete AS[k];if(RACKED&&RACK.knob)RACK.knob(k,tap)};
 function status(t){$('#status').textContent=t||''}
 function send(m){if(A.send)A.send(m)}
 const P=S.P;
@@ -563,7 +580,7 @@ const dropGrown=()=>{if(grown()){delete U.gr[S.sq.cur];send({t:'ungrow',pat:S.sq
 function keepGrown(){const c=S.sq.cur,g=U.gr[c];if(!grown())return;snap();for(const k in g)pat().st[Math.floor(k/32)][k%32]=g[k];delete U.gr[c];send({t:'ungrow',pat:c});patSend();saveSoon();renderSeq()}
 
 /* ---------- audio ---------- */
-const WSRC=ABP_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+ABP_ENGINE.toString()+`
 const E=ABP_ENGINE().create(sampleRate);
 class ABPProc extends AudioWorkletProcessor{constructor(){super();E.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>E.msg(ev.data)}
   process(i,o){const c=o[0];if(!c||!c[0])return true;E.frame=currentFrame;E.process(c[0],c[1]||c[0],c[0].length);return true}}
@@ -604,41 +621,48 @@ for(let l=0;l<NL;l++){
   const th=el('i'),fill=el('b'),gt=el('div',{class:'gt',role:'slider','aria-label':LN[l][1]+' gene, 0 = 606, 100 = 707','aria-valuemin':0,'aria-valuemax':100,tabindex:0},fill,th);
   const gv=el('span',{class:'gv'}),gn=el('button',{class:'gn',type:'button',title:LN[l][1]+': select and hit'},LN[l][0]);
   gn.onclick=()=>{select(l);hit(l,1)};
-  const setY=e=>{const r=gt.getBoundingClientRect();P.v[l].g=+clamp((e.clientY-r.top-6)/(r.height-12),0,1).toFixed(3);S.name='';pSend();saveSoon();drawGene(l);if(l===S.sel){syncVoice();drawPad()}};
+  const setY=e=>{const r=gt.getBoundingClientRect();P.v[l].g=+clamp((e.clientY-r.top-6)/(r.height-12),0,1).toFixed(3);S.name='';pSend();moved(LK[l]+'.g');saveSoon();drawGene(l);if(l===S.sel){syncVoice();drawPad()}};
   gt.onpointerdown=e=>{e.preventDefault();snap();try{gt.setPointerCapture(e.pointerId)}catch(x){}setY(e);gt._d=true;if(S.sel!==l)select(l)};
   gt.onpointermove=e=>{if(gt._d)setY(e)};
   gt.onpointerup=gt.onpointercancel=()=>{if(gt._d){gt._d=false;if(!U.playing)hit(l,1)}};
-  gt.ondblclick=()=>{snap();P.v[l].g=.5;pSend();saveSoon();drawGene(l);if(l===S.sel){syncVoice();drawPad()}};
-  gt.onkeydown=e=>{const d=e.key==='ArrowDown'?.05:e.key==='ArrowUp'?-.05:0;if(!d)return;e.preventDefault();P.v[l].g=+clamp(P.v[l].g+d,0,1).toFixed(3);pSend();saveSoon();drawGene(l);if(l===S.sel){syncVoice();drawPad()}};
+  gt.ondblclick=()=>{snap();P.v[l].g=.5;pSend();moved(LK[l]+'.g',true);saveSoon();drawGene(l);if(l===S.sel){syncVoice();drawPad()}};
+  gt.onkeydown=e=>{const d=e.key==='ArrowDown'?.05:e.key==='ArrowUp'?-.05:0;if(!d)return;e.preventDefault();P.v[l].g=+clamp(P.v[l].g+d,0,1).toFixed(3);pSend();moved(LK[l]+'.g');saveSoon();drawGene(l);if(l===S.sel){syncVoice();drawPad()}};
   genes.append(el('div',{class:'gc'},el('span',{class:'end'},'6'),gt,el('span',{class:'end b'},'7'),gv,gn));
   GC.push({gt,th,fill,gv,gn})}
-function drawGene(l){const g=P.v[l].g,c=GC[l];c.th.style.top='calc(6px + '+(g*100).toFixed(1)+'% - '+(g*12).toFixed(1)+'px)';c.fill.style.height=(g*100).toFixed(1)+'%';
+function drawGene(l){const g=AS[LK[l]+'.g']??P.v[l].g,c=GC[l];c.th.style.top='calc(6px + '+(g*100).toFixed(1)+'% - '+(g*12).toFixed(1)+'px)';c.fill.style.height=(g*100).toFixed(1)+'%';
   c.gv.textContent=Math.round(g*100);c.gt.setAttribute('aria-valuenow',Math.round(g*100));c.gt.classList.toggle('sel',l===S.sel);c.gn.setAttribute('aria-pressed',l===S.sel)}
 
 /* ---------- the selected voice ---------- */
 const lg=(a,b)=>({to:x=>a*Math.pow(b/a,x),from:v=>Math.log(v/a)/Math.log(b/a)}),ln=(a,b)=>({to:x=>a+(b-a)*x,from:v=>(v-a)/(b-a)});
+const db=g=>g<1e-3?'−∞ dB':(g=20*Math.log10(g),(g>.05?'+':g<-.05?'−':'')+Math.abs(g).toFixed(1)+' dB'),hz=f=>f>=1000?(f/1000).toFixed(f>=10000?1:2)+' kHz':Math.round(f)+' Hz';
+/* Decay and Tone as the parent that is heard most has them (trig, set6 and set7 in the engine). Decay: the time its envelope takes to fall 60 dB
+   (a 707 sample may end before that). Tone: a filter where it is one, the gap between claps, else a share */
+const D6=[.15,.1,.2,.17,.14,.014,.1,.13,.11,.032,.24,.95,1.3],F6={6:[1650,1.6],8:[7200,1.4],9:[8200,1.2],10:[8200,1.2],11:[3900,1],12:[5300,1]};
+const decTxt=(v,l=S.sel)=>fmtS(6.908*(P.v[l].g>.5?ENG.T7:D6)[l]*Math.pow(2,(v-.5)*4));
+const toneTxt=(v,l=S.sel)=>{const p=P.v[l];if(p.g>.5&&l>1)return hz(Math.min(18000*Math.pow(1/3,P.grit)*Math.pow(2,(v-.5)*2.4),18000));
+  if(F6[l])return hz(F6[l][0]*Math.pow(2,(v-.5)*F6[l][1])*(l===6?1:Math.pow(2,p.tune/12)));return l===7?(7+v*9).toFixed(1)+' ms':Math.round(v*100)+'%'};
 const KN={
   g:['Gene',ln(0,1),v=>v<.02?'606':v>.98?'707':Math.round((1-v)*100)+' / '+Math.round(v*100)],
   tune:['Tune',ln(-12,12),v=>(v>0?'+':'')+v.toFixed(1)+' st',.1],
-  dec:['Decay',ln(0,1),v=>'×'+Math.pow(2,(v-.5)*4).toFixed(2)],
-  tone:['Tone',ln(0,1),v=>Math.round(v*100)+'%'],
-  lvl:['Level',ln(0,1),v=>Math.round(v*100)+'%'],
+  dec:['Decay',ln(0,1),decTxt],
+  tone:['Tone',ln(0,1),toneTxt],
+  lvl:['Level',ln(0,1),db],
   pan:['Pan',ln(-1,1),v=>Math.abs(v)<.01?'C':(v<0?'L ':'R ')+Math.round(Math.abs(v)*100)],
 };
-const VK=[];
+const VK=[],VS={};
 for(const k of Object.keys(KN)){const [lab,mp,fmt,step]=KN[k];const inp=el('input',{type:'range',min:0,max:1000,step:1}),out=el('output'),name=el('span',null,lab);
   let snapd=false;
-  inp.oninput=()=>{if(!snapd){snap();snapd=true}const l=S.sel;let v=mp.to(inp.value/1000);if(step)v=Math.round(v/step)*step;P.v[l][k]=+v.toPrecision(5);out.textContent=fmt(P.v[l][k]);S.name='';pSend();saveSoon();if(k==='g')drawGene(l);drawPadSoon()};
+  inp.oninput=()=>{if(!snapd){snap();snapd=true}const l=S.sel;let v=mp.to(inp.value/1000);if(step)v=Math.round(v/step)*step;P.v[l][k]=+v.toPrecision(5);out.textContent=fmt(P.v[l][k]);S.name='';pSend();moved(LK[l]+'.'+k);saveSoon();if(k==='g')drawGene(l);if(k==='g'||k==='tune'){VS.dec();VS.tone()}drawPadSoon()};
   inp.onchange=()=>{snapd=false;if(!U.playing)hit(S.sel,1)};
-  inp.ondblclick=()=>{snap();P.v[S.sel][k]=V0[S.sel][k];pSend();saveSoon();syncVoice();drawGene(S.sel);drawPad()};
+  inp.ondblclick=()=>{snap();P.v[S.sel][k]=V0[S.sel][k];pSend();moved(LK[S.sel]+'.'+k,true);saveSoon();syncVoice();drawGene(S.sel);drawPad()};
   $('#vKnobs').append(el('label',{class:'fd'},name,inp,out));
-  VK.push(()=>{const l=S.sel,v=P.v[l][k];inp.value=Math.round(clamp(mp.from(v),0,1)*1000);out.textContent=fmt(v);if(k==='tone')name.textContent=LN[l][2];inp.setAttribute('aria-label',LN[l][1]+' '+name.textContent)})}
+  VK.push(VS[k]=()=>{const l=S.sel,q=LK[l]+'.'+k,v=q in AS?mp.to(AS[q]):P.v[l][k];inp.value=Math.round(clamp(mp.from(v),0,1)*1000);out.textContent=fmt(v);if(k==='tone')name.textContent=LN[l][2];inp.setAttribute('aria-label',LN[l][1]+' '+name.textContent)})}
 function syncVoice(){const l=S.sel;VK.forEach(f=>f());$('#vTitle').textContent=LN[l][0]+' · '+LN[l][1];$('#padL').textContent=LN[l][0];
   const g=P.v[l].g;$('#vSub').textContent=g<.15?'takes after the 606':g>.85?'takes after the 707':'a bit of both';$('#lenOne').value=pat().len[l]}
 function select(l){S.sel=l;saveSoon();for(let i=0;i<NL;i++)drawGene(i);syncVoice();drawPad();renderSeq()}
-$('#bV6').onclick=()=>{snap();P.v[S.sel].g=0;pSend();saveSoon();drawGene(S.sel);syncVoice();drawPad();hit(S.sel,1)};
-$('#bV7').onclick=()=>{snap();P.v[S.sel].g=1;pSend();saveSoon();drawGene(S.sel);syncVoice();drawPad();hit(S.sel,1)};
-$('#bVr').onclick=()=>{snap();const l=S.sel;for(const k of ['g','tune','dec','tone'])P.v[l][k]=V0[l][k];pSend();saveSoon();drawGene(l);syncVoice();drawPad();hit(l,1)};
+$('#bV6').onclick=()=>{snap();P.v[S.sel].g=0;pSend();moved(LK[S.sel]+'.g',true);saveSoon();drawGene(S.sel);syncVoice();drawPad();hit(S.sel,1)};
+$('#bV7').onclick=()=>{snap();P.v[S.sel].g=1;pSend();moved(LK[S.sel]+'.g',true);saveSoon();drawGene(S.sel);syncVoice();drawPad();hit(S.sel,1)};
+$('#bVr').onclick=()=>{snap();const l=S.sel;for(const k of ['g','tune','dec','tone'])P.v[l][k]=V0[l][k];pSend();for(const k of ['g','tune','dec','tone'])moved(LK[l]+'.'+k,true);saveSoon();drawGene(l);syncVoice();drawPad();hit(l,1)};
 $('#lenOne').onchange=e=>{snap();pat().len[S.sel]=clamp(+e.target.value|0||16,1,32);e.target.value=pat().len[S.sel];patSend();saveSoon();renderSeq()};
 const pad=$('#pad');
 pad.onpointerdown=e=>{e.preventDefault();const r=pad.getBoundingClientRect();hit(S.sel,clamp(1-(e.clientY-r.top)/r.height,.2,1)*1.02)};
@@ -671,14 +695,15 @@ function drawPad(){const cv=$('#padCv'),l=S.sel,r=cv.getBoundingClientRect(),dpr
 new ResizeObserver(()=>drawPad()).observe(pad);
 
 /* ---------- machine controls ---------- */
-function gk(id,out,k,fmt,after){const i=$(id);let sn=false;i.oninput=()=>{if(!sn){snap();sn=true}P[k]=+i.value;$(out).textContent=fmt(P[k]);S.name='';pSend();saveSoon();if(after)after()};i.onchange=()=>{sn=false};
-  return()=>{i.value=P[k];$(out).textContent=fmt(P[k])}}
+const GI={};
+function gk(id,out,k,fmt,after){const i=$(id);GI[k]={i,fmt};let sn=false;i.oninput=()=>{if(!sn){snap();sn=true}P[k]=+i.value;$(out).textContent=fmt(P[k]);S.name='';pSend();moved(k);saveSoon();if(after)after()};i.onchange=()=>{sn=false};
+  return GI[k].show=()=>{const v=k in AS?+i.min+AS[k]*(i.max-i.min):P[k];i.value=v;$(out).textContent=fmt(v)}}
 const GK=[
   gk('#gAcc','#oAcc','acc',v=>'+'+(20*Math.log10(1/(1-.45*v))).toFixed(1)+' dB'),
   gk('#gFlam','#oFlam','flam',v=>Math.round(v*1000)+' ms'),
-  gk('#gGrit','#oGrit','grit',v=>v<.45?'smooth':v<=.55?'8-bit · 25k':(Math.max(4,Math.round(8-(v-.5)*8)))+'-bit · '+Math.round(25*(1-(v-.5)*1.5))+'k',drawPadSoon),
-  gk('#gDrv','#oDrv','drv',v=>Math.round(v*100)+'%',drawPadSoon),
-  gk('#vol','#oVol','vol',v=>Math.round(v*100)+'%'),
+  gk('#gGrit','#oGrit','grit',v=>v<.45?'smooth':v<=.55?'8-bit · 25k':(Math.max(4,Math.round(8-(v-.5)*8)))+'-bit · '+Math.round(25*(1-(v-.5)*1.5))+'k',()=>{VS.tone();drawPadSoon()}),
+  gk('#gDrv','#oDrv','drv',v=>v<=0?'off':db(1+v*v*12),drawPadSoon),
+  gk('#vol','#oVol','vol',db),
   gk('#grow','#oGr','grow',v=>v<.01?'off':Math.round(v*100)+'%'),
 ];
 const chaos=$('#chaos');chaos.oninput=()=>{S.chaos=+chaos.value;$('#oCh').textContent=Math.round(S.chaos*100)+'%';saveSoon()};
@@ -811,7 +836,13 @@ syncAll();requestAnimationFrame(frame);
 /* rack link: the rack owns the clock and the notes; this page owns the sound */
 if(window.RACK){
   const rkMsg=t0=>{const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,spf:x.spp*sr}))}};
+  /* the knobs automation lanes and mod nodes can play: all six of every voice, and Accent, Flam, Grit and Drive */
+  const KL=[],GN={acc:'Accent',flam:'Flam',grit:'Grit',drv:'Drive'};
+  for(let l=0;l<NL;l++)for(const k in KN){const[lab,mp,fmt]=KN[k];KL.push({k:LK[l]+'.'+k,name:k==='tone'?LN[l][2]:lab,grp:LN[l][0],fmt:n=>fmt(mp.to(n),l),get:()=>clamp(mp.from(P.v[l][k]),0,1),to:mp.to})}
+  for(const k in GN){const{i,fmt}=GI[k],lo=+i.min,hi=+i.max,to=n=>lo+n*(hi-lo);KL.push({k,name:GN[k],grp:'Family',fmt:n=>fmt(to(n)),get:()=>clamp((P[k]-lo)/(hi-lo),0,1),to})}
   RACK.register({
+    knobs:KL,autoSend(L){send({t:'au',L})},
+    autoShow(k,n){if(n==null)delete AS[k];else AS[k]=n;const[v,q]=k.split('.');if(!q){GI[k].show();return}const l=LK.indexOf(v);if(q==='g')drawGene(l);if(l===S.sel)VS[q]()},
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     tempo(){if(A.ctx&&RACK.linked())send(Object.assign({t:'rk'},rkMsg(A.ctx.currentTime)))},
