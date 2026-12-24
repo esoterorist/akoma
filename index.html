@@ -894,7 +894,7 @@ const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? 
    (−1…1 of that knob's whole range). A node can take several, one per knob. */
 function modKeysOf(id) {
   const ty = typeOf(id);
-  if (ty === 'machine') return ['vol', 'pan', 'rv', 'dl'].map(f => 'm:' + id + ':' + f);
+  if (ty === 'machine') return ['vol', 'pan', 'rv', 'dl'].map(f => 'm:' + id + ':' + f);   // and any of its own knobs: see modKeyOk
   if (ty === 'bus') return ['b:' + id + ':vol'];
   if (id === 'verb') return ['fx:verb:vol', 'fx:verb:size'];
   if (id === 'dub') return ['fx:dub:vol', 'fx:dub:fb', 'fx:dub:q', 'fx:dub:toRv'];
@@ -907,6 +907,9 @@ function modKeysOf(id) {
   if (ty === 'out') return ['out:vol'];
   return [];
 }
+// a machine's own knobs (m:<machine>:k.<knob>) are only known once its page has loaded, so a saved wire to one is kept by its shape
+const KNOB_RE = /^m:([a-z0-9_]+):k\.[A-Za-z0-9_.]{1,32}$/;
+const modKeyOk = (id, p) => { const m = KNOB_RE.exec(p); return m ? m[1] === id && typeOf(id) === 'machine' : modKeysOf(id).includes(p); };
 /* Note wires (k: 'note'): a machine's notes out → another machine's notes in, or through note nodes (Transpose, Filter,
    Chance, Scale, Chord, Arp, Echo) on the way. A notes out can fan out to many; a notes in takes many. Never a loop. */
 const devOf = id => DEVS.find(x => x.id === id);
@@ -973,7 +976,7 @@ if (!st.nodes || typeof st.nodes !== 'object') { st.nodes = JSON.parse(JSON.stri
 for (const k in st.nodes) if (!typeOf(k) || !st.nodes[k] || !isFinite(st.nodes[k].x) || !isFinite(st.nodes[k].y)) delete st.nodes[k];
 for (const k of ['clock', 'out', 'rec']) if (!st.nodes[k]) st.nodes[k] = Object.assign({}, DEF_NODES[k]);
 if (!Array.isArray(st.wires)) st.wires = [];
-{ const seen = new Set(); st.wires = st.wires.filter(w => { if (!w || !st.nodes[w.a] || !st.nodes[w.b] || !canWire(w.a, w.b, w.k)) return false; if (w.k === 'mod') { if (typeof w.p !== 'string' || !modKeysOf(w.b).includes(w.p)) return false; w.d = clamp(+w.d || 0, -1, 1); } else if (w.k !== 'key' && w.k !== 'note' && w.k !== 'plug') delete w.k; const k = w.a + '>' + w.b + (w.k ? '#' + w.k + (w.p || '') : ''); if (seen.has(k)) return false; seen.add(k); return true; }); }
+{ const seen = new Set(); st.wires = st.wires.filter(w => { if (!w || !st.nodes[w.a] || !st.nodes[w.b] || !canWire(w.a, w.b, w.k)) return false; if (w.k === 'mod') { if (typeof w.p !== 'string' || !modKeyOk(w.b, w.p)) return false; w.d = clamp(+w.d || 0, -1, 1); } else if (w.k !== 'key' && w.k !== 'note' && w.k !== 'plug') delete w.k; const k = w.a + '>' + w.b + (w.k ? '#' + w.k + (w.p || '') : ''); if (seen.has(k)) return false; seen.add(k); return true; }); }
 if (!st.duck || typeof st.duck !== 'object') st.duck = {};
 const duckDefaults = () => ({ mode: 'key', lows: true, rate: 4, depth: 0.7, rel: 0.51, on: true });
 for (const k in st.nodes) if (typeOf(k) === 'duck') {
@@ -1151,9 +1154,9 @@ function normPat(p) {
 }
 /* Automation lanes: st.arr.lanes = [{ k }] in the order shown; each section keeps its own points, sec.au[k] = [[x, n], …]:
    x in 16ths from the section's first bar, n = the value as 0–1 of the lane's range. Points live with their section, so moving,
-   resizing, duplicating or jumping (follow actions, Loop section) carries them along. Keys: m:<machine>:vol|pan|rv|dl,
+   resizing, duplicating or jumping (follow actions, Loop section) carries them along. Keys: m:<machine>:vol|pan|rv|dl, m:<machine>:k.<knob> (its own knobs),
    b:bus<n>:vol, fx:verb:vol|size|frz, fx:dub:vol|q|fb|toRv, dk:duck<n>:depth, eq:eq<n>:f<band>|g<band>, mst:out, out:vol, tempo. */
-const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl)|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|cp:cmp[1-4]:(thr|prs|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
+const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl|k\.[A-Za-z0-9_.]{1,32})|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|cp:cmp[1-4]:(thr|prs|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
 function normAu(o) {
   const out = {};
   if (o && typeof o === 'object') for (const k in o) {
@@ -1358,7 +1361,7 @@ async function copyIdb(from, id) {
   }
   a.close(); b.close();
 }
-Object.defineProperty(H, '_dbg', { value: () => ({ D, M, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
+Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
 H.linked = id => !!(D[id] && D[id].c.sync);
 H.outDelay = () => M.lat || 0;   // seconds every machine's sound is held back to line up with the slowest
@@ -1640,6 +1643,7 @@ H.register = (id, a, w) => {
   const d = D[id]; if (!d || !d.loaded) return;
   d.adapter = a; d.win = w; d.ready = false; d.prepP = null; d.q = null; a._regT = performance.now(); arrDirty = true;
   patsFit(d);
+  knobsOf(d);
   wake(d);
   if (d.c.sync) applyTempo(d);
   if (H.ctx && (d.c.sync || hasPlugs(id))) prep(d);
@@ -3574,11 +3578,49 @@ const AUC = new Map();
 const lin = (min, max, round) => ({ min, max, nor: v => clamp((v - min) / (max - min), 0, 1), den: n => { const v = min + clamp(n, 0, 1) * (max - min); return round ? Math.round(v / round) * round : v; } });
 const dsc = list => ({ disc: list, nor: v => { const i = list.indexOf(v); return list.length > 1 ? Math.max(0, i) / (list.length - 1) : 0; }, den: n => list[Math.round(clamp(n, 0, 1) * (list.length - 1))] });
 const pctTxt = v => Math.round(v * 100) + '%';
+/* A machine's own knobs: d.knobs = key → what its page says about it (see RackAuto in rack-client.js). Lanes and mods play them
+   through a stand-in for an AudioParam, so they are scheduled exactly like a fader; what it is told goes to the machine's engine
+   once per turn, stamped in frames. Times here are as heard; a machine sounds before the rack's line-up delay, so its engine
+   gets them that much earlier (except a machine others play through, which lines itself up). */
+function knobsOf(d) {
+  d.knobs = new Map(); d.vp = {}; d.shown = {};
+  const a = d.adapter;
+  if (a && a.autoSend) try { for (const x of typeof a.knobs === 'function' ? a.knobs() : a.knobs || []) if (/^[A-Za-z0-9_.]{1,32}$/.test(x.k)) d.knobs.set(x.k, x); } catch (e) { console.error(e); }
+  const pre = 'm:' + d.id + ':k.';
+  for (const k of [...AUC.keys()]) if (k.startsWith(pre)) AUC.delete(k);
+  for (const k of [...AU.act.keys()]) if (k.startsWith(pre)) { AU.act.delete(k); delete AU.val[k]; }   // the new page's engine has heard nothing yet
+  for (const k in MOD.tp) if (k.startsWith(pre)) delete MOD.tp[k];
+  if (d.knobs.size) { modSync(); modLists(); }
+}
+const knobOut = new Map();
+function knobSend(d, op) {
+  let L = knobOut.get(d);
+  if (!L) { knobOut.set(d, L = []); queueMicrotask(() => { knobOut.delete(d); try { if (d.adapter && d.adapter.autoSend) d.adapter.autoSend(L); } catch (e) { console.error(e); } }); }
+  L.push(op);
+}
+function knobParam(d, x) {
+  if (d.vp[x.k]) return d.vp[x.k];
+  const fr = t => Math.round((t - (isThru(d.id) ? 0 : M.lat || 0)) * H.ctx.sampleRate), c = x.step ? 2 : 0;
+  return d.vp[x.k] = {
+    cancelAndHoldAtTime: t => knobSend(d, [x.k, fr(t), 0, c | 1]),
+    linearRampToValueAtTime: (n, t) => knobSend(d, [x.k, fr(t), x.to ? x.to(n) : n, c]),
+    release: () => knobSend(d, [x.k, null]),
+  };
+}
+// a hand moved a knob on a machine's panel
+H.knobMoved = (id, x, tap) => { const d = D[id], kn = d && d.knobs && d.knobs.get(x); if (kn) auTouch('m:' + id + ':k.' + x, kn.get(), tap); };
 function AUS(k) {
   if (AUC.has(k)) return AUC.get(k);
   if (!AU_RE.test(k)) return null;
   const a = k.split(':'); let s = null;
-  if (a[0] === 'm') {
+  if (KNOB_RE.test(k)) {
+    const d = D[a[1]], x = d && d.knobs && d.knobs.get(a[2].slice(2)); if (!d) return null;
+    if (!x) return { k, knob: true, grp: d.name, name: a[2].slice(2), label: d.name + ' · ' + a[2].slice(2), min: 0, max: 1, nor: v => v, den: n => n, kind: 'p', fmt: pctTxt, get: () => 0, on: () => false, params: () => [] };   // its page is still loading: not cached
+    const n1 = (x.step || 1) - 1, q = x.step ? n => Math.round(clamp(n, 0, 1) * n1) / (n1 || 1) : n => clamp(n, 0, 1);
+    s = { knob: true, min: 0, max: 1, nor: q, den: q, disc: x.step ? Array.from({ length: x.step }, (_, i) => i / (n1 || 1)) : undefined, grp: d.name, name: (x.grp ? x.grp + ' ' : '') + x.name, kind: 'p',
+      fmt: n => { try { return String(x.fmt(n)); } catch (e) { return pctTxt(n); } }, get: () => { const n = +x.get(); return isFinite(n) ? clamp(n, 0, 1) : 0; },
+      on: () => !!(st.nodes[d.id] && d.loaded && d.adapter && H.ctx), params: () => [[knobParam(d, x), v => v]] };
+  } else if (a[0] === 'm') {
     const d = D[a[1]], f = a[2];
     if (d) s = Object.assign(f === 'pan' ? lin(-1, 1) : lin(0, 1), {
       grp: d.name, name: { vol: 'Level', pan: 'Pan', rv: 'Rev send', dl: 'Dly send' }[f], kind: 'p', fd: f + '-' + d.id, fmt: f === 'pan' ? panTxt : f === 'vol' ? dbTxt : sendTxt,
@@ -3736,7 +3778,7 @@ function auTick(now) {
     let a = AU.act.get(g);
     if (!a || a.p < H.map.posAt(now - lat)) {   // new, or the timer fell behind: pick up from just ahead of now
       const was = !!a; a = { p: pNow, first: true, keys }; AU.act.set(g, a);
-      if (!was && (g.startsWith('m:') || g.startsWith('fx:dub:to'))) plumbAll();
+      if (!was && (g.startsWith('m:') && !KNOB_RE.test(g) || g.startsWith('fx:dub:to'))) plumbAll();
     }
     a.keys = keys;
     if (a.p >= pH) continue;
@@ -3769,6 +3811,7 @@ function auTempo(now) {
   AU.val.tempo = v;
   if (Math.abs(v - H.bpm) >= 0.05) { tempoApply(v, pN); if (LNK.on()) LNK.tempo(v, pN); }   // a linked rack follows the lane too
 }
+const knobFree = sp => { if (sp.on()) for (const [prm] of sp.params()) prm.release(); };
 // a group lets go: its params go back to their knobs (the caller runs applyMix when told true)
 function auRelease(g, defer) {
   const a = AU.act.get(g); if (!a) return false;
@@ -3783,6 +3826,7 @@ function auRelease(g, defer) {
   const now = H.ctx.currentTime, sp = AUS(keys[0]);
   for (const k of keys) delete AU.val[k];
   if (!sp) return false;
+  if (sp.knob) { if (!MOD.on.has(g)) knobFree(sp); else MOD.tp[g] = null; return false; }
   if (sp.kind === 'p') { try { if (sp.on()) for (const [prm] of sp.params()) cancelHold(prm, now); } catch (e) {} for (const k of keys) if (MOD.on.has(k)) MOD.tp[k] = null; if (!defer) applyMix(); return true; }
   if (sp.kind === 'eq') { const e = EQ[sp.eq]; if (e) for (const c of e.copies) { for (const n of c.n) { cancelHold(n.frequency, now); cancelHold(n.gain, now); cancelHold(n.Q, now); } cancelHold(c.wet.gain, now); cancelHold(c.dry.gain, now); c.atg = null; c.tg = []; eqSet(c, EQ_RAMP); } return false; }
   const port = grpPort(g); if (port) port.port.postMessage({ c: 'flush' });   // drop what waits in the worklet, then the knobs
@@ -3949,6 +3993,7 @@ function modSync() {
   for (const k of gone) {
     delete MOD.cur[k]; delete MOD.tp[k];
     const sp = AUS(k); if (!sp || !H.ctx) continue;
+    if (sp.knob) { if (AU.act.has(k)) auReset(k); else knobFree(sp); continue; }
     if (sp.kind === 'p') { try { if (sp.on()) for (const [prm] of sp.params()) cancelHold(prm, now); } catch (e) {} groups.add('p'); if (AU.act.has(groupOf(k))) auReset(groupOf(k)); }
     else groups.add(groupOf(k));
   }
@@ -3969,9 +4014,10 @@ function modTick(now) {
     const sp = AUS(k); if (!sp || !sp.on()) continue;
     if (sp.kind === 'p') {
       let t = MOD.tp[k], first = t == null || t < now;
+      const prm = sp.params(), far = sp.knob && D[k.split(':')[1]].adapter.autoAhead || 0;
+      if (far) first = true;   // its hits are scheduled that far ahead: the whole stretch is worked out again each time, so a Macro or an Envelope is not held up by it
       if (first) t = now + 0.005;
-      const prm = sp.params();
-      for (; t <= now + MAHEAD; t += MSTEP) {
+      for (; t <= now + MAHEAD + far; t += far ? 0.01 : MSTEP) {
         const v = sp.den(clamp(modBase(k, sp, t) + modSum(L, t), 0, 1));
         for (const [p, f] of prm) rampAt(p, f(v), t, first);
         first = false;
@@ -4890,19 +4936,21 @@ function rebuildMod(id) {
 function modLists() { for (const id in st.mod) if (S[id]) { fillTargets(id); fillSrc(id); if (NODES[id]) NODES[id].h = NODES[id].el.offsetHeight; } }
 // the knob picker after a mod wire lands on a node
 function modPick(a, b, sx, sy) {
-  const items = [];
+  const items = [], wire = (k, sp) => {
+    const c = st.mod[a], uni = c && (c.t === 'env' || c.t === 'mac');
+    st.wires.push({ a, b, k: 'mod', p: k, d: uni ? 0.5 : 0.25 });
+    graphChanged();
+    toast(nameOf(a) + ' → ' + sp.label + '. Set its depth on ' + nameOf(a) + '.');
+  };
   for (const k of modKeysOf(b)) {
     const sp = AUS(k); if (!sp) continue;
     const has = st.wires.find(w => w.k === 'mod' && w.a === a && w.p === k);
     if (has) { items.push({ label: sp.name, meta: 'Already moved by ' + nameOf(a), on: () => {} }); continue; }
     const n = st.wires.filter(w => w.k === 'mod' && w.p === k).length;
-    items.push({ label: sp.name, meta: sp.on() ? (n ? n + ' other mod' + (n > 1 ? 's' : '') + ' on it' : 'Now at ' + sp.fmt(sp.get())) : 'Needs its effect on the canvas', on: () => {
-      const c = st.mod[a], uni = c && (c.t === 'env' || c.t === 'mac');
-      st.wires.push({ a, b, k: 'mod', p: k, d: uni ? 0.5 : 0.25 });
-      graphChanged();
-      toast(nameOf(a) + ' → ' + sp.label + '. Set its depth on ' + nameOf(a) + '.');
-    } });
+    items.push({ label: sp.name, meta: sp.on() ? (n ? n + ' other mod' + (n > 1 ? 's' : '') + ' on it' : 'Now at ' + sp.fmt(sp.get())) : 'Needs its effect on the canvas', on: () => wire(k, sp) });
   }
+  const d = D[b];
+  if (d && d.knobs && d.knobs.size) items.push({ label: 'Its own knobs…', meta: 'Filter, envelope and the rest of its panel', on: () => knobPick(d, NODES[b].el, k => (st.wires.some(w => w.k === 'mod' && w.a === a && w.p === k) ? 'Already moved by ' + nameOf(a) : ''), k => { hidePick(); wire(k, AUS(k)); }) });
   showMenu(sx, sy, nameOf(b) + ': which knob?', items);
 }
 // the live trace: drawn for mods on screen only
@@ -7415,7 +7463,8 @@ function clipRecTrack(R, t) {
 const FZ_TAIL = 64, FZ_AHEAD = 0.4, FZ_MAXMB = 1400;
 function fzRebuild() { FZ.clips = []; for (const id in st.fz) if (st.nodes[id]) for (const c of st.fz[id].clips) FZ.clips.push(c); }
 // what the frozen audio was made from: the sections, what the machine plays in each, their keys, its own clips and the tempo
-const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0]) : ''; };   // the tail: the last stretch rings out into it
+const fzKnobs = d => { const pre = 'm:' + d.id + ':k.', L = st.arr.lanes.filter(l => l.k.startsWith(pre)).map(l => [l.k, st.arr.secs.map(s => (s.au && s.au[l.k]) || 0)]), W = st.wires.filter(w => w.k === 'mod' && w.p.startsWith(pre) && w.d).map(w => [w.p, w.d, st.mod[w.a]]); return L.length || W.length ? [[L, W]] : []; };   // nothing when there are none, so older freezes still match
+const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...fzKnobs(d)]) : ''; };   // the tail: the last stretch rings out into it
 const fzStale = d => { const z = st.fz[d.id]; return !!(z && z.sig && z.sig !== fzSig(d)); };
 const fzCan = d => !!(d && !d.aud && d.loaded && !d.frozen && st.nodes[d.id]);
 const fzAllIds = () => (st.arr ? DL.filter(d => fzCan(d) && d.adapter && d.c.sync && st.arr.secs.some(s => wantOf(s, d) !== -1)).map(d => d.id) : []);
@@ -8338,6 +8387,15 @@ function laneErase(e, c) {
   laneEdited(key); arrDirty = true; render();
   return true;
 }
+// why a lane can't play ('' = it can, from the next Play): what it belongs to is gone, or its machine is still loading
+function laneOff(k) {
+  if (k === 'tempo' || k === 'out:vol') return '';
+  const id = k === 'mst:out' ? 'mst' : k.split(':')[1], d = D[id], kn = KNOB_RE.test(k);
+  if (!st.nodes[id]) return 'not on the canvas';
+  if (!d) return '';
+  if (d.frozen) return kn ? 'in its frozen audio' : '';
+  return !d.adapter ? 'loading…' : kn && !d.knobs.has(k.split(':k.')[1]) ? 'this machine has no such knob' : '';
+}
 function buildLanes() {
   const A = st.arr, n = A.secs.length;
   AX.lanes = []; AX.lheads = [];
@@ -8352,10 +8410,10 @@ function buildLanes() {
     back.hidden = !AU.ovr.has(g);
     back.onclick = () => { AU.ovr.delete(g); AU.dirty = true; render(); };
     const sub = el('span', null, sp ? sp.grp : 'Unknown');
-    const on = !!(sp && sp.on());
-    const h = el('div', { class: 'rh lane' + (on ? '' : ' warn') }, el('b', null, sp ? sp.name : l.k), sub, back, more);
-    h._lk = l.k; h._sub = sub; h._back = back; h._on = on; h._grp = sp ? sp.grp : '';
-    if (!on) sub.textContent = (sp ? sp.grp + ' · ' : '') + 'not on the canvas';
+    const off = sp ? laneOff(l.k) : 'not on the canvas', on = !off;
+    const h = el('div', { class: 'rh lane' + (/^(not|this)/.test(off) ? ' warn' : '') }, el('b', null, sp ? sp.name : l.k), sub, back, more);
+    h._lk = l.k; h._sub = sub; h._back = back; h._off = off; h._on = on; h._grp = sp ? sp.grp : '';
+    if (!on) sub.textContent = (sp ? sp.grp + ' · ' : '') + off;
     more.onclick = () => laneMenu(l.k, more);
     AX.lheads.push(h); TL.append(h);
     A.secs.forEach((s, k) => {
@@ -8369,25 +8427,45 @@ function buildLanes() {
     });
   }
 }
+// a machine's own knobs, by panel section: used(key) = why it can't be picked ('' = it can), pick(key), back() = the list before
+function knobPick(d, anchor, used, pick, back) {
+  PICK.textContent = '';
+  PICK.append(el('h3', null, d.name + ': its knobs'));
+  const box = el('div', { class: 'lpick' }), rows = new Map();
+  if (back) { const b = el('button', { type: 'button' }, '← Back'); b.onclick = back; box.append(el('div', { class: 'lgrp' }, b)); }
+  for (const x of d.knobs.values()) {
+    const k = 'm:' + d.id + ':k.' + x.k, sp = AUS(k), no = used(k); let row = rows.get(x.grp || '');
+    if (!row) { rows.set(x.grp || '', row = el('div', { class: 'lgrp' }, x.grp ? el('span', { class: 'lbl' }, x.grp) : null)); box.append(row); }
+    const b = el('button', { type: 'button', title: no || sp.label + ', now at ' + sp.fmt(sp.get()) }, x.name);
+    b.disabled = !!no; b.onclick = () => pick(k); row.append(b);
+  }
+  PICK.append(box); placePick(anchor);
+}
 function lanePick(anchor) {
   ensureArr();
   const A = st.arr, has = k => A.lanes.some(l => l.k === k);
   PICK.textContent = '';
   PICK.append(el('h3', null, 'Automate'));
+  const add = k => { if (A.lanes.length >= 32) { toast('A song holds up to 32 lanes.'); return; } snap(); A.lanes.push({ k }); hidePick(); arrChanged(); requestAnimationFrame(() => { TLW.scrollTop = TLW.scrollHeight; }); };
   const box = el('div', { class: 'lpick' });
-  const grp = (title, keys) => {
+  const grp = (title, keys, d) => {
     keys = keys.filter(k => AUS(k)); if (!keys.length) return;
     const row = el('div', { class: 'lgrp' }, el('span', { class: 'lbl' }, title));
     for (const k of keys) {
       const sp = AUS(k), b = el('button', { type: 'button', 'aria-pressed': String(has(k)), title: has(k) ? 'Already has a lane' : 'Add a lane for ' + sp.label }, sp.name);
       b.disabled = has(k);
-      b.onclick = () => { if (A.lanes.length >= 32) { toast('A song holds up to 32 lanes.'); return; } snap(); A.lanes.push({ k }); hidePick(); arrChanged(); requestAnimationFrame(() => { TLW.scrollTop = TLW.scrollHeight; }); };
+      b.onclick = () => add(k);
+      row.append(b);
+    }
+    if (d && d.knobs && d.knobs.size) {
+      const b = el('button', { type: 'button', class: 'more', title: 'Filter, envelope and the other knobs on ' + d.name + '’s own panel' }, 'Its knobs…');
+      b.onclick = () => knobPick(d, anchor, k => (has(k) ? 'Already has a lane' : ''), add, () => lanePick(anchor));
       row.append(b);
     }
     box.append(row);
   };
   grp('Clock', ['tempo']);
-  for (const d of DL) if (st.nodes[d.id]) grp(d.name, ['m:' + d.id + ':vol', 'm:' + d.id + ':pan'].concat(st.nodes.verb ? ['m:' + d.id + ':rv'] : [], st.nodes.dub ? ['m:' + d.id + ':dl'] : []));
+  for (const d of DL) if (st.nodes[d.id]) grp(d.name, ['m:' + d.id + ':vol', 'm:' + d.id + ':pan'].concat(st.nodes.verb ? ['m:' + d.id + ':rv'] : [], st.nodes.dub ? ['m:' + d.id + ':dl'] : []), d);
   for (const id in st.nodes) if (typeOf(id) === 'bus') grp(nameOf(id), ['b:' + id + ':vol']);
   if (st.nodes.verb) grp('Reverb', ['fx:verb:vol', 'fx:verb:size', 'fx:verb:frz']);
   if (st.nodes.dub) grp('Dub Delay', ['fx:dub:vol', 'fx:dub:q', 'fx:dub:fb'].concat(st.nodes.verb ? ['fx:dub:toRv'] : []));
@@ -8398,7 +8476,7 @@ function lanePick(anchor) {
   for (const id in st.nodes) if (typeOf(id) === 'ade') grp(nameOf(id), ['rate', 'fb', 'ev', 'sv'].map(f => 'ad:' + id + ':' + f));
   if (st.nodes.mst) grp('Master', ['mst:out']);
   grp('Output', ['out:vol']);
-  PICK.append(box, el('p', null, 'Machines’ own knobs come later. A lane plays while the song plays; Stop puts every knob back where you left it.'));
+  PICK.append(box, el('p', null, 'A lane plays while the song plays; Stop puts every knob back where you left it.'));
   placePick(anchor);
 }
 function laneMenu(key, anchor) {
@@ -8422,10 +8500,16 @@ function laneMenu(key, anchor) {
 }
 // every frame while the Arranger is open: lane readouts, and the knobs a lane is playing follow it
 function laneFrame() {
+  const od = D[st.open], show = od && od.adapter && od.adapter.autoShow && od.knobs && od.knobs.size ? od : null;
+  if (show) for (const x of show.knobs.keys()) {   // the open machine's panel shows its knobs where the lanes and mods have them
+    const k = 'm:' + show.id + ':k.' + x, n = AU.touch[k] ? null : MOD.on.has(k) && H.ctx ? clamp(modBase(k, AUS(k), H.ctx.currentTime) + modSum(MOD.on.get(k), H.ctx.currentTime), 0, 1) : auNow(k), was = show.shown || (show.shown = {});
+    if (n == null ? was[x] != null : was[x] == null || Math.abs(was[x] - n) > 0.002) { was[x] = n; try { show.adapter.autoShow(x, n); } catch (e) {} }
+  }
   for (const k in FD) { const v = auNow(k); if (v != null && FD[k].isConnected) FD[k]._set(+(+v).toFixed(4)); }
   if (st.open !== ARR_ID || !st.arr || st.arr.view === 'scenes' || !AX.lheads) return;
   if (AU.dirty) { AU.dirty = false; for (const c of AX.lanes) laneDraw(c); for (const h of AX.lheads) h._back.hidden = !AU.ovr.has(groupOf(h._lk)); }
   for (const h of AX.lheads) {
+    if (h._off !== (AUS(h._lk) ? laneOff(h._lk) : 'not on the canvas')) { arrDirty = true; render(); }   // its machine has loaded, or gone
     if (!h._on) continue;
     const k = h._lk, sp = AUS(k), live = AU.act.has(groupOf(k)) || !!AU.touch[k], v = AU.touch[k] ? sp.get() : live ? auNow(k) : sp.get();
     tog(h, 'live', live && !AU.touch[k]); tog(h, 'wr', !!AU.touch[k]);

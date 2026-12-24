@@ -106,6 +106,70 @@
     };
   }
 
+  /* Knobs the rack can play (automation lanes and mod nodes). Each machine lists its knobs in its adapter:
+       knobs: [{ k, name, grp, fmt, get, to, step }]
+         k     its key in a saved song (letters, digits, _ and .): never rename one
+         name  what the panel calls it; grp = the panel section (or the drum voice) it sits in
+         get() where the hand left it, 0..1 (never the automated value); fmt(n) = that position as text with its unit
+         to(n) the value the engine takes for position n (left out: n itself); step = how many positions a switch has
+       autoSend(ops): ops for the engine's RackAuto, [key, frame, engine value, flags] (frame null = let go of the knob)
+       autoAhead: seconds this machine reads its knobs ahead of the sound, when it schedules hits on the page
+       autoShow(k, n): optional, draws knob k at n on the panel (n null: back to get()), without storing or sending it
+     The panel calls RACK.knob(k) when a HAND moves a knob (not a load, a dice roll or autoShow), after the engine got the new value:
+     that writes the lane while Rec is on and pauses it otherwise. RACK.knob(k, true) = a click, not a drag.
+     RackAuto is the engine's side. It runs in the machine's worklet (put RACK.autoSrc in front of the worklet's source) or on the page.
+       new RackAuto(get, set)  get(key) = the engine's own value, set(key, v) = play v
+       put(ops, now, rate)     takes the rack's ops; frames as the engine counts them
+       tick(frame)             once per control block: moves every automated knob to where it is at `frame`; true if one moved
+       at(key, frame)          the value there, or undefined when the knob is not automated (for hits scheduled ahead)
+       own(key, v)             the hand's new value for key: true = kept for later, the lane holds the knob now
+       reload()                the engine's values were all replaced (a preset, a pattern load): keep them as the hand's */
+  class RackAuto {
+    constructor(get, set) { this.g = get; this.s = set; this.m = new Map(); }
+    val(a, f) {
+      let f0 = a.f, v0 = a.v;
+      for (const q of a.q) { if (q[0] > f) return q[2] || !(q[0] > f0) ? v0 : v0 + (q[1] - v0) * Math.max(0, f - f0) / (q[0] - f0); f0 = q[0]; v0 = q[1]; }
+      return v0;
+    }
+    // flags: 1 = drop what was planned from this frame on and hold there (the next op ramps on), 2 = a switch: jumps at its frame
+    put(ops, now, rate) {
+      for (const [k, f, v, c] of ops) {
+        let a = this.m.get(k);
+        if (f == null) {   // let go: back to the hand's value over 8 ms
+          if (a) { a.z = true; const h = this.val(a, now); a.f = now; a.v = h; a.q = [[now + rate * 0.008, a.b, a.d]]; }
+          continue;
+        }
+        if (!a) { const b = this.g(k); if (b === undefined) continue; a = { b, f: Math.min(f, now), v: b, c: b, q: [], z: false, d: 0 }; this.m.set(k, a); }
+        if (a.z) { a.z = false; a.v = this.val(a, now); a.f = now; a.q = []; }
+        a.d = c & 2;
+        if (c & 1) {
+          const h = this.val(a, f), q = a.q;
+          while (q.length && q[q.length - 1][0] >= f) q.pop();
+          if (f > a.f) q.push([f, h, a.d]);
+        } else {
+          const l = a.q.length ? a.q[a.q.length - 1][0] : a.f;
+          a.q.push([Math.max(f, l), v, a.d]);
+          if (a.q.length > 4096) { const x = a.q.shift(); a.f = x[0]; a.v = x[1]; }   // an engine at rest takes no ticks
+        }
+      }
+    }
+    tick(f) {
+      let ch = false;
+      for (const [k, a] of this.m) {
+        let i = 0; while (i < a.q.length && a.q[i][0] <= f) i++;
+        if (i) { a.f = a.q[i - 1][0]; a.v = a.q[i - 1][1]; a.q.splice(0, i); }
+        const end = a.z && !a.q.length, v = end ? a.b : this.val(a, f);
+        if (end) this.m.delete(k);
+        if (v !== a.c) { a.c = v; this.s(k, v); ch = true; }
+      }
+      return ch;
+    }
+    at(k, f) { const a = this.m.get(k); return a ? this.val(a, f) : undefined; }
+    own(k, v) { const a = this.m.get(k); if (!a) return false; a.b = v; if (a.z) a.q = a.q.map(q => [q[0], v, q[2]]); return true; }
+    reload() { for (const [k, a] of this.m) { const b = this.g(k); if (b === undefined) this.m.delete(k); else { a.b = b; a.c = NaN; if (a.z) a.q = a.q.map(q => [q[0], b, q[2]]); } } }
+  }
+  W.RackAuto = RackAuto;
+
   var map = function () { return H.map; };
   W.RACK = {
     id: me,
@@ -143,6 +207,9 @@
     note: function () { if (H.note) H.note(me); },
     // note wires: notes({ k: 'on' | 'off', n, v, t }) for each note this machine schedules, while the rack listens (adapter.noteListen)
     notes: function (e) { if (H.notesOut) H.notesOut(me, e); },
+    // automated knobs (see RackAuto above)
+    autoSrc: 'const RackAuto=' + RackAuto.toString() + ';\n',
+    knob: function (k, tap) { if (H.knobMoved) H.knobMoved(me, k, !!tap); },
     // the rack key: key() = { on, root, ivs, name } set on the Clock (on: false = no rack key). The rack keeps this machine's
     // notes in that key (or a section's own key) through the adapter's key() / keyMap() / adopt(); rekey() = "my own key changed"
     key: function () { return H.keyInfo ? H.keyInfo() : { on: false }; },

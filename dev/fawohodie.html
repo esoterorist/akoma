@@ -254,6 +254,8 @@ class Eng{
     this.v=Array.from({length:NV},(_,i)=>({i,on:false,gate:false,n:60,pn:60,vel:.8,id:0,src:0,ph:Math.random(),wc:0,sq:1,jf:0,e:0,st:0,kg:0,t:0,born:0,
       z1:0,z2:0,z3:0,z4:0,hp:0,dw:0,dwt:0,dtg:0,dt:.01,w:.5,G:.1,G2:0,G3:0,iD:1,k:0,cmp:1,rG:1,aK:.01,dK:.001,rK:.001,sus:.6,vca:0,
       sawL:.5,pulL:0,subL:0,noiL:0,so:0,hk:0,ag:0,gl:.7,gr:.7,pp:null,D:null}));
+    /* knobs the rack plays (see RackAuto in rack-client.js): "G.x" a global knob, anything else a knob of the sound, laid over it in mix() */
+    this.av={};this.au=typeof RackAuto==='function'?new RackAuto(k=>k.startsWith('G.')?this.G[k.slice(2)]:this.F[this.cur][k],(k,v)=>{if(k.startsWith('G.')){this.G[k.slice(2)]=v;return}if(this.au.m.has(k))this.av[k]=v;else delete this.av[k];this.dirty=true;if(this.G.sct)this.fDirty=true}):null;
     this.rr=0;this.stack=[];this.pm=0;this.held=[];this.evq=[];this.uid=1;this.ns=22222;this.act=false;this.quiet=0;this.pk=0;
     this.x={lph:0,lfo:0,lsh:0,lpp:0,cph:0,cRate:.513,cDep:0,cw:0,cwT:0,cl:0,cr:0,lm:0,lm2:0,lcl:0,lcl2:0,lcr:0,lcr2:0,drv:1,dly:0,rev:0,dT:0,dlpL:0,dlpR:0,dcL:0,dcR:0,dxL:0,dxR:0,vuT:0,vuK:''};
     const N=n=>new Float32Array(n);
@@ -277,14 +279,15 @@ class Eng{
   mix(){const E=this.E,T=this.F[this.cur],A=this.mA,m=this.mx;
     if(m>=1){for(const k in P0)E[k]=T[k]}
     else{for(const k of CONT)E[k]=A[k]+(T[k]-A[k])*m;for(const k of DISC)E[k]=m>=.5?T[k]:A[k]}
+    const av=this.av;for(const k in av)E[k]=av[k];
     this.der(E,this.DE);
-    if(this.fDirty){for(let i=0;i<NF;i++)this.der(this.F[i],this.DF[i]);this.fDirty=false}
+    if(this.fDirty){this.FV=this.F.map(p=>Object.assign({},p,av));for(let i=0;i<NF;i++)this.der(this.FV[i],this.DF[i]);this.fDirty=false}
     const x=this.x,c=E.cho|0;x.cwT=c?1:0;if(c){x.cRateT=c===1?.513:c===2?.863:9.75;x.cDepT=c===3?.00022:.00185}
     x.drvT=1+E.drv*7;x.dlyT=E.dly*E.dly;x.revT=E.rev*E.rev;this.dirty=false}
   goFace(i,now){i=clamp(i|0,0,NF-1);if(i===this.cur&&this.mx>=1)return;
     const steps=now?0:MT[this.G.mt|0]||0;
     if(steps<=0){this.cur=i;this.mx=1}else{Object.assign(this.mA,this.E);this.cur=i;this.mx=0;this.mInc=16/(steps*(this.q.stepLen||this.sr*60/this.S.bpm/4))}
-    this.dirty=true;this.emit({t:'face',i})}
+    if(this.au)this.au.reload();this.dirty=true;this.emit({t:'face',i})}
   /* ---------- voices ---------- */
   start(v,n,vel,id,src,retrig){const was=v.on;v.n=n;v.vel=vel;v.id=id;v.src=src;v.gate=true;v.on=true;v.born=this.frame;
     if(!was){v.z1=v.z2=v.z3=v.z4=0;v.hp=0;v.e=0;v.kg=0;v.st=1;v.t=0;if(this.E.gld<.01||this.E.mode===0&&this.lastN==null)v.pn=n;else if(this.E.mode>0&&this.lastN!=null)v.pn=this.lastN}
@@ -305,7 +308,7 @@ class Eng{
     for(const v of V)if(v.on&&v.gate&&v.id===id){if(top&&this.E.mode>0){v.n=top.n;v.id=top.id;v.src=top.src;this.lastN=top.n}else{v.gate=false;v.st=3}}}
   allOff(hard){this.stack.length=0;for(const v of this.v){if(hard){v.on=false;v.gate=false;v.st=0;v.e=0;v.kg=0}else if(v.gate){v.gate=false;v.st=3}}}
   srcOff(src){this.stack=this.stack.filter(s=>s.src!==src);for(const v of this.v)if(v.on&&v.gate&&v.src===src){v.gate=false;v.st=3}}
-  ctlVoice(v){const G=this.G,sc=G.sct&&this.E.mode===0,p=sc?this.F[v.i]:this.E,D=sc?this.DF[v.i]:this.DE,sr=this.sr,x=this.x,uni=this.E.mode===1;
+  ctlVoice(v){const G=this.G,sc=G.sct&&this.E.mode===0,p=sc?this.FV[v.i]:this.E,D=sc?this.DF[v.i]:this.DE,sr=this.sr,x=this.x,uni=this.E.mode===1;
     v.pn+=(v.n-v.pn)*D.gK;if(Math.abs(v.n-v.pn)<.002)v.pn=v.n;
     const age=p.age,vf=v.t>=D.ldel?1:v.t/D.ldel;
     if(age>0){if(--v.dwt<=0){v.dwt=30+Math.random()*120;v.dtg=(Math.random()*2-1)*age*.09}v.dw+=(v.dtg-v.dw)*.02}else v.dw=0;
@@ -323,6 +326,7 @@ class Eng{
   ctl(){const x=this.x,q=this.q,sr=this.sr,E=this.E;
     while(this.kmQ.length&&this.frame>=this.kmQ[0].f-.5)this.km=this.kmQ.shift().tab;
     if(this.mx<1){this.mx=Math.min(1,this.mx+this.mInc);this.dirty=true}
+    if(this.au&&this.au.m.size)this.au.tick(this.frame);
     this.sync();
     // LFO: one for the whole instrument, free or locked to the clock
     let ph,wrap=false;
@@ -350,10 +354,11 @@ class Eng{
       case'nin':{if(this.cf==null)break;const f=Math.max(this.frame,Math.round(m.at*this.sr-this.cf)),n=m.n|0;
         this.push(m.k==='on'?{f,k:'on',n,v:clamp((m.v|0)/127,.05,1),id:2e9+n,src:3,x:1}:{f,k:'off',n,id:2e9+n,x:1});break}
       case'km':if(m.at!=null&&this.cf!=null&&q.playing)this.kmQ.push({f:m.at*this.sr-this.cf,tab:m.tab});else{this.km=m.tab;this.kmQ=[]}break;
-      case'all':this.S=m.S;for(let i=0;i<NF;i++)this.F[i]=Object.assign({},P0,m.F[i]);this.G=Object.assign({},G0,m.G);this.cur=clamp(m.face|0,0,NF-1);this.mx=1;this.fDirty=true;this.dirty=true;break;
-      case'p':this.F[m.f][m.k]=m.v;this.fDirty=true;this.dirty=true;break;
-      case'F':this.F[m.f]=Object.assign({},P0,m.P);this.fDirty=true;this.dirty=true;break;
-      case'G':{this.G[m.k]=m.v;if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break}
+      case'all':this.S=m.S;for(let i=0;i<NF;i++)this.F[i]=Object.assign({},P0,m.F[i]);this.G=Object.assign({},G0,m.G);this.cur=clamp(m.face|0,0,NF-1);this.mx=1;if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
+      case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
+      case'p':this.F[m.f][m.k]=m.v;if(this.au&&m.f===this.cur)this.au.own(m.k,m.v);this.fDirty=true;this.dirty=true;break;
+      case'F':this.F[m.f]=Object.assign({},P0,m.P);if(this.au)this.au.reload();this.fDirty=true;this.dirty=true;break;
+      case'G':{if(!(this.au&&this.au.own('G.'+m.k,m.v)))this.G[m.k]=m.v;if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break}
       case'pat':S.pats[m.i]=m.p;break;
       case'bpm':S.bpm=m.v;if(!q.playing){q.stepLen=this.sr*60/S.bpm/4;q.aLen=q.stepLen}break;
       case'face':this.goFace(m.i,!!m.now);break;
@@ -595,7 +600,7 @@ function status(t){$('#status').textContent=t||''}
 function ro(t){$('#ro').textContent=t}
 
 /* ---------- audio + engine link ---------- */
-const WSRC=FWH_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+FWH_ENGINE.toString()+`
 const E=FWH_ENGINE();
 class FWHProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate);this.e.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>this.e.msg(ev.data)}
   process(i,o){/* the engine counts in the context's own frames, so a rest or a late wake can never shift its grid */this.e.frame=currentFrame;this.e.cf=0;const c=o[0],s=o[1];if(c&&c[0])this.e.process(c[0],c[1]||c[0],c[0].length,s&&s[0],s&&(s[1]||s[0]));return true}}
@@ -646,11 +651,13 @@ const SECS=[
   ['VOICE',[['s','mode',['POLY','UNI','MONO']],['f','det'],['f','gld'],['f','age']]],
   ['SPACE',[['f','drv'],['f','dly'],['f','rev']]]];
 const SECN={lfoR:'LFO',lfoD:'LFO',vib:'DCO',pwm:'DCO',pw:'DCO',saw:'DCO',pul:'DCO',sub:'DCO',noi:'DCO',hpf:'HPF',cut:'VCF',res:'VCF',env:'VCF',lfoF:'VCF',kyb:'VCF',velF:'VCF',lvl:'VCA',velA:'VCA',a:'ENV',d:'ENV',s:'ENV',r:'ENV'};
-const FD={},SG={};
-function setP(k,v){S.F[S.face][k]=v;send({t:'p',f:S.face,k,v});saveSoon()}
+const FD={},SG={},AS={};   // AS: where the rack is holding a knob (automation), for the panel to draw
+const kv=k=>k in AS?AS[k]:S.F[S.face][k];
+/* only the panel's own controls call this, so every call is a hand on a knob */
+function setP(k,v){delete AS[k];S.F[S.face][k]=v;send({t:'p',f:S.face,k,v});if(window.RACK&&RACK.knob)RACK.knob(k,k in SG);saveSoon()}
 function showP(k){const m=PM[k],v=S.F[S.face][k];ro((SECN[k]?SECN[k]+' ':'')+m[0].toUpperCase()+' · '+m[1](v))}
 function fader(k){const cap=h('i',{class:'fc'}),tr=h('div',{class:'ft',role:'slider',tabindex:0,'aria-label':PM[k][0],'aria-valuemin':0,'aria-valuemax':100},cap),e=h('div',{class:'fd'},tr,h('span',{class:'lab'},PM[k][0]));
-  const draw=()=>{const v=S.F[S.face][k];cap.style.bottom='calc(4px + '+(v*100).toFixed(1)+'% - '+(v*8).toFixed(1)+'px)';tr.setAttribute('aria-valuenow',Math.round(v*100))};
+  const draw=()=>{const v=kv(k);cap.style.bottom='calc(4px + '+(v*100).toFixed(1)+'% - '+(v*8).toFixed(1)+'px)';tr.setAttribute('aria-valuenow',Math.round(v*100))};
   let y0=0,v0=0,on=false,lt=0;
   tr.addEventListener('pointerdown',ev=>{const now=performance.now();if(now-lt<300){setP(k,P0[k]);draw();showP(k);lt=0;return}lt=now;on=true;y0=ev.clientY;v0=S.F[S.face][k];tr.setPointerCapture(ev.pointerId);showP(k);ev.preventDefault()});
   tr.addEventListener('pointermove',ev=>{if(!on)return;const H=tr.clientHeight-8;setP(k,clamp(v0+(y0-ev.clientY)/H*(ev.shiftKey?.25:1),0,1));draw();showP(k)});
@@ -658,9 +665,9 @@ function fader(k){const cap=h('i',{class:'fc'}),tr=h('div',{class:'ft',role:'sli
   tr.addEventListener('keydown',ev=>{const d=ev.key==='ArrowUp'||ev.key==='ArrowRight'?1:ev.key==='ArrowDown'||ev.key==='ArrowLeft'?-1:0;if(!d)return;ev.preventDefault();setP(k,clamp(S.F[S.face][k]+d*(ev.shiftKey?.1:.02),0,1));draw();showP(k)});
   FD[k]=draw;return e}
 function vseg(k,labs,vals){const sw=h('div',{class:'sw'}),bs=labs.map((l,i)=>h('button',{class:'btn',onclick:()=>{const v=vals?vals[i]:i;setP(k,v);draw();ro(k.toUpperCase()+' · '+l);if(k==='lfoS')FD.lfoR()}},l));sw.append(...bs);
-  const draw=()=>{const v=S.F[S.face][k];bs.forEach((b,i)=>b.setAttribute('aria-pressed',(vals?vals[i]:i)===v))};SG[k]=draw;return h('div',{class:'vs'},sw)}
+  const draw=()=>{const v=kv(k);bs.forEach((b,i)=>b.setAttribute('aria-pressed',(vals?vals[i]:i)===v))};SG[k]=draw;return h('div',{class:'vs'},sw)}
 function buildVoice(){const root=$('#secs');for(const[name,items]of SECS){const sb=h('div',{class:'sb'});for(const it of items)sb.append(it[0]==='f'?fader(it[1]):vseg(it[1],it[2],it[3]));root.append(h('div',{class:'sec'},h('h3',null,name),sb))}
-  const o=$('#outs'),rng=(lab,k,min,max,step,fmt)=>{const i=h('input',{type:'range',min,max,step,'aria-label':lab});i.value=S.G[k];i.oninput=()=>{S.G[k]=+i.value;send({t:'G',k,v:S.G[k]});ro(lab.toUpperCase()+' · '+fmt(S.G[k]));saveSoon()};return h('label',null,h('span',{class:'lab'},lab),i)};
+  const o=$('#outs'),rng=(lab,k,min,max,step,fmt)=>{const i=h('input',{type:'range',min,max,step,'aria-label':lab});i.value=S.G[k];i.oninput=()=>{S.G[k]=+i.value;send({t:'G',k,v:S.G[k]});if(window.RACK&&RACK.knob)RACK.knob('G.'+k);ro(lab.toUpperCase()+' · '+fmt(S.G[k]));saveSoon()};return h('label',null,h('span',{class:'lab'},lab),i)};
   const dt=h('select',{'aria-label':'Echo time'},['1/16','1/8','3/16','1/4','3/8','1/2'].map((t,i)=>h('option',{value:i},'Echo '+t)));dt.value=S.G.dt;dt.onchange=()=>{S.G.dt=+dt.value;send({t:'G',k:'dt',v:S.G.dt});saveSoon()};
   o.append(dt,rng('Repeat','dfb',0,1,.01,pct),rng('Room size','rs',0,1,.01,pct),rng('Tune','tune',-12,12,1,v=>(v>0?'+':'')+v+' st'),rng('Volume','vol',0,1,.01,pct))}
 function renderVoice(){for(const k in FD)FD[k]();for(const k in SG)SG[k]();$('#vInfo').textContent='face '+(S.face+1)+' · '+S.names[S.face]}
@@ -799,7 +806,17 @@ renderVoice();renderFaces();renderSeq();renderTransport();tokens();requestAnimat
 if(window.RACK){
   const rkMsg=t0=>{const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,spf:x.spp*sr}))}};
   let ninT=0;
+  /* the knobs automation lanes and mod nodes can play: every fader and switch of the voice, plus the echo's repeats and the room's size */
+  const KN=[];
+  for(const[sec,items]of SECS)for(const it of items){const k=it[1];
+    if(it[0]==='f')KN.push({k,name:PM[k][0],grp:sec,fmt:PM[k][1],get:()=>S.F[S.face][k]});
+    else if(k!=='mode'){const vals=it[3]||it[2].map((_,i)=>i),n1=vals.length-1;   // Poly / Uni / Mono stops every note, so it stays a hand's choice
+      KN.push({k,name:{oct:'Range',pwmS:'PWM from',subO:'Sub octave',pol:'Env polarity',vca:'VCA by',lfoW:'Shape',lfoS:'Sync',cho:'Chorus'}[k],grp:sec,step:vals.length,fmt:n=>it[2][Math.round(n*n1)],get:()=>Math.max(0,vals.indexOf(S.F[S.face][k]))/n1,to:n=>vals[Math.round(n*n1)]})}}
+  for(const[k,name]of[['dfb','Repeat'],['rs','Room size']])KN.push({k:'G.'+k,name,grp:'SPACE',fmt:pct,get:()=>S.G[k]});
+  const KT={};for(const x of KN)KT[x.k]=x;
   RACK.register({
+    knobs:KN,autoSend(L){send({t:'au',L})},
+    autoShow(k,n){if(n==null)delete AS[k];else AS[k]=KT[k].to?KT[k].to(n):n;const f=FD[k]||SG[k];if(f)f()},
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S.bpm,

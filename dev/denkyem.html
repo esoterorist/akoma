@@ -136,7 +136,7 @@ input[type=number]{border:1px solid var(--ink);background:transparent;min-height
 .mx select{min-height:26px;padding:0 14px 0 4px;font-size:8px;width:100%;letter-spacing:0;background-position:calc(100% - 7px) 55%,calc(100% - 3px) 55%;background-size:4px 4px}
 .mx .m{display:block;height:3px;background:var(--live);width:0;margin-top:3px}
 .lanes{display:grid;gap:4px}
-.lane{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:6px;align-items:stretch}
+.lane{display:grid;grid-template-columns:112px minmax(0,1fr) 62px auto;gap:6px;align-items:stretch}
 .lane select{min-height:34px;padding:0 18px 0 6px;font-size:9px;min-width:0}
 .lv{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:2px;touch-action:none;cursor:crosshair}
 .lv div{background:var(--cell);position:relative;border-bottom:1px solid var(--faint2);min-height:34px;pointer-events:none}
@@ -292,7 +292,9 @@ class Eng{
     const LV=[.52,.62,1.6,.67,1.6,.87,.79,.64,1.48,1.18,1.8,1.43,.69,.45,.7,.6,.55,1,1,1,1,.8];LV.forEach((g,i)=>w.level(i,g));
     const B=w.memory.buffer;this.WP=new Float32Array(B,w.params(),NV*NP);this.WL=new Float32Array(B,w.outL(),128);this.WR=new Float32Array(B,w.outR(),128);this.WE=new Float32Array(B,w.envs(),NV);
     this.S={bpm:126,pats:Array.from({length:NPAT},()=>blankPat(16))};
-    this.T=Object.assign({},P0);this.E=Object.assign({},P0);this.M=new Float32Array(NSRC*NDST);this.G=Object.assign({},G0);this.D={};this.ov={};this.dirty=true;this.mdirty=true;this.ml=[];
+    this.T=Object.assign({},P0);this.E=Object.assign({},P0);this.M=new Float32Array(NSRC*NDST);this.G=Object.assign({},G0);this.D={};this.ov={};/* knobs the rack plays (see RackAuto in rack-client.js): "G.x" a global knob, anything else a knob of the sound, laid over it in mix() */
+        this.av={};this.au=typeof RackAuto==='function'?new RackAuto(k=>k.startsWith('G.')?this.G[k.slice(2)]:this.T[k],(k,v)=>{if(k.startsWith('G.')){this.G[k.slice(2)]=v;return}if(this.au.m.has(k))this.av[k]=v;else delete this.av[k];this.dirty=true}):null;
+    this.dirty=true;this.mdirty=true;this.ml=[];
     this.v=Array.from({length:NV},(_,i)=>({i,on:false,gate:false,n:60,pn:60,vel:.8,id:0,src:0,born:0,trig:0,t:0,cs:0,cv:0,cx:0,cb:0,p1:0,p2:0,h1:0,h2:0,g1:0,g2:0,q1:0,q2:0,S:new Float32Array(NSRC),O:new Float32Array(NDST+ASG.length)}));
     this.gp1=0;this.gp2=0;this.wheel=0;this.whl=0;
     this.rr=0;this.stack=[];this.pm=0;this.held=[];this.evq=[];this.uid=1;this.act=false;this.quiet=0;this.pk=0;this.fx=[new Fx(sr),new Fx(sr)];
@@ -301,7 +303,7 @@ class Eng{
     this.rl=[2311,2999,3697,4273].map(n=>N(Math.round(n*k)));this.ri=[0,0,0,0];this.rlp=[0,0,0,0];this.ap=[151,367,113,283].map(n=>N(Math.round(n*k)));this.api=[0,0,0,0];
     this.q={playing:false,cur:0,queued:-1,cnt:0,tot:0,nextTick:0,stepLen:sr*60/126/4,rk:null,rkS:0,stopF:null,cueF:null,cueP:0,aTick:0,aLen:sr*60/126/4,aCnt:0,ai:0,aw:0};
     this.km=null;this.kmQ=[];this.ext=false;this.xd=false;this.xb=false;this.nout=false;this.mix()}
-  mix(){const E=Object.assign(this.E,this.T);for(const k in this.ov)E[k]=this.ov[k];const D=this.D,sr=this.sr;
+  mix(){const E=Object.assign(this.E,this.T);for(const k in this.ov)E[k]=this.ov[k];for(const k in this.av)E[k]=this.av[k];const D=this.D,sr=this.sr;
     const ta=.0004*Math.pow(2,E.a*14.6),td=.002*Math.pow(2,E.d*12.67),tr=.002*Math.pow(2,E.r*12.67),pc=E.ec?1.9:1;
     D.aK=1-Math.exp(-1.609*(E.ec?1.6:1)/(sr*ta));D.dK=1-Math.exp(-4*pc/(sr*td));D.rK=1-Math.exp(-4.6*pc/(sr*tr));
     D.gK=E.gld<.01?1:1-Math.exp(-16*2.5/(sr*E.gld*E.gld*1.5));this.dirty=false}
@@ -355,6 +357,7 @@ class Eng{
     P[b+22]=(1-E.vA+E.vA*v.vel)*4*E.lvl*E.lvl*(uni>1?.95/Math.sqrt(uni):.7)*clamp(1+O[X+11],0,2);
     const pan=clamp((uni>1?ud:(v.i&1?1:-1)*(.35+.13*v.i))*E.wid*.9+O[X+10],-1,1),an=(pan+1)*.7853981634;P[b+23]=Math.cos(an);P[b+24]=Math.sin(an)}
   ctl(){const q=this.q,sr=this.sr,E=this.E,x=this.x;while(this.kmQ.length&&this.frame>=this.kmQ[0].f-.5)this.km=this.kmQ.shift().tab;
+    if(this.au&&this.au.m.size)this.au.tick(this.frame);
     this.sync();this.whl+=(this.wheel-this.whl)*.15;
     this.gp1=(this.gp1+.05*Math.pow(2,E.lr1*10.97)*16/sr)%1;this.gp2=(this.gp2+.05*Math.pow(2,E.lr2*10.97)*16/sr)%1;
     let on=0,gt=0;for(const v of this.v)if(v.on){this.ctlVoice(v,16);on|=1<<v.i;if(v.gate)gt|=1<<v.i}
@@ -365,7 +368,7 @@ class Eng{
   kmAt(n,f){let t=this.km;for(const k of this.kmQ)if(f>=k.f-.5)t=k.tab;return t&&t[n]!=null?t[n]:n}
   push(e){if(this.nout&&this.cf!=null&&!e.x&&(e.k==='on'||e.k==='off'))this.emit({t:'nout',k:e.k,n:e.n,v:e.k==='on'?Math.round(e.v*127):0,f:e.f+this.cf});
     const Q=this.evq;let i=Q.length;while(i>0&&Q[i-1].f>e.f)i--;Q.splice(i,0,e)}
-  setSound(m){this.T=Object.assign({},P0,m.P);this.M.fill(0);const a=m.M||[];for(let i=0;i<this.M.length;i++)this.M[i]=+a[i]||0;this.dirty=this.mdirty=true}
+  setSound(m){this.T=Object.assign({},P0,m.P);this.M.fill(0);const a=m.M||[];for(let i=0;i<this.M.length;i++)this.M[i]=+a[i]||0;if(this.au)this.au.reload();this.dirty=this.mdirty=true}
   msg(m){const q=this.q,S=this.S;switch(m.t){
       case'ext':this.ext=!!m.on;this.xd=!!m.dl;this.xb=!!m.bare;break;
       case'nout':this.nout=!!m.on;break;
@@ -373,10 +376,11 @@ class Eng{
       case'km':if(m.at!=null&&this.cf!=null&&q.playing)this.kmQ.push({f:m.at*this.sr-this.cf,tab:m.tab});else{this.km=m.tab;this.kmQ=[]}break;
       case'all':this.S=m.S;this.G=Object.assign({},G0,m.G);this.setSound(m);break;
       case'snd':this.setSound(m);break;
-      case'p':this.T[m.k]=m.v;this.dirty=true;break;
+      case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
+      case'p':this.T[m.k]=m.v;if(this.au)this.au.own(m.k,m.v);this.dirty=true;break;
       case'm':this.M[m.i]=m.v;this.mdirty=true;break;
       case'whl':this.wheel=clamp(+m.v||0,0,1);break;
-      case'G':this.G[m.k]=m.v;if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break;
+      case'G':if(!(this.au&&this.au.own('G.'+m.k,m.v)))this.G[m.k]=m.v;if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break;
       case'pat':S.pats[m.i]=m.p;break;
       case'bpm':S.bpm=m.v;if(!q.playing){q.stepLen=this.sr*60/S.bpm/4;q.aLen=q.stepLen}break;
       case'play':this.play(m.pat);q.stopF=null;if(m.at!=null){if(this.cf!=null)this.startAt(m);else this.pend=m}break;
@@ -418,7 +422,11 @@ class Eng{
   apply(e){switch(e.k){
     case'on':this.noteOn(e.n,e.v,e.id,e.src);break;
     case'off':this.noteOff(e.id);break;
-    case'tick':{const p=this.S.pats[e.pat];if(p&&p.ln)for(const l of p.ln){if(!l.k||!(l.k in P0))continue;const v=l.v[e.s];if(v!=null){this.ov[l.k]=v;this.dirty=true}}
+    case'tick':{const p=this.S.pats[e.pat];
+      /* another pattern starts from the knobs: what the last one's lanes left behind does not carry on into it */
+      if(e.pat!==this.lp){this.lp=e.pat;this.ov={};this.dirty=true}
+      if(p&&p.ln)for(const l of p.ln){if(!l.k||!(l.k in P0))continue;const v=l.v[e.s];if(v!=null){this.ov[l.k]=v;this.dirty=true}
+        else if(l.r&&l.k in this.ov){/* Return: past its last point the lane lets the knob go */let m=e.s+1;while(m<p.len&&l.v[m]==null)m++;if(m>=p.len){delete this.ov[l.k];this.dirty=true}}}
       for(const k in this.ov)if(!p||!p.ln||!p.ln.some(l=>l.k===k)){delete this.ov[k];this.dirty=true}this.emit({t:'pos',pl:true,s:e.s,pat:e.pat});break}}}
   /* ---------- audio ---------- */
   process(L,R,n,SL,SR){for(let a=0;a<n;a+=128){const m=Math.min(128,n-a);this.block(L.subarray(a,a+m),R.subarray(a,a+m),m,SL&&SL.subarray(a,a+m),SR&&SR.subarray(a,a+m));}}
@@ -583,7 +591,7 @@ function rollPattern(d){const iv=SCALES[d.scale]||SCALES.Minor,root=d.root|0,p=b
   return p}
 function fixPat(p){const b=blankPat(16);if(!p||!Array.isArray(p.st))return b;b.len=clamp(p.len|0||16,1,MAXS);b.sw=clamp(+p.sw||50,50,75);
   for(let i=0;i<MAXS;i++){const s=p.st[i];if(s)b.st[i]={n:(Array.isArray(s.n)?s.n:[]).filter(n=>n>=0&&n<128).slice(0,6),l:clamp(s.l|0||1,1,MAXS),v:clamp(s.v|0||100,1,127),r:clamp(s.r|0||1,1,4)}}
-  if(Array.isArray(p.ln))p.ln.slice(0,4).forEach((l,j)=>{if(l&&typeof l.k==='string'&&(l.k===''||l.k in PM))b.ln[j]={k:l.k,v:Array.from({length:MAXS},(_,i)=>{const v=l.v&&l.v[i];return typeof v==='number'&&isFinite(v)?clamp(v,-1,1):null})}});return b}
+  if(Array.isArray(p.ln))p.ln.slice(0,4).forEach((l,j)=>{if(l&&typeof l.k==='string'&&(l.k===''||l.k in PM))b.ln[j]=Object.assign({k:l.k,v:Array.from({length:MAXS},(_,i)=>{const v=l.v&&l.v[i];return typeof v==='number'&&isFinite(v)?clamp(v,-1,1):null})},l.r?{r:1}:null)});return b}
 function fixSnd(s,i){if(!s||!s.P)return fromFac(i%FAC.length);const P=Object.assign({},P0);for(const k in P0){const v=+s.P[k];if(!isFinite(v))continue;const m=PM[k];P[k]=DISC.includes(k)?(m&&m[2]!=null?clamp(Math.round(v),m[2],m[3]):Math.max(0,v|0)):clamp(v,BIP.includes(k)?-1:0,1)}
   P.t1=Math.min(15,P.t1);P.t2=Math.min(21,P.t2);for(const k of['a1','a2','a3','a4'])P[k]=Math.min(11,P[k]);P.x1=Math.min(8,P.x1);P.x2=Math.min(8,P.x2);return{name:String(s.name||'Sound '+(i+1)).slice(0,24),P,M:Array.from({length:NSRC*NDST},(_,j)=>clamp(+(s.M&&s.M[j])||0,-1,1))}}
 
@@ -605,7 +613,7 @@ function ro(t){$('#ro').textContent=t}
 
 /* ---------- audio + engine link ---------- */
 const BYTES=Uint8Array.from(atob(DSP64),c=>c.charCodeAt(0));
-const WSRC=DNK_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+DNK_ENGINE.toString()+`
 const E=DNK_ENGINE();
 class DNKProc extends AudioWorkletProcessor{constructor(o){super();this.e=E.create(sampleRate,new WebAssembly.Module(o.processorOptions.wasm));this.e.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>this.e.msg(ev.data)}
   process(i,o){/* counts in the context's own frames, so a rest or a late wake can never shift its grid */this.e.frame=currentFrame;this.e.cf=0;const c=o[0],s=o[1];if(c&&c[0])this.e.process(c[0],c[1]||c[0],c[0].length,s&&s[0],s&&(s[1]||s[0]));return true}}
@@ -642,11 +650,13 @@ function onEng(m){switch(m.t){
 
 /* ---------- value bars and switches ---------- */
 const VB={},SWD={};
-function setP(k,v){cur().P[k]=v;send({t:'p',k,v});saveSoon();if(/^[wms][12]$|^t[12]$/.test(k))drawWave(+k[1])}
+const AS={},kv=k=>k in AS?AS[k]:cur().P[k];   // AS: where the rack is holding a knob (automation), for the panel to draw
+/* only the panel's own controls call this, so every call is a hand on a knob */
+function setP(k,v){delete AS[k];cur().P[k]=v;send({t:'p',k,v});if(window.RACK&&RACK.knob)RACK.knob(k,k in SWD);saveSoon();if(/^[wms][12]$|^t[12]$/.test(k))drawWave(+k[1])}
 function showP(k){ro(nameOf(k).toUpperCase()+' · '+PM[k][1](cur().P[k]))}
 function rng(k){const m=PM[k];return m[2]!=null?[m[2],m[3],1]:BIP.includes(k)?[-1,1,0]:[0,1,0]}
 function vbar(k){const[lo,hi,st]=rng(k),fi=h('i'),la=h('span'),va=h('em'),e=h('div',{class:'vb',role:'slider',tabindex:0,'aria-valuemin':lo*(st?1:100),'aria-valuemax':hi*(st?1:100)},fi,la,va);
-  const draw=()=>{const v=cur().P[k],f=(v-lo)/(hi-lo),z=lo<0?.5:0;fi.style.left=Math.min(f,z)*100+'%';fi.style.width=Math.abs(f-z)*100+'%';la.textContent=oscLab(k)||PM[k][0];va.textContent=PM[k][1](v);e.setAttribute('aria-label',nameOf(k));e.setAttribute('aria-valuenow',st?v:Math.round(v*100));e.setAttribute('aria-valuetext',PM[k][1](v))};
+  const draw=()=>{const v=kv(k),f=(v-lo)/(hi-lo),z=lo<0?.5:0;fi.style.left=Math.min(f,z)*100+'%';fi.style.width=Math.abs(f-z)*100+'%';la.textContent=oscLab(k)||PM[k][0];va.textContent=PM[k][1](v);e.setAttribute('aria-label',nameOf(k));e.setAttribute('aria-valuenow',st?v:Math.round(v*100));e.setAttribute('aria-valuetext',PM[k][1](v))};
   const put=v=>{v=clamp(v,lo,hi);if(st)v=Math.round(v);if(v===cur().P[k])return;setP(k,v);draw();showP(k)};
   let x0=0,v0=0,on=false,lt=0;
   e.addEventListener('pointerdown',ev=>{const now=performance.now();if(now-lt<300){put(P0[k]);lt=0;return}lt=now;on=true;x0=ev.clientX;v0=cur().P[k];e.setPointerCapture(ev.pointerId);showP(k)});
@@ -654,7 +664,7 @@ function vbar(k){const[lo,hi,st]=rng(k),fi=h('i'),la=h('span'),va=h('em'),e=h('d
   const up=()=>{on=false};e.addEventListener('pointerup',up);e.addEventListener('pointercancel',up);
   e.addEventListener('keydown',ev=>{const d=ev.key==='ArrowUp'||ev.key==='ArrowRight'?1:ev.key==='ArrowDown'||ev.key==='ArrowLeft'?-1:0;if(!d)return;ev.preventDefault();put(cur().P[k]+d*(st?(ev.shiftKey?12:1):(hi-lo)*(ev.shiftKey?.1:.01)))});
   VB[k]=draw;return e}
-function swi(k,labs,after){const bs=labs.map((l,i)=>h('button',{class:'btn',onclick:()=>{setP(k,i);draw();if(after)after();ro(l.toUpperCase())}},l)),draw=()=>bs.forEach((b,i)=>b.setAttribute('aria-pressed',cur().P[k]===i));SWD[k]=draw;return h('div',{class:'sw'},bs)}
+function swi(k,labs,after){const bs=labs.map((l,i)=>h('button',{class:'btn',onclick:()=>{setP(k,i);draw();if(after)after();ro(l.toUpperCase())}},l)),draw=()=>bs.forEach((b,i)=>b.setAttribute('aria-pressed',kv(k)===i));SWD[k]=draw;return h('div',{class:'sw'},bs)}
 function sel(k,labs){const s=h('select',{'aria-label':nameSel[k]||k},labs.map((l,i)=>h('option',{value:i},l)));s.onchange=()=>setP(k,+s.value);SWD[k]=()=>{s.value=cur().P[k]};return s}
 const nameSel={x1:'FX 1 type',x2:'FX 2 type',lw1:'LFO 1 shape',lw2:'LFO 2 shape'};
 function buildSound(){
@@ -681,7 +691,7 @@ function buildSound(){
   $('#bRoll').onclick=roll;$('#bMut').onclick=()=>{hist();S.S[S.snd]=level(mutate(cur()),WMOD);renderSound();sendSnd()};$('#bBack').onclick=()=>{const u=U.hist.pop();if(!u){ro('NOTHING TO UNDO');return}S.snd=u.i;S.S[u.i]=u.s;renderSound();sendSnd();ro('BACK')};
   $('#bCopy').onclick=()=>{U.clip=clone(cur());ro('COPIED')};$('#bPaste').onclick=()=>{if(!U.clip)return;hist();S.S[S.snd]=clone(U.clip);renderSound();sendSnd()};
   const lk=Object.keys(LOCK);$('#locks').append(...lk.map(k=>h('button',{class:'btn sm','aria-pressed':!!S.locks[k],onclick:e=>{S.locks[k]=!S.locks[k];e.currentTarget.setAttribute('aria-pressed',S.locks[k]);saveSoon()}},k)))}
-function setG(k,v){S.G[k]=v;send({t:'G',k,v});saveSoon()}
+function setG(k,v){S.G[k]=v;send({t:'G',k,v});if(window.RACK&&RACK.knob)RACK.knob('G.'+k);saveSoon()}
 const CELLS=[];
 function cell(ix,i,j){const fi=h('i'),b=h('b'),e=h('td',{role:'slider',tabindex:0,'aria-valuemin':-100,'aria-valuemax':100},fi,b);
   const dn=()=>j<8?dstName(j):ASGN[cur().P['a'+(j-7)]];
@@ -732,12 +742,13 @@ function buildSeq(){const pr=$('#pats');for(let i=0;i<NPAT;i++)pr.append(h('butt
   $('#bDice').onclick=()=>{if(S.G.spice<.02){setG('spice',.4);sp.value=.4}setG('seed',1+(rnd()*1e9|0));ro('DICE')};
   $('#bKeep').onclick=()=>{const p=P();if(S.G.spice<=0){ro('SPICE IS OFF');return}for(let i=0;i<p.len;i++){const s=p.st[i];if(!s.n.length)continue;const z=spice(S.G.seed,i,S.G.spice);if(z.mute){s.n=[];continue}s.n=s.n.map(n=>clamp(n+z.oct,0,127));s.v=clamp(Math.round(s.v*z.v),7,127);s.r=Math.max(s.r,z.rat);if(z.len<1)s.l=Math.max(1,Math.round(s.l*z.len))}
     setG('spice',0);sp.value=0;sendPat();renderSeq();ro('THROW KEPT')};
-  for(let j=0;j<4;j++){const s=h('select',{'aria-label':'Lane '+(j+1)+' control'},h('option',{value:''},'Lane '+(j+1)+' off'),LANEK.map(k=>h('option',{value:k},k))),lv=h('div',{class:'lv','aria-label':'Lane '+(j+1)+' values'},Array.from({length:16},()=>h('div',null,h('i')))),x=h('button',{class:'btn sm',title:'Clear this lane',onclick:()=>{P().ln[j].v.fill(null);sendPat();renderLanes()}},'Clear');
+  for(let j=0;j<4;j++){const s=h('select',{'aria-label':'Lane '+(j+1)+' control'},h('option',{value:''},'Lane '+(j+1)+' off'),LANEK.map(k=>h('option',{value:k},k))),lv=h('div',{class:'lv','aria-label':'Lane '+(j+1)+' values'},Array.from({length:16},()=>h('div',null,h('i')))),x=h('button',{class:'btn sm',title:'Clear this lane',onclick:()=>{P().ln[j].v.fill(null);sendPat();renderLanes()}},'Clear'),
+    rt=h('button',{class:'btn sm lr',title:'After this lane’s last point: Hold keeps its value until the pattern comes round, Return gives the knob back',onclick:()=>{const l=P().ln[j];if(l.r)delete l.r;else l.r=1;sendPat();renderLanes()}},'Hold');
     s.onchange=()=>{P().ln[j].k=s.value;sendPat();renderLanes()};
     const at=ev=>{const l=P().ln[j];if(!l.k)return;const r=lv.getBoundingClientRect(),i=U.page*16+clamp((ev.clientX-r.left)/r.width*16|0,0,15);if(i>=P().len)return;let f=clamp(1-(ev.clientY-r.top)/r.height,0,1);if(f<.04)f=0;const v=BIP.includes(l.k)?f*2-1:f;l.v[i]=ev.altKey?null:+v.toFixed(3);sendPat();renderLanes();ro(nameOf(l.k).toUpperCase()+' · STEP '+(i+1)+' · '+(l.v[i]==null?'—':PM[l.k][1](l.v[i])))};
     let on=false;lv.addEventListener('pointerdown',ev=>{on=true;lv.setPointerCapture(ev.pointerId);at(ev)});lv.addEventListener('pointermove',ev=>{if(on)at(ev)});const up=()=>{on=false};lv.addEventListener('pointerup',up);lv.addEventListener('pointercancel',up);
-    $('#lanes').append(h('div',{class:'lane'},s,lv,x))}}
-function renderLanes(){const p=P();[...$('#lanes').children].forEach((e,j)=>{const l=p.ln[j],s=e.firstChild;[...s.options].forEach(o=>{if(o.value)o.textContent=nameOf(o.value)});s.value=l.k;e.classList.toggle('off',!l.k);
+    $('#lanes').append(h('div',{class:'lane'},s,lv,rt,x))}}
+function renderLanes(){const p=P();[...$('#lanes').children].forEach((e,j)=>{const l=p.ln[j],s=e.firstChild;[...s.options].forEach(o=>{if(o.value)o.textContent=nameOf(o.value)});s.value=l.k;e.classList.toggle('off',!l.k);{const b=e.querySelector('.lr');b.textContent=l.r?'Return':'Hold';b.setAttribute('aria-pressed',!!l.r)}
   [...e.children[1].children].forEach((c,i)=>{const v=l.v[U.page*16+i],f=c.firstChild;c.style.visibility=U.page*16+i<p.len?'':'hidden';if(v==null||!l.k)f.style.height='0';else f.style.height=Math.max(6,(BIP.includes(l.k)?(v+1)/2:v)*100)+'%'})})}
 function selPat(i){if(U.playing){U.queued=i===S.cur?-1:i;send({t:'cur',i});renderPats()}else{S.cur=i;U.sel=0;U.page=0;send({t:'cur',i});renderSeq();saveSoon()}}
 function renderPats(){[...$('#pats').children].forEach((b,i)=>{b.setAttribute('aria-pressed',i===S.cur);b.classList.toggle('q',i===U.queued)})}
@@ -813,7 +824,18 @@ $('#bPlay').onclick=togglePlay;renderSound();renderSeq();renderTransport();reque
 if(window.RACK){
   const rkMsg=t0=>{const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,spf:x.spp*sr}))}};
   let ninT=0;
+  /* the knobs automation lanes and mod nodes can play: every value bar and most switches of the sound, plus the echo's repeats and the room's size */
+  const KN=[],bar=(grp,...ks)=>{for(const k of ks){const[lo,hi,st]=rng(k);KN.push({k,name:/^[wms][12]$/.test(k)?{w:'Wave',m:'Timbre',s:'Shape'}[k[0]]:/^lr/.test(k)?'Rate '+k[2]:PM[k][0],grp,step:st?Math.round(hi-lo)+1:0,fmt:n=>PM[k][1](lo+n*(hi-lo)),get:()=>(cur().P[k]-lo)/(hi-lo),to:n=>{const v=lo+n*(hi-lo);return st?Math.round(v):v}})}},
+    sw=(grp,k,name,labs)=>KN.push({k,name,grp,step:labs.length,fmt:n=>labs[Math.round(n*(labs.length-1))],get:()=>cur().P[k]/(labs.length-1),to:n=>Math.round(n*(labs.length-1))});
+  for(const o of['1','2'])bar('Osc '+o,...['w','m','s','l','o','f'].map(k=>k+o));
+  bar('Filter','cut','res','fen','kyb','drv','vF');sw('Filter','fm','Type',['Low','Band','High']);
+  bar('Envelope','a','d','s','r','vA');bar('Cycle env','cr','ch','cf','crs','cfs');bar('LFO','lr1','lr2');bar('Voice','det','gld','wid','lvl');
+  bar('FX 1','xa1','xb1','xm1');bar('FX 2','xa2','xb2','xm2');bar('Space','dly','rev');
+  for(const[k,name]of[['dfb','Repeat'],['rs','Room size']])KN.push({k:'G.'+k,name,grp:'Space',fmt:pct,get:()=>S.G[k]});
+  const KT={};for(const x of KN)KT[x.k]=x;
   RACK.register({
+    knobs:KN,autoSend(L){send({t:'au',L})},
+    autoShow(k,n){if(n==null)delete AS[k];else AS[k]=KT[k].to?KT[k].to(n):n;const f=VB[k]||SWD[k];if(f)f()},
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S.bpm,

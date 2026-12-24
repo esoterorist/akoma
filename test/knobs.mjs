@@ -1,0 +1,54 @@
+// Machine knobs played by the rack (automation lanes, mod nodes): node test/knobs.mjs [port] with ONLY=fawohodie,denkyem to pick machines.
+// Serve the repo first: python3 -m http.server PORT. For every knob a machine offers: its text and mapping hold up, holding it at both
+// ends changes the sound, and letting go gives the hand's value back and leaves what the machine saves untouched.
+// A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const PORT = process.argv[2] || 8765;
+const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36] };
+const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
+let bad = 0;
+const ids0 = ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','denkyem'];
+for (const m of only || ids0) {
+  const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage(), errs = [];
+  page.on('pageerror', e => errs.push(e.message)); page.on('console', x => { if (x.type() === 'error' && !/404/.test(x.text())) errs.push(x.text().slice(0, 200)); });
+  await page.goto(`http://127.0.0.1:${PORT}/index.html`); await page.waitForTimeout(1200);
+  await page.evaluate(m => { const R = RACK_HOST._dbg(); if (!R.st.nodes[m]) R.addNode(m); R.connect('clock', m); }, m);
+  await page.waitForFunction(m => RACK_HOST._dbg().D[m].adapter, m, { timeout: 15000 });
+  const r = await page.evaluate(async ({ m, notes }) => {
+    const R = RACK_HOST._dbg(), d = R.D[m], out = { knobs: 0, fail: [], quiet: [] }, wait = t => new Promise(r => setTimeout(r, t));
+    if (!d.knobs || !d.knobs.size) { out.fail.push('offers no knobs'); return out; }
+    const K = [...d.knobs.values()]; out.knobs = K.length;
+    R.play(); await wait(900);
+    const ctx = RACK_HOST.ctx, sr = ctx.sampleRate, N = 4096, buf = [], sp = ctx.createScriptProcessor(N, 1, 1), z = ctx.createGain(); z.gain.value = 0;
+    d.ch.po.connect(sp); sp.connect(z); z.connect(ctx.destination); let rec = false; sp.onaudioprocess = e => { if (rec) buf.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+    // 14 one-pole-pair bands: a coarse spectrum, in dB
+    const spec = () => { const L = buf.length * N, x = new Float32Array(L); buf.forEach((b, i) => x.set(b, i * N)); const o = []; for (let k = 0; k < 14; k++) { const w = 2 * Math.PI * 45 * Math.pow(2, k * 0.62) / sr, q = 1.2, al = Math.sin(w) / (2 * q), a0 = 1 + al, b0 = al / a0, a1 = -2 * Math.cos(w) / a0, a2 = (1 - al) / a0; let x1 = 0, x2 = 0, y1 = 0, y2 = 0, e = 0; for (let i = 0; i < L; i++) { const y = b0 * (x[i] - x2) - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = y; e += y * y; } o.push(10 * Math.log10(e / L + 1e-9)); } return o; };
+    const dist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
+    const hit = async () => { buf.length = 0; const t = ctx.currentTime + 0.12; if (d.adapter.noteIn) for (const n of notes) { d.adapter.noteIn('on', n, 100, t); d.adapter.noteIn('off', n, 0, t + 0.3); } await wait(80); rec = true; await wait(620); rec = false; await wait(250); return spec(); };
+    const at = (k, n) => { const p = d.vp[k] || (d.vp[k] = null), t = ctx.currentTime + 0.01; const a = R.knobParam(d, d.knobs.get(k)); a.cancelAndHoldAtTime(t); a.linearRampToValueAtTime(n, t + 0.01); return a; };
+    const saved = () => { try { d.win.dispatchEvent(new Event('pagehide')); } catch (e) {} return JSON.stringify(Object.keys(localStorage).filter(k => k !== 'ant07.v1').sort().map(k => [k, localStorage[k]])); };
+    const b0 = await hit(), b1 = await hit(), noise = dist(b0, b1); out.noise = +noise.toFixed(2); out.level = +Math.max(...b0).toFixed(1);
+    if (out.level < -70) out.fail.push('no sound from the test notes');
+    const s0 = saved();
+    for (const x of K) {
+      const g0 = x.get(), id = x.k;
+      if (!(g0 >= 0 && g0 <= 1)) out.fail.push(id + ' get() = ' + g0);
+      for (const n of [0, 0.5, 1, g0]) { const f = x.fmt(n); if (typeof f !== 'string' && typeof f !== 'number' || /NaN|undefined/.test(f)) out.fail.push(id + ' fmt(' + n + ') = ' + f); if (x.to && x.to(n) == null) out.fail.push(id + ' to(' + n + ')'); }
+      const a = at(id, 0), lo = await hit(); at(id, 1); const hi = await hit();
+      if (Math.abs(x.get() - g0) > 1e-9) out.fail.push(id + ' get() moved with the automation');
+      a.release(); await wait(30);
+      const dd = dist(lo, hi); if (dd < Math.max(0.35, noise * 1.5)) out.quiet.push(id + ' ' + dd.toFixed(2));
+    }
+    await wait(700); const b2 = await hit(), back = dist(b0, b2); out.back = +back.toFixed(2);
+    if (back > Math.max(1, noise * 2.5)) out.fail.push('after letting go the sound is not back: ' + back.toFixed(2) + ' dB off (two plain hits differ by ' + noise.toFixed(2) + ')');
+    if (saved() !== s0) out.fail.push('what it saves changed');
+    R.stop(); return out;
+  }, { m, notes: NOTES[m] || [57, 64] });
+  if (errs.length) r.fail.push(...errs);
+  bad += r.fail.length;
+  console.log(`${r.fail.length ? 'FAIL' : 'ok  '} ${m}: ${r.knobs} knobs, level ${r.level} dB, repeat ${r.noise} dB, back ${r.back} dB` + (r.quiet.length ? '\n     no change heard: ' + r.quiet.join(', ') : '') + (r.fail.length ? '\n     ' + r.fail.join('\n     ') : ''));
+  await page.close();
+}
+await browser.close();
+process.exit(bad ? 1 : 0);
