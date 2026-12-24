@@ -1,4 +1,5 @@
-// Machine knobs played by the rack (automation lanes, mod nodes): node test/knobs.mjs [port] with ONLY=fawohodie,denkyem to pick machines.
+// Machine knobs played by the rack (automation lanes, mod nodes): node test/knobs.mjs [port] with ONLY=fawohodie,denkyem to pick machines, EVERY=8 to listen to
+// one knob in eight (a full run takes about 2 s a knob).
 // Serve the repo first: python3 -m http.server PORT. For every knob a machine offers: its text and mapping hold up, holding it at both
 // ends changes the sound, and letting go gives the hand's value back and leaves what the machine saves untouched.
 // A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
@@ -41,7 +42,7 @@ for (const m of only || ids0) {
   await page.goto(`http://127.0.0.1:${PORT}/index.html`); await page.waitForTimeout(1200);
   await page.evaluate(m => { const R = RACK_HOST._dbg(); if (!R.st.nodes[m]) R.addNode(m); R.connect('clock', m); }, m);
   await page.waitForFunction(m => RACK_HOST._dbg().D[m].adapter, m, { timeout: 15000 });
-  const r = await page.evaluate(async ({ m, notes, prep, setup, each }) => {
+  const r = await page.evaluate(async ({ m, notes, prep, setup, each, every }) => {
     const R = RACK_HOST._dbg(), d = R.D[m], out = { knobs: 0, fail: [], quiet: [] }, wait = t => new Promise(r => setTimeout(r, t)), set = k => each && d.win.eval(each)(k);
     if (!d.knobs || !d.knobs.size) { out.fail.push('offers no knobs'); return out; }
     const K = [...d.knobs.values()]; out.knobs = K.length;
@@ -62,6 +63,7 @@ for (const m of only || ids0) {
       set(x.k); const g0 = x.get(), id = x.k;
       if (!(g0 >= 0 && g0 <= 1)) out.fail.push(id + ' get() = ' + g0);
       for (const n of [0, 0.5, 1, g0]) { const f = x.fmt(n); if (typeof f !== 'string' && typeof f !== 'number' || /NaN|undefined/.test(f)) out.fail.push(id + ' fmt(' + n + ') = ' + f); if (x.to && x.to(n) == null) out.fail.push(id + ' to(' + n + ')'); }
+      if (K.indexOf(x) % every) continue;
       const a = at(id, 0), lo = await hit(); at(id, 1); const hi = await hit();
       if (Math.abs(x.get() - g0) > 1e-9) out.fail.push(id + ' get() moved with the automation');
       a.release(); await wait(30);
@@ -71,7 +73,7 @@ for (const m of only || ids0) {
     if (back > Math.max(1, noise * 2.5)) out.fail.push('after letting go the sound is not back: ' + back.toFixed(2) + ' dB off (two plain hits differ by ' + noise.toFixed(2) + ')');
     if (saved() !== s0) out.fail.push('what it saves changed');
     R.stop(); return out;
-  }, { m, notes: NOTES[m] || [57, 64], prep: PREP[m], setup: SETUP[m], each: EACH[m] });
+  }, { m, notes: NOTES[m] || [57, 64], prep: PREP[m], setup: SETUP[m], each: EACH[m], every: +process.env.EVERY || 1 });
   if (errs.length) r.fail.push(...errs);
   bad += r.fail.length;
   console.log(`${r.fail.length ? 'FAIL' : 'ok  '} ${m}: ${r.knobs} knobs, level ${r.level} dB, repeat ${r.noise} dB, back ${r.back} dB` + (r.quiet.length ? '\n     no change heard: ' + r.quiet.join(', ') : '') + (r.fail.length ? '\n     ' + r.fail.join('\n     ') : ''));

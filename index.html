@@ -3962,7 +3962,7 @@ function auTick(now) {
   for (const g of [...AU.act.keys()]) if (!want.has(g)) mix = auRelease(g, true) || mix;
   if (mix) applyMix();
   if (!want.size) return;
-  const lat = M.lat || 0, pNow = H.map.posAt(now + 0.03 - lat), pH = H.map.posAt(now + AUAHEAD - lat);
+  const lat = M.lat || 0, pNow = H.map.posAt(now + 0.03 - lat), pH0 = H.map.posAt(now + AUAHEAD - lat);
   for (const [g, keys] of want) {
     if (g === 'tempo') { if (!AU.act.has(g)) AU.act.set(g, { p: 0 }); auTempo(now); continue; }
     let a = AU.act.get(g);
@@ -3971,8 +3971,10 @@ function auTick(now) {
       if (!was && (g.startsWith('m:') && !KNOB_RE.test(g) || g.startsWith('fx:dub:to'))) plumbAll();
     }
     a.keys = keys;
+    // a machine that schedules its hits on the page reads its knobs further ahead; never past what the song log is sure of (the next section goes in 0.6 s early)
+    const sp = AUS(keys[0]), far = sp.knob && D[g.split(':')[1]].adapter.autoAhead || 0, pH = far > AUAHEAD - 0.1 ? Math.max(pH0, H.map.posAt(now + Math.min(0.55, far + 0.1) - lat)) : pH0;
     if (a.p >= pH) continue;
-    const sp = AUS(keys[0]), xs = auSamples(keys, a.p, pH, a.first);
+    const xs = auSamples(keys, a.p, pH, a.first);
     let first = a.first;
     for (const pp of xs) {
       const t = Math.max(now + 0.005, H.map.timeAt(pp) + lat);
