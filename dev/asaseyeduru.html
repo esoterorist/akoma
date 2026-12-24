@@ -243,6 +243,7 @@ const GMX={35:0,40:1,41:2,45:3,48:4,44:15,51:13,57:13,52:13,55:13,54:11,82:11,69
 const V0={lvl:.8,tune:0,dec:.5,tone:.5,aux:.5,drv:0,pan:0,dly:0,rev:0,kf:0};
 const G0={vol:.8,acc:.6,heat:.12,glue:.3,filt:0,crush:0,dT:2,dFb:.42,dTone:.5,dLvl:.8,dPing:1,rSize:.4,rLvl:.8,s1:'filter',s2:'kitDec',sw:50,root:9,nm:0};
 const DTIME=[1,2,3,4,6,8];
+const VK=['bd','sd','lt','mt','ht','lc','mc','hc','rs','cl','cp','ma','cb','cy','oh','ch'];   // each sound in a knob's key ("bd.dec"); saved in songs, never rename
 const VG=[1.28,.53,.6,.53,.47,.4,.33,.32,.29,.21,.58,.26,.31,.68,.77,.68];
 /* what a ribbon can move. bi: rests in the middle and pushes both ways */
 const DEST={none:{bi:0},filter:{bi:1},kitTune:{bi:1},kitDec:{bi:1},hatDec:{bi:1},bdDec:{bi:0},bdTune:{bi:0},snap:{bi:0},heat:{bi:0},dly:{bi:0},dfb:{bi:0},rev:{bi:0},crush:{bi:0}};
@@ -422,15 +423,21 @@ class Engine{
     this.env=0;this.cg=1;this.RN=Math.round(sr*4);this.rbl=new Float32Array(this.RN);this.rbr=new Float32Array(this.RN);this.wi=0;
     this.st={on:false,mix:0,start:0,len:1000,rp:0,rate:1};this.rv={on:false,mix:0,rp:0};this.crH=0;this.crL=0;this.crR=0;
     this.trM=0;this.pk=0;this.vuT=0;this.quiet=0;this.act=true;this.dirty=true;this.recOn=false;this.quant=true;this.lastLn=[-1,-1];
-    this.verb.set(.4)}
+    this.verb.set(.4);
+    /* knobs the rack plays (see RackAuto in rack-client.js): "bd.dec" a sound's, "filt" the master's. auM: what moved since it was last laid out, a bit per sound, 65536 = the master */
+    this.auM=0;this.fm=0;this.GL=new Float64Array(NV).fill(-1);this.GR=new Float64Array(NV);const at={},K=k=>at[k]||(at[k]=(i=>i<0?[-1,k]:[VK.indexOf(k.slice(0,i)),k.slice(i+1)])(k.indexOf('.')));
+    this.au=typeof RackAuto==='function'?new RackAuto(k=>{const a=K(k);return a[0]<0?this.G[a[1]]:this.P[a[0]][a[1]]},(k,v)=>{const a=K(k);if(a[0]<0){this.G[a[1]]=v;this.auM|=65536}else{this.P[a[0]][a[1]]=v;this.auM|=1<<a[0]}}):null}
+  /* the automated knobs as they are at frame f, laid out for the sounds they touch */
+  auTick(f){if(!this.au.tick(f))return;const m=this.auM;this.auM=0;this.lay(m)}
   /* ---------- messages ---------- */
   msg(m){const q=this.q,S=this.S;
     switch(m.t){
       case'all':this.S=m.S;for(let i=0;i<NV;i++)this.P[i]=Object.assign({},V0,m.P[i]);this.G=Object.assign({},G0,m.G);this.mute=(m.mute||[]).slice(0,NV);while(this.mute.length<NV)this.mute.push(false);
-        this.sl[0].v=this.sl[0].tg=this.rest(0);this.sl[1].v=this.sl[1].tg=this.rest(1);this.dirty=true;break;
-      case'vp':this.P[m.v][m.k]=m.val;this.dirty=true;break;
-      case'kit':for(let i=0;i<NV;i++)this.P[i]=Object.assign({},V0,m.P[i]);this.dirty=true;break;
-      case'g':this.G[m.k]=m.val;if(m.k==='s1'||m.k==='s2'){const i=m.k==='s1'?0:1;this.sl[i].v=this.sl[i].tg=this.rest(i)}this.dirty=true;break;
+        this.sl[0].v=this.sl[0].tg=this.rest(0);this.sl[1].v=this.sl[1].tg=this.rest(1);if(this.au)this.au.reload();this.dirty=true;break;
+      case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
+      case'vp':if(!(this.au&&this.au.own(VK[m.v]+'.'+m.k,m.val)))this.P[m.v][m.k]=m.val;this.dirty=true;break;
+      case'kit':for(let i=0;i<NV;i++)this.P[i]=Object.assign({},V0,m.P[i]);if(this.au)this.au.reload();this.dirty=true;break;
+      case'g':if(!(this.au&&this.au.own(m.k,m.val)))this.G[m.k]=m.val;if(m.k==='s1'||m.k==='s2'){const i=m.k==='s1'?0:1;this.sl[i].v=this.sl[i].tg=this.rest(i)}this.dirty=true;break;
       case'pat':S.pats[m.i]=m.p;break;
       case'st':{const tr=S.pats[m.pat].tr[m.tr];tr.v[m.i]=m.v;if(m.x)tr.x[m.i]=m.x;else delete tr.x[m.i];break}
       case'len':S.pats[m.pat].len=m.len;break;
@@ -482,7 +489,7 @@ class Engine{
     for(let t=0;t<NV;t++){const tr=p.tr[t],v=tr.v[i];if(!v||this.mute[t])continue;
       const x=tr.x[i];if(x&&x.c!=null&&x.c<100&&rnd01()*100>=x.c)continue;
       const vel=v>=3?1:v===2?nrm:nrm*.4,r=x&&x.r>1?Math.min(4,x.r|0):1,f0=tick+sw+(x&&x.t?clamp(x.t,-45,45)/100*stepLen:0);
-      for(let k=0;k<r;k++)this.push({f:Math.max(this.frame,f0+k*stepLen/r),k:'h',tr:t,vel:k?vel*(.62+.1*k):vel,p:x&&x.p?x.p:0,sl:!!(x&&x.s)&&k===0,st:q.tot})}
+      for(let k=0;k<r;k++)this.push({f:Math.max(this.frame,f0+k*stepLen/r),k:'h',tr:t,vel:k?vel*(.62+.1*k):vel,va:v>=3?0:(v===2?1:.4)*(k?.62+.1*k:1),p:x&&x.p?x.p:0,sl:!!(x&&x.s)&&k===0,st:q.tot})}
     for(let k=0;k<2;k++){const sl=this.sl[k];if(sl.held&&this.recOn){p.ln[k][i]=sl.tg;this.emit({t:'lw',pat:q.cur,k,i,v:sl.tg});continue}const lv=p.ln[k][i];if(lv!=null&&!sl.held)this.push({f:tick,k:'ln',i:k,v:lv})}
     this.push({f:tick,k:'pos',s:i,pat:q.cur});
     q.cnt++;q.tot++;q.nextTick=tick+stepLen}
@@ -511,8 +518,9 @@ class Engine{
     if(e.k==='h'){const t=e.tr,P=this.P[t];let p=e.p|0;
       if(e.st!=null&&this.q.skip[t]===e.st)return;                 // a pad or a roll just played this step by hand
       if(P.kf){let tab=this.km;for(const k of this.kmQ)if(e.f>=k.f-.5)tab=k.tab;if(tab){const n=clamp(48+(this.G.root|0)+p,0,127),m=tab[n];if(m!=null)p+=m-n}}
+      if(e.va&&this.au&&this.au.m.has('acc'))e.vel=e.va*(1-.45*this.G.acc);   // an automated Accent counts as it is when the hit sounds
       const V=this.V[t];
-      V.trig(e.vel,p,e.sl);V.coef(this.EP[t]);if(t===15)this.V[14].choke();
+      if(!V.act)this.GL[t]=-1;V.trig(e.vel,p,e.sl);V.coef(this.EP[t]);if(t===15)this.V[14].choke();
       this.trM|=1<<t;this.act=true;
       if(this.nout&&this.cf!=null&&!e.ni){const F=e.f+this.cf;
         if(this.G.nm){if(t===0){const n=clamp(36+(this.G.root|0)+p,0,127);if(this.bass)this.emit({t:'nout',k:'off',n:this.bass.n,v:0,f:F});
@@ -524,13 +532,15 @@ class Engine{
   /* ribbons → what they move, once a block */
   mods(){const G=this.G,M=this.M;M.filter=0;M.kitTune=0;M.kitDec=0;M.hatDec=0;M.bdDec=0;M.bdTune=0;M.snap=0;M.heat=0;M.dly=0;M.dfb=0;M.rev=0;M.crush=0;
     for(let i=0;i<2;i++){const k=G[i?'s2':'s1'],d=DEST[k];if(!d||k==='none')continue;const s=this.sl[i];s.v+=(s.tg-s.v)*.35;M[k]+=d.bi?(s.v-.5)*2:s.v}
-    const EP=this.EP,P=this.P;
-    for(let t=0;t<NV;t++){const a=P[t],e=EP[t];e.lvl=a.lvl;e.tone=a.tone;e.drv=a.drv;e.pan=a.pan;e.kf=a.kf;
+    this.lay(131071)}
+  lay(m){const EP=this.EP,P=this.P,M=this.M;
+    for(let t=0;t<NV;t++){if(!(m>>t&1))continue;const a=P[t],e=EP[t];e.lvl=a.lvl;e.tone=a.tone;e.drv=a.drv;e.pan=a.pan;e.kf=a.kf;
       e.tune=a.tune+M.kitTune*12+(t===0?M.bdTune*12:0);
       e.dec=clamp(a.dec+M.kitDec*.5+(t>=13?M.hatDec*.5:0)+(t===0?M.bdDec*(1-a.dec):0),0,1);
       e.aux=t===1?clamp(a.aux+M.snap*(1-a.aux),0,1):a.aux;
       e.dly=clamp(a.dly+M.dly*.8,0,1);e.rev=clamp(a.rev+M.rev*.8,0,1)}
-    for(let t=0;t<NV;t++)if(this.V[t].act)this.V[t].coef(EP[t]);
+    for(let t=0;t<NV;t++)if(m>>t&1&&this.V[t].act)this.V[t].coef(EP[t]);
+    if(!(m&65536))return;
     const q=this.q,G2=this.G;
     this.echo.tg=clamp(DTIME[clamp(G2.dT|0,0,5)]*q.stepLen,32,this.sr*2.3);this.echo.fb=clamp(G2.dFb+M.dfb*(1.02-G2.dFb),0,1.05);
     this.echo.la=1-Math.exp(-TAU*(700*Math.pow(2,G2.dTone*4.3))/this.sr);this.echo.ping=G2.dPing?1:0;this.verb.set(G2.rSize);
@@ -545,12 +555,12 @@ class Engine{
     if(this.kmQ.length){while(this.kmQ.length>1&&f0>=this.kmQ[1].f)this.kmQ.shift();if(f0>=this.kmQ[0].f+this.sr){this.km=this.kmQ[0].tab;this.kmQ.shift()}}
     if(q.playing){if(q.stopF!=null&&q.nextTick>=q.stopF-1){if(f0>=q.nextTick-1){q.stopF=null;this.stop()}}
       else{let g=0;while(end>=q.nextTick-q.stepLen*.98&&!(q.stopF!=null&&q.nextTick>=q.stopF-1)&&g++<64)this.genStep()}}
-    this.doRolls(end);
+    this.doRolls(end);const au=this.au;if(au&&au.m.size)au.tick(f0);
     if(this.bass&&f0>=this.bass.f){this.emit({t:'nout',k:'off',n:this.bass.n,v:0,f:this.bass.f+(this.cf||0)});this.bass=null}
     if(!this.act&&!this.evq.length&&!q.playing&&!this.st.on&&!this.rv.on){L.fill(0,0,n);R.fill(0,0,n);if(SL)SL.fill(0,0,n);if(SR)SR.fill(0,0,n);this.frame=end;this.vu();return}
-    this.mods();
+    this.mods();this.auM=0;
     let pos=0;
-    while(pos<n){let seg=n-pos;
+    while(pos<n){let seg=n-pos;if(au&&au.m.size){this.auTick(f0+pos);seg=Math.min(seg,32-(pos&31))}   // 32 samples at a time, and right at each hit
       if(this.evq.length){const d=Math.ceil(this.evq[0].f-(f0+pos));if(d<=0){this.fire(this.evq.shift());continue}if(d<seg)seg=d}
       this.render(L,R,pos,seg,SL,SR);pos+=seg}
     this.frame=end;
@@ -558,18 +568,23 @@ class Engine{
     if(any||this.pk>3e-5||q.playing){this.quiet=0;this.act=true}else if((this.quiet+=n)>this.sr*.7)this.act=false;
     this.vu()}
   vu(){if(--this.vuT<=0){this.vuT=Math.max(1,Math.round(this.sr/128/30));if(this.trM||this.pk>1e-4||this.lastPk>1e-4){this.emit({t:'vu',m:this.trM,pk:this.pk,gr:this.cg,s:[this.sl[0].v,this.sl[1].v]});this.trM=0}this.lastPk=this.pk;this.pk=0}}
-  render(L,R,o,n,SL,SR){const bl=this.bl,br=this.br,bd=this.bd,bv=this.bv,vb=this.vb,EP=this.EP,G=this.G;
+  render(L,R,o,n,SL,SR){const bl=this.bl,br=this.br,bd=this.bd,bv=this.bv,vb=this.vb,EP=this.EP,G=this.G,ramp=this.au&&this.au.m.size>0;
     bl.fill(0,0,n);br.fill(0,0,n);bd.fill(0,0,n);bv.fill(0,0,n);
     for(let t=0;t<NV;t++){const V=this.V[t];if(!V.act)continue;const P=EP[t];V.run(vb,n);
       const g=P.lvl*P.lvl*1.56*VG[t],pa=(P.pan+1)*.25*Math.PI,gl=g*Math.cos(pa)*1.414,gr=g*Math.sin(pa)*1.414,sd=P.dly,sv=P.rev;
       if(P.drv>.005){const dg=1+P.drv*9,nm=Math.pow(dg,-.5);for(let i=0;i<n;i++)vb[i]=Math.tanh(vb[i]*dg)*nm}
-      for(let i=0;i<n;i++){const x=vb[i];bl[i]+=x*gl;br[i]+=x*gr}
+      /* an automated level or pan glides between its 32-sample steps; a hit out of silence starts right on it */
+      if(ramp&&this.GL[t]>=0&&(this.GL[t]!==gl||this.GR[t]!==gr)){let a=this.GL[t],b=this.GR[t];const da=(gl-a)/n,db=(gr-b)/n;for(let i=0;i<n;i++){const x=vb[i];a+=da;b+=db;bl[i]+=x*a;br[i]+=x*b}}
+      else for(let i=0;i<n;i++){const x=vb[i];bl[i]+=x*gl;br[i]+=x*gr}
+      this.GL[t]=gl;this.GR[t]=gr;
       if(sd>.003){const s=sd*sd*g;for(let i=0;i<n;i++)bd[i]+=vb[i]*s}
       if(sv>.003){const s=sv*sv*g;for(let i=0;i<n;i++)bv[i]+=vb[i]*s}}
     const ext=this.ext&&!!SL,xd=this.xd&&!!SR,bare=this.xb&&ext,ec=this.echo,vr=this.verb,dl=G.dLvl,rl=G.rLvl;
     const heat=this.heat,hg=1+heat*5,hn=Math.pow(hg,-.35),glue=bare?0:G.glue,thr=Math.pow(10,-glue*20/20),mk=1+glue*1.15,ca=1-Math.exp(-1/(.008*this.sr)),cr=1-Math.exp(-1/(.14*this.sr));
     const fv=this.fv,F0=this.fl[0],F1=this.fl[1],vol=G.vol*G.vol*1.4,st=this.st,rv=this.rv,RN=this.RN,rbl=this.rbl,rbr=this.rbr,fk=1/(this.sr*.003);
     const crush=this.crush,chN=1+Math.round(crush*crush*26),cq=Math.pow(2,15-crush*10);
+    /* an automated filter leaving its middle starts from the sound that is there, not from what it last rang with */
+    const fm=fv<-.02?1:fv>.02?2:0;let fw=fm!==this.fm&&fm&&this.au&&this.au.m.has('filt');this.fm=fm;
     let pk=this.pk;
     for(let i=0;i<n;i++){let l=bl[i],r=br[i];
       if(xd){SR[o+i]=bd[i]*1.2}else{ec.run(bd[i]);l+=ec.L*dl;r+=ec.R*dl;if(SR)SR[o+i]=0}
@@ -583,6 +598,7 @@ class Engine{
         let vl=0,vr2=0;if(rv.mix>0){vl=rbl[rv.rp];vr2=rbr[rv.rp];if(--rv.rp<0)rv.rp=RN-1}
         const m=st.mix,m2=rv.mix;l=l*(1-m)+sl2*m;r=r*(1-m)+sr2*m;l=l*(1-m2)+vl*m2;r=r*(1-m2)+vr2*m2}
       else{rbl[this.wi]=l;rbr[this.wi]=r;if(++this.wi>=RN)this.wi=0}
+      if(fw){fw=false;F0.a=F1.a=0;F0.b=fm===1?l:0;F1.b=fm===1?r:0}
       if(fv<-.02){F0.run(l);F1.run(r);l=F0.lp;r=F1.lp}else if(fv>.02){l=F0.hp(l);r=F1.hp(r)}
       if(crush>.01){if(++this.crH>=chN){this.crH=0;this.crL=Math.round(l*cq)/cq;this.crR=Math.round(r*cq)/cq}l=this.crL;r=this.crR}
       l*=vol;r*=vol;
@@ -590,14 +606,14 @@ class Engine{
       const a=l<0?-l:l;if(a>pk)pk=a;L[o+i]=l;R[o+i]=r}
     this.pk=pk}
 }
-return{create:sr=>new Engine(sr),blankPat,NV,NPAT,MAXS,GM,V0,G0,DEST,DTIME};
+return{create:sr=>new Engine(sr),blankPat,NV,NPAT,MAXS,GM,V0,G0,DEST,DTIME,VK};
 }
 
 </script>
 <script>
 (()=>{
 'use strict';
-const ENG=AYD_ENGINE(),{NV,NPAT,MAXS,V0,G0,DEST,DTIME}=ENG;
+const ENG=AYD_ENGINE(),{NV,NPAT,MAXS,V0,G0,DEST,DTIME,VK}=ENG;
 const RACKED=!!window.RACK,LS=RACKED?'ayd08.rack.v1':'ayd08.v1';
 const $=(s,r)=>(r||document).querySelector(s);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -676,7 +692,7 @@ function noteName(v){if(!VF[v])return'';const m=midiOf(VF[v])+S.P[v].tune,n=Math
 function padSemi(i){const sc=SCALES[S.scale]||SCALES.Minor,n=sc.length;return sc[i%n]+12*Math.floor(i/n)+12*S.oct}
 
 /* ---------- audio + engine link ---------- */
-const WSRC=AYD_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+AYD_ENGINE.toString()+`
 const E=AYD_ENGINE();
 class AYDProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate);this.e.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>this.e.msg(ev.data)}
   process(i,o){/* counted in the context's own frames, so a rest or a late wake can never shift the grid */this.e.frame=currentFrame;this.e.cf=0;const c=o[0],s=o[1];if(c&&c[0])this.e.process(c[0],c[1]||c[0],c[0].length,s&&s[0],s&&(s[1]||s[0]));return true}}
@@ -715,15 +731,34 @@ function onEng(m){switch(m.t){
   case'vu':{U.sv=m.s;if(!vis())break;if(m.m){const now=performance.now();for(let t=0;t<NV;t++)if(m.m&(1<<t))flash[t]=now+90;markHits()}
     $('#grBar').style.width=Math.round(clamp(1-m.gr,0,1)*100)+'%';drawRibs();break}}}
 
+/* ---------- what the knobs read: worked out from the engine's own mapping, n = the knob's place 0..1 ---------- */
+const hz=f=>f>=1000?(f/1000).toFixed(f>=10000?1:2)+' kHz':Math.round(f)+' Hz',ms=t=>t>=1?t.toFixed(2)+' s':t>=.1?Math.round(t*1000)+' ms':(t*1000).toFixed(1)+' ms',dbg=g=>g<1e-4?'−∞ dB':(g=20*Math.log10(g),(g<-.05?'−':g>.05?'+':'')+Math.abs(g).toFixed(1)+' dB'),pc=v=>Math.round(v*100)+'%',sm=s=>Math.pow(2,s/12);
+/* each sound's decay as the time to fall 60 dB (its longest part): [time constant in the middle, octaves over the knob, middle] */
+const DC=[[.11/6.91,5.75,0],[.075,2.6],[.085,4],[.07,4],[.058,4],[.06,4],[.05,4],[.042,4],[.012,3],[.022,4],[.045,4.4],[.016,4],[.085,4.4],[.3,4.2],[.12,4],[.019,3.4]];
+function toneHz(v,n){const f=sm(S.P[v].tune);if(v===0)return 200*Math.pow(2,n*6.2);if(v>=2&&v<=7)return(v>4?900:500)*Math.pow(2,n*4.5);if(v===10)return 1050*f*(.65+.7*n);if(v===11)return Math.max(500,3200*Math.pow(2,n*1.7)*f);if(v===12)return 2640*(.3+.76*n)*Math.sqrt(f);if(v>=13)return 7100*Math.pow(2,(n-.5)*1.4)*Math.sqrt(f);return 0}
+function vTxt(v,k,n){switch(k){
+  case'lvl':return dbg(n*n);case'tune':{const s=n*24-12;return(s>0?'+':'')+s.toFixed(1)+' st'}case'pan':{const p=Math.round((n*2-1)*50);return p?(p<0?'L':'R')+Math.abs(p):'C'}
+  case'dec':{const d=DC[v];return ms(6.91*(v===8?Math.max(d[0],.006+.03*S.P[v].aux):d[0])*Math.pow(2,(n-(d[2]==null?.5:d[2]))*d[1]))}
+  case'tone':{const f=toneHz(v,n);return f?hz(Math.min(f,20000)):pc(n)}
+  case'aux':return v===11?ms(.002+.03*n):pc(n);
+  case'drv':return n<=.005?'off':dbg(1+n*9);case'dly':case'rev':return n<=.003?'off':dbg(n*n)}return pc(n)}
+function gTxt(k,n){switch(k){
+  case'vol':return dbg(n*n*1.4);case'heat':return n<=.004?'off':dbg(1+n*5);case'dLvl':case'rLvl':return dbg(n);
+  case'filt':{const x=n*2-1;return Math.abs(x)<=.02?'open':x<0?'LP '+hz(18000*Math.pow(.0055,-x)):'HP '+hz(25*Math.pow(260,x))}
+  case'dTone':return hz(700*Math.pow(2,n*4.3));case'rSize':return ms(.35*Math.pow(2,n*3.6));case'dT':return DT[Math.round(n*(DT.length-1))]}return pc(n)}
+
 /* ---------- small controls ---------- */
-function fader(o){/* o: lab, get(), set(v), fmt(v), def, bi */
+/* AS: where the rack is holding a knob (automation, 0..1), for the panel to draw. moved(): a hand on a knob, never a load, a kit or an undo */
+const AS={},moved=(k,tap)=>{delete AS[k];if(RACKED&&RACK.knob)RACK.knob(k,tap)};
+function fader(o){/* o: lab, get(), set(v), fmt(v), def, bi, key() = the knob it is to the rack */
+  const get=()=>{const k=o.key();return k in AS?AS[k]:o.get()},set=v=>{const k=o.key();delete AS[k];o.set(v);moved(k)};
   const cap=h('div',{class:'fc'}),tr=h('div',{class:'ft',role:'slider',tabindex:'0','aria-label':o.lab,'aria-valuemin':'0','aria-valuemax':'100'},cap),fv=h('span',{class:'fv'}),lab=h('span',{class:'lab'},o.lab),el=h('div',{class:'fd'},fv,tr,lab);
-  const paint=()=>{const v=clamp(o.get(),0,1);cap.style.bottom=(4+v*(112-8))+'px';fv.textContent=o.fmt?o.fmt(v):Math.round(v*100);tr.setAttribute('aria-valuenow',Math.round(v*100))};
+  const paint=()=>{const v=clamp(get(),0,1);cap.style.bottom=(4+v*(112-8))+'px';fv.textContent=o.fmt?o.fmt(v):Math.round(v*100);tr.setAttribute('aria-valuenow',Math.round(v*100))};
   let y0=0,v0=0,last=0;
-  tr.addEventListener('pointerdown',e=>{e.preventDefault();try{tr.setPointerCapture(e.pointerId)}catch(_){}const now=performance.now();if(now-last<300&&o.def!=null){o.set(o.def);paint();last=0;return}last=now;y0=e.clientY;v0=o.get();
-    const r=tr.getBoundingClientRect(),c=r.bottom-4-v0*(r.height-8);if(Math.abs(e.clientY-c)>14){v0=clamp((r.bottom-4-e.clientY)/(r.height-8),0,1);o.set(v0);paint()}});
-  tr.addEventListener('pointermove',e=>{if(!tr.hasPointerCapture(e.pointerId))return;const v=clamp(v0+(y0-e.clientY)/(112-8)*(e.shiftKey?.25:1),0,1);o.set(v);paint()});
-  tr.addEventListener('keydown',e=>{const d=e.key==='ArrowUp'||e.key==='ArrowRight'?1:e.key==='ArrowDown'||e.key==='ArrowLeft'?-1:0;if(!d)return;e.preventDefault();e.stopPropagation();o.set(clamp(o.get()+d*(e.shiftKey?.1:.02),0,1));paint()});
+  tr.addEventListener('pointerdown',e=>{e.preventDefault();try{tr.setPointerCapture(e.pointerId)}catch(_){}const now=performance.now();if(now-last<300&&o.def!=null){set(o.def);paint();last=0;return}last=now;y0=e.clientY;v0=o.get();
+    const r=tr.getBoundingClientRect(),c=r.bottom-4-v0*(r.height-8);if(Math.abs(e.clientY-c)>14){v0=clamp((r.bottom-4-e.clientY)/(r.height-8),0,1);set(v0);paint()}});
+  tr.addEventListener('pointermove',e=>{if(!tr.hasPointerCapture(e.pointerId))return;const v=clamp(v0+(y0-e.clientY)/(112-8)*(e.shiftKey?.25:1),0,1);set(v);paint()});
+  tr.addEventListener('keydown',e=>{const d=e.key==='ArrowUp'||e.key==='ArrowRight'?1:e.key==='ArrowDown'||e.key==='ArrowLeft'?-1:0;if(!d)return;e.preventDefault();e.stopPropagation();set(clamp(o.get()+d*(e.shiftKey?.1:.02),0,1));paint()});
   el.paint=paint;el.lab=lab;paint();return el}
 function sec(title,...kids){const sb=h('div',{class:'sb'},...kids);return h('div',{class:'sec'},h('h3',null,title),sb)}
 function segBtns(root,items,get,set,cls){root.textContent='';items.forEach(([v,l,t])=>root.append(h('button',{class:'btn '+(cls||'sm'),title:t,'aria-pressed':String(get()===v),onclick:()=>{set(v);[...root.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(items[i][0]===get())))}},l)))}
@@ -856,10 +891,10 @@ function drawGridHead(force){const c=$('#grid');if(!GC||!c.width)return;const co
 let sndF=[];
 const pct=v=>Math.round(v*100);
 function vp(k,val){S.P[S.sel][k]=val;send({t:'vp',v:S.sel,k,val});S.kit='';$('#kit').value='';saveSoon()}
-function buildSound(){const root=$('#snd');const P=()=>S.P[S.sel];
-  const f=(lab,k,o)=>fader(Object.assign({lab,get:()=>P()[k],set:v=>vp(k,v),def:V0[k]},o));
-  const tune=fader({lab:'Tune',get:()=>(P().tune+12)/24,set:v=>{vp('tune',Math.round((v*24-12)*10)/10);nn.textContent=noteName(S.sel);renderHint()},fmt:v=>{const s=v*24-12;return(s>0?'+':'')+s.toFixed(1)},def:.5});
-  const aux=f('Aux','aux'),pan=fader({lab:'Pan',get:()=>(P().pan+1)/2,set:v=>vp('pan',Math.round((v*2-1)*50)/50),fmt:v=>{const p=Math.round((v*2-1)*50);return p?(p<0?'L':'R')+Math.abs(p):'C'},def:.5});
+function buildSound(){const root=$('#snd');const P=()=>S.P[S.sel],vk=k=>()=>VK[S.sel]+'.'+k;
+  const f=(lab,k,o)=>fader(Object.assign({lab,get:()=>P()[k],set:v=>vp(k,v),def:V0[k],key:vk(k),fmt:v=>vTxt(S.sel,k,v)},o));
+  const tune=fader({lab:'Tune',get:()=>(P().tune+12)/24,set:v=>{vp('tune',Math.round((v*24-12)*10)/10);nn.textContent=noteName(S.sel);renderHint()},fmt:v=>vTxt(S.sel,'tune',v),key:vk('tune'),def:.5});
+  const aux=f('Aux','aux'),pan=fader({lab:'Pan',get:()=>(P().pan+1)/2,set:v=>vp('pan',Math.round((v*2-1)*50)/50),fmt:v=>vTxt(S.sel,'pan',v),key:vk('pan'),def:.5});
   const nn=h('span',{class:'val'}),bM=h('button',{class:'btn sm',onclick:()=>{S.mute[S.sel]=!S.mute[S.sel];send({t:'mute',tr:S.sel,on:S.mute[S.sel]});saveSoon();renderSound();renderGl();renderPads();drawGrid()}},'Mute'),
     bK=h('button',{class:'btn sm',title:'Tune this sound to the key and let its tuned steps follow the key (the rack key too)',onclick:()=>{const on=P().kf?0:1;vp('kf',on);if(on){snapTune(S,S.sel);send({t:'vp',v:S.sel,k:'tune',val:P().tune})}renderSound();renderPads();renderHint()}},'Key'),
     bA=h('button',{class:'btn sm',onclick:()=>audition(S.sel,.9,0)},'Hear it');
@@ -871,9 +906,9 @@ function renderSound(){if(buildSound.upd)buildSound.upd()}
 let mstF=[];
 function gset(k,val){S.G[k]=val;send({t:'g',k,val});saveSoon()}
 function buildMaster(){const root=$('#mst');
-  const f=(lab,k,o)=>fader(Object.assign({lab,get:()=>S.G[k],set:v=>gset(k,v),def:G0[k]},o));
-  const filt=fader({lab:'Filter',get:()=>(S.G.filt+1)/2,set:v=>gset('filt',Math.abs(v-.5)<.03?0:v*2-1),fmt:v=>{const x=v*2-1;return Math.abs(x)<.03?'open':x<0?'LP '+Math.round(-x*100):'HP '+Math.round(x*100)},def:.5});
-  const dt=h('select',{class:'sm','aria-label':'Echo time'});DT.forEach((l,i)=>dt.append(h('option',{value:i},l)));dt.value=S.G.dT;dt.onchange=()=>gset('dT',+dt.value);
+  const f=(lab,k,o)=>fader(Object.assign({lab,get:()=>S.G[k],set:v=>gset(k,v),def:G0[k],key:()=>k,fmt:v=>gTxt(k,v)},o));
+  const filt=fader({lab:'Filter',get:()=>(S.G.filt+1)/2,set:v=>gset('filt',Math.abs(v-.5)<.03?0:v*2-1),fmt:v=>gTxt('filt',v),key:()=>'filt',def:.5});
+  const dt=h('select',{class:'sm','aria-label':'Echo time'});DT.forEach((l,i)=>dt.append(h('option',{value:i},l)));dt.value=S.G.dT;dt.onchange=()=>{gset('dT',+dt.value);moved('dT',true)};
   const ping=h('button',{class:'btn sm','aria-pressed':String(!!S.G.dPing),onclick:()=>{gset('dPing',S.G.dPing?0:1);ping.setAttribute('aria-pressed',String(!!S.G.dPing))}},'Ping-pong');
   const root_=h('select',{class:'sm','aria-label':'Key root'});NOTE.forEach((l,i)=>root_.append(h('option',{value:i},l)));root_.value=S.G.root;
   root_.onchange=()=>{gset('root',+root_.value);retuneAll(S);for(let v=0;v<NV;v++)if(S.P[v].kf)send({t:'vp',v,k:'tune',val:S.P[v].tune});renderSound();renderPads();renderHint();if(RACKED&&RACK.rekey)RACK.rekey()};
@@ -885,7 +920,20 @@ function buildMaster(){const root=$('#mst');
     sec('Room',mstF[9],mstF[10]),
     h('div',{class:'sec'},h('h3',null,'Key'),h('div',{class:'vs'},h('span',{class:'lab'},'Root'),root_,h('span',{class:'lab'},'Scale'),sc)),
     RACKED?h('div',{class:'sec'},h('h3',null,'Notes out'),h('div',{class:'vs'},nm)):null].filter(Boolean));
+  buildMaster.dt=()=>{dt.value='dT'in AS?Math.round(AS.dT*(DT.length-1)):S.G.dT};
   buildMaster.upd=()=>{for(const x of mstF)x.paint();dt.value=S.G.dT;root_.value=S.G.root;sc.value=S.scale}}
+
+/* ---------- the knobs automation lanes and mod nodes can play ----------
+   every sound's level, tune, decay and tone (claves: no tone), then the ones that matter most per sound, then the master's */
+const KV={aux:'bd sd lt mt ht cp ma cb cy oh ch',drv:'bd sd cp ch',dly:'sd rs cl cp cb ht ch',rev:'sd cp cb cy'},KNAME={lvl:'Level',tune:'Tune',dec:'Decay',tone:'Tone',drv:'Drive',dly:'Echo',rev:'Room'};
+function knobs(){const L=[];
+  for(let v=0;v<NV;v++)for(const k of['lvl','tune','dec','tone','aux','drv','dly','rev']){if(KV[k]?!KV[k].split(' ').includes(VK[v]):k==='tone'&&VK[v]==='cl')continue;
+    L.push({k:VK[v]+'.'+k,name:k==='aux'?AUX[v]:KNAME[k],grp:VN[v],fmt:n=>vTxt(v,k,n),get:k==='tune'?()=>(S.P[v].tune+12)/24:()=>S.P[v][k],to:k==='tune'?n=>n*24-12:null})}
+  for(const[k,name,grp]of[['acc','Accent','Bus'],['heat','Heat','Bus'],['glue','Glue','Bus'],['filt','Filter','Bus'],['crush','Crush','Bus'],['dT','Time','Echo'],['dFb','Repeat','Echo'],['dTone','Tone','Echo'],['dLvl','Level','Echo'],['rSize','Size','Room'],['rLvl','Level','Room']])
+    L.push({k,name,grp,fmt:n=>gTxt(k,n),step:k==='dT'?DT.length:0,get:k==='filt'?()=>(S.G.filt+1)/2:k==='dT'?()=>S.G.dT/(DT.length-1):()=>S.G[k],to:k==='filt'?n=>n*2-1:k==='dT'?n=>Math.round(n*(DT.length-1)):null});
+  return L}
+const SF=['lvl','tune','dec','tone','aux','drv','pan','dly','rev'],MF=['vol','acc','heat','glue','filt','crush','dFb','dTone','dLvl','rSize','rLvl'];   // in the order of sndF and mstF
+function autoShow(k,n){if(n==null)delete AS[k];else AS[k]=n;const i=k.indexOf('.');if(k==='dT')buildMaster.dt();else if(i<0)mstF[MF.indexOf(k)].paint();else if(k.slice(0,i)===VK[S.sel])sndF[SF.indexOf(k.slice(i+1))].paint()}
 
 /* ---------- transport ---------- */
 function renderTransport(){$('#bPlay').textContent=U.playing?'Stop':'Play';$('#bPlay').setAttribute('aria-pressed',String(U.playing));$('#bRec').setAttribute('aria-pressed',String(U.rec));$('#bQ').setAttribute('aria-pressed',String(U.quant))}
@@ -966,7 +1014,7 @@ function init(){
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{GC=null;drawGrid()});
   renderTransport();renderHint();renderBeat();renderSound();renderGl();requestAnimationFrame(frame);
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>drawGrid())}
-window.AYD={S:()=>S,U,A,send,ensureAudio,renderBeat,renderTransport,renderPads,setBpm,sendPat,SCALES,NPAT,clamp,saveSoon,pat,drawGrid};
+window.AYD={S:()=>S,U,A,send,ensureAudio,renderBeat,renderTransport,renderPads,setBpm,sendPat,SCALES,NPAT,clamp,saveSoon,pat,drawGrid,knobs,autoShow};
 init();
 })();
 </script>
@@ -976,6 +1024,7 @@ if(window.RACK){
   const {U,A,send,ensureAudio,SCALES,NPAT,clamp}=AYD,S=()=>AYD.S();
   const rkMsg=t0=>{const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,spf:x.spp*sr}))}};
   RACK.register({
+    knobs:AYD.knobs(),autoSend(L){send({t:'au',L})},autoShow:AYD.autoShow,
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S().bpm,
