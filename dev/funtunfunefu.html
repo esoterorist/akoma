@@ -84,7 +84,7 @@ button{font:inherit;color:inherit;appearance:none;-webkit-appearance:none;margin
 /* faders */
 .faders{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
 .faders.one{grid-template-columns:1fr}
-.fd{display:grid;grid-template-columns:44px minmax(0,1fr) 38px;align-items:center;gap:6px;min-height:24px}
+.fd{display:grid;grid-template-columns:44px minmax(0,1fr) 52px;align-items:center;gap:6px;min-height:24px}
 .fd label{font:600 10px/1 var(--px);letter-spacing:.06em;text-transform:uppercase}
 .fd output{font:400 17px/1 var(--num);text-align:right;white-space:nowrap}
 .fd.dis{opacity:.3;pointer-events:none}
@@ -343,28 +343,68 @@ function buildChain(ctx,fx,bpm,offline){
     if(w.dly!==r.dly){ r.dly=w.dly; try{ eIn.disconnect(w.dly?dl:td); thr.disconnect(w.dly?dl:td); }catch(e){} eIn.connect(w.dly?td:dl); thr.connect(w.dly?td:dl); }
     if(w.bare!==r.bare){ r.bare=w.bare; try{ hp.disconnect(); }catch(e){} hp.connect(w.bare?out:lim); } };
   ch.set=(f,b,smooth)=>{ drv.curve=curveDrive(f.drive); crs.curve=(S.perf.crush&&!offline)?curveBits(4):curveBits(bitsOf(f.bits));
-    const t=ctx.currentTime, P=(p,v)=>smooth?p.setTargetAtTime(v,t,.03):(p.value=v);
-    P(eIn.gain,f.echo); P(sIn.gain,f.space); P(out.gain,f.vol); P(dl.delayTime,ECHO_T[f.time][0]*60/b/4); };
+    const t=ctx.currentTime, P=(p,v,k)=>{ if(smooth&&k&&auHas(k)){ if(!auOwn(k,f[k])) p.setTargetAtTime(v,t+.008,.03); return; } smooth?p.setTargetAtTime(v,t,.03):(p.value=v); };   // a knob the rack plays is left to it
+    P(eIn.gain,f.echo,'echo'); P(sIn.gain,f.space,'space'); P(out.gain,f.vol);
+    if(smooth&&auHas('time')){ auOwn('time',f.time); dl.delayTime.setTargetAtTime(echoT(AU.at('time',t*ctx.sampleRate)??f.time),t,.03); } else P(dl.delayTime,ECHO_T[f.time][0]*60/b/4); };
   ch.set(fx,bpm,false); return ch; }
 function revOf(p){ if(!p.rv||p.rvSrc!==p.buf){ const b=p.buf, r=newBuf(b.length,b.numberOfChannels,b.sampleRate);
     for(let c=0;c<b.numberOfChannels;c++){ const s=b.getChannelData(c), d=r.getChannelData(c), n=s.length; for(let i=0;i<n;i++) d[i]=s[n-1-i]; }
     p.rv=r; p.rvSrc=b; } return p.rv; }
 const cutHz=v=>40*Math.pow(2,v*9);
+/* knobs the rack plays (automation lanes, mod nodes): a RackAuto on the page (see rack-client.js) keeps what each one does over time.
+   "p3.cut" = pad 3's Filter, "echo" "space" "time" = the effects, "x" "y" = the XY filter. A hit takes the values of its own time;
+   Level, Filter, Pan and FX keep moving while it rings, as AudioParam ramps on exactly the points the rack sends. S keeps the hand's values. */
+const AU=window.RackAuto?new RackAuto(k=>handV(k),()=>{}):null, LV=[];   // LV: the voices that may still sound
+const PK=[['tune','Tune'],['lvl','Level'],['dec','Decay'],['cut','Filter'],['pan','Pan'],['snd','FX']].map(([k,n])=>({k,n,keys:Array.from({length:16},(_,i)=>'p'+(i+1)+'.'+k)}));
+const handV=k=>{ if(k[0]==='p'){ const [i,n]=k.slice(1).split('.'), p=S.pads[i-1]; return p?p[n]:PD[n]; } const f=S.perf; return k==='x'?(f.xy?f.x:.5):k==='y'?(f.xy?f.y:0):S.fx[k]; };
+const PD={tune:0,lvl:.8,dec:1,cut:1,pan:0,snd:.1};   // an empty pad
+const xLp=x=>x<.5?160*Math.pow(20000/160,x/.5):20000, xHp=x=>x<.5?10:10*Math.pow(5000/10,(x-.5)/.5), yQ=y=>.7+y*9, same=v=>v;
+const auOn=()=>!!AU&&AU.m.size>0, auHas=k=>auOn()&&AU.m.has(k);
+// a new hand value for k: true = the rack is playing that knob, so the sound is not touched
+const auOwn=(k,v)=>auOn()&&(AU.tick(A.ctx.currentTime*A.ctx.sampleRate),AU.own(k,v))&&!AU.m.get(k).z;
+/* p follows knob k from time t on: its value there, then every point already planned; what the rack sends later is added in autoSend */
+function follow(p,k,t,map,ex){ const a=AU.m.get(k), sr=A.ctx.sampleRate; if(!a) return; p.setValueAtTime(map(AU.val(a,t*sr)),t);
+  for(const q of a.q) if(q[0]>t*sr) ex?p.exponentialRampToValueAtTime(map(q[1]),q[0]/sr):p.linearRampToValueAtTime(map(q[1]),q[0]/sr); }
+/* the AudioParams knob k drives now: [param, value to param, exponential]. A voice already ringing gets the node it was built without */
+function targets(k){ const c=A.ch; if(k==='echo') return [[c.eIn.gain,same]]; if(k==='space') return [[c.sIn.gain,same]];
+  if(k==='x') return [[c.lp.frequency,xLp,1],[c.hp.frequency,xHp,1]]; if(k==='y') return [[c.lp.Q,yQ],[c.hp.Q,yQ]]; if(k[0]!=='p') return [];
+  const [i,n]=k.slice(1).split('.'), out=[], now=A.ctx.currentTime;
+  for(const v of LV){ if(v.pad!==i-1||v.t+v.dur<now) continue;
+    if(n==='pan') out.push([v.pn.pan,same]);
+    else if(n==='snd'){ if(!v.sg){ v.sg=A.ctx.createGain(); v.sg.gain.value=v.k.snd; v.pn.connect(v.sg); v.sg.connect(c.send); } out.push([v.sg.gain,same]); }
+    else if(n==='cut'){ if(!v.f){ const f=v.f=A.ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=cutHz(v.k.cut); f.Q.value=1.2; f.connect(v.e); v.s.disconnect(); v.s.connect(f); } out.push([v.f.frequency,cutHz,1]); }
+    else if(n==='lvl'&&v.k.lvl>.01){ if(!v.lg){ v.lg=A.ctx.createGain(); v.lg.connect(v.pn); v.e.disconnect(); v.e.connect(v.lg); } const l0=v.k.lvl; out.push([v.lg.gain,x=>x*x/(l0*l0)]); } }
+  return out; }
+function autoSend(L){ audio(); const ctx=A.ctx, sr=ctx.sampleRate, now=ctx.currentTime, nf=now*sr, T=new Map(); AU.tick(nf);
+  const hold=(p,t,v)=>{ p.cancelAndHoldAtTime?p.cancelAndHoldAtTime(t):p.cancelScheduledValues(t); p.setValueAtTime(v,t); };
+  for(const o of L){ const [k,f,v,c]=o; if(!T.has(k)) T.set(k,targets(k)); const tg=T.get(k), a0=AU.m.get(k), l=a0&&(a0.q[a0.q.length-1]||[a0.f,a0.v]);
+    AU.put([o],nf,sr); const a=AU.m.get(k); if(!a) continue; const t=Math.max(now,f==null?now:f/sr);
+    if(k==='time'){ if(!(c&1)) A.ch.dl.delayTime.setTargetAtTime(echoT(f==null?a.b:v),t,.03); else A.ch.dl.delayTime.cancelScheduledValues(t); continue; }
+    if(f==null) for(const [p,m,ex] of tg){ hold(p,t,m(AU.val(a,nf))); ex?p.exponentialRampToValueAtTime(m(a.b),t+.008):p.linearRampToValueAtTime(m(a.b),t+.008); }
+    else if(c&1) for(const [p,m] of tg) hold(p,t,m(AU.val(a,t*sr)));
+    else for(const [p,m,ex] of tg){ if(k==='x'&&l&&(l[1]-.5)*(v-.5)<0){ const tm=(l[0]+(f-l[0])*(.5-l[1])/(v-l[1]))/sr; if(tm>now) p.exponentialRampToValueAtTime(m(.5),tm); }   // through the middle: one filter hands over to the other there
+      ex?p.exponentialRampToValueAtTime(m(v),t):p.linearRampToValueAtTime(m(v),t); } } }
+/* the knobs of pad i as they are at time t: the hand's, with what the rack plays laid over */
+function padAt(i,p,t){ let q=p; for(const {k,keys} of PK){ const a=AU.m.get(keys[i]); if(!a) continue; if(q===p) q={tune:p.tune,lvl:p.lvl,dec:p.dec,cut:p.cut,pan:p.pan,snd:p.snd,au:{}}; q[k]=AU.val(a,t*A.ctx.sampleRate); q.au[k]=keys[i]; }
+  if(q.au&&q.au.lvl) q.lvl=1; return q; }
+const echoT=v=>ECHO_T[Math.round(v)][0]*60/S.bpm/4;
 function voice(ctx,ch,p,t,o={}){
+  const q=o.q||p, au=q.au;   // q: the knobs of this hit
   const rev=!!p.rev!==!!o.rev, buf=rev?revOf(p):p.buf, D=buf.duration;
   let a=p.st*D, b=p.en*D; if(rev){ const a2=D-b; b=D-a; a=a2; }
-  const rate=Math.pow(2,(p.tune+(o.tune||0))/12), len=Math.max(.003,b-a), full=len/rate;
-  const dur=p.dec>=.995?full:Math.max(.015,full*p.dec*p.dec);
+  const rate=Math.pow(2,(q.tune+(o.tune||0))/12), len=Math.max(.003,b-a), full=len/rate;
+  const dur=q.dec>=.995?full:Math.max(.015,full*q.dec*q.dec);
   const s=ctx.createBufferSource(); s.buffer=buf; s.playbackRate.value=rate;
-  const e=ctx.createGain(), pk=Math.max(1e-4,p.lvl*p.lvl*1.05*(o.vel??1));
+  const e=ctx.createGain(), pk=Math.max(1e-4,q.lvl*q.lvl*1.05*(o.vel??1));
   e.gain.setValueAtTime(0,t); e.gain.linearRampToValueAtTime(pk,t+.0015);
   if(dur<full-.001){ e.gain.exponentialRampToValueAtTime(pk*.001,t+dur); }
   else { e.gain.setValueAtTime(pk,t+Math.max(.002,dur-.005)); e.gain.linearRampToValueAtTime(0,t+dur); }
-  let n=s; if(p.cut<.995){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=cutHz(p.cut); f.Q.value=1.2; s.connect(f); n=f; }
-  n.connect(e); const pn=ctx.createStereoPanner(); pn.pan.value=p.pan; e.connect(pn); pn.connect(ch.input);
-  if(p.snd>.001){ const sg=ctx.createGain(); sg.gain.value=p.snd; pn.connect(sg); sg.connect(ch.send); }
+  let n=s, f=null, sg=null, lg=null; if(q.cut<.995||au&&au.cut){ f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=cutHz(q.cut); f.Q.value=1.2; s.connect(f); n=f; }
+  n.connect(e); const pn=ctx.createStereoPanner(); pn.pan.value=q.pan; if(au&&au.lvl){ lg=ctx.createGain(); e.connect(lg); lg.connect(pn); } else e.connect(pn); pn.connect(ch.input);
+  if(q.snd>.001||au&&au.snd){ sg=ctx.createGain(); sg.gain.value=q.snd; pn.connect(sg); sg.connect(ch.send); }
+  if(au){ if(au.cut) follow(f.frequency,au.cut,t,cutHz,1); if(au.lvl) follow(lg.gain,au.lvl,t,x=>x*x); if(au.pan) follow(pn.pan,au.pan,t,same); if(au.snd) follow(sg.gain,au.snd,t,same); }
   s.start(t,a,len); s.stop(t+dur+.01);
-  return {s,e,t,dur,rate,a,len,rev,D};
+  return {s,e,t,dur,rate,a,len,rev,D,f,pn,sg,lg,k:{lvl:q.lvl,cut:q.cut,snd:q.snd}};
 }
 function choke(v,t){ if(!v) return; try{ v.e.gain.cancelScheduledValues(t); v.e.gain.setTargetAtTime(0,t,.004); v.s.stop(t+.03); }catch(e){} }
 
@@ -387,7 +427,9 @@ function fxSync(){ if(A) A.ch.set(S.fx,S.bpm,true); }
 
 function hit(i,o={}){ const p=S.pads[i]; if(!p||!p.buf) return null; const a=audio(), t=o.t??a.ctx.currentTime+.004;
   if(!o.poly) choke(S.last[i],t);
-  const v=voice(a.ctx,a.ch,p,t,{...o,rev:S.perf.rev}); v.pad=i; S.last[i]=v; if(i===S.sel) S.wv=v; return v; }
+  if(auOn()) AU.tick(a.ctx.currentTime*a.ctx.sampleRate);
+  const v=voice(a.ctx,a.ch,p,t,{...o,rev:S.perf.rev,q:auOn()?padAt(i,p,t):p});
+  if(AU){ const n=a.ctx.currentTime; let j=0; for(const w of LV) if(w.t+w.dur>n) LV[j++]=w; LV.length=j; LV.push(v); } v.pad=i; S.last[i]=v; if(i===S.sel) S.wv=v; return v; }
 function click(t,acc){ const ctx=A.ctx, o=ctx.createOscillator(), g=ctx.createGain(); o.type='square'; o.frequency.value=acc?1760:1100;
   g.gain.setValueAtTime(.12,t); g.gain.exponentialRampToValueAtTime(.001,t+.03); o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t+.04); }
 
@@ -516,11 +558,11 @@ function drawMx(){ const c=$('#mx'), {x,w,h}=fitCanvas(c), pt=P(), N=pt.len*8, c
   x.fillStyle='#000'; for(let f=1;f<4;f++) x.fillRect(f*8*cw-.5,0,1,h);
   x.lineWidth=2; x.strokeStyle='#000'; x.strokeRect(S.view*8*cw+1,1,8*cw-2,h-2);
   if(S.playing&&S.ph>=0){ x.globalCompositeOperation='difference'; x.fillStyle='#fff'; x.fillRect(S.ph*cw,0,cw,h); x.globalCompositeOperation='source-over'; } }
-function drawXY(){ const c=$('#xy'), {x,w,h}=fitCanvas(c), pf=S.perf;
+function drawXY(){ const c=$('#xy'), {x,w,h}=fitCanvas(c), pf={xy:S.perf.xy||AS.x!=null||AS.y!=null,x:AS.x??handV('x'),y:AS.y??handV('y')};
   x.fillStyle='#fff'; x.fillRect(0,0,w,h); x.fillStyle='#000';
   for(let gx=1;gx<8;gx++) for(let gy=1;gy<8;gy++) x.fillRect(Math.round(gx*w/8),Math.round(gy*h/8),1,1);
   x.fillRect(Math.round(w/2),0,1,h);
-  x.font='500 10px "Pixelify Sans",monospace'; x.fillText('LP',5,h-6); x.fillText('HP',w-19,h-6); x.fillText('RES',5,13);
+  x.font='500 10px "Pixelify Sans",monospace'; x.fillText('LP',5,h-6); x.fillText('HP',w-19,h-6); x.fillText('RES',5,13); if(pf.xy){ const tx=xT(pf.x)+' · Q '+yQ(pf.y).toFixed(1); x.fillText(tx,w-5-x.measureText(tx).width,13); }
   const px=pf.x*w, py=(1-pf.y)*h;
   if(pf.xy){ x.fillRect(px,0,1,h); x.fillRect(0,py,w,1); x.fillRect(px-7,py-7,14,14); x.fillStyle='#fff'; x.fillRect(px-4,py-4,8,8); }
   else { x.strokeStyle='#000'; x.lineWidth=1; x.strokeRect(w/2-5.5,h/2-5.5,11,11); } }
@@ -536,25 +578,32 @@ function fader(host,o){ const el=document.createElement('div'); el.className='fd
   host.appendChild(el); const f={el,show,o}; FD.push(f); show(); return f; }
 const sgn=(v,d=0)=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(d);
 const pct=v=>Math.round(v*100)+'';
+const dbT=g=>g<.001?'−∞ dB':(20*Math.log10(g)).toFixed(1)+' dB', hzT=f=>f<1000?Math.round(f)+' Hz':(f/1000).toFixed(1)+' kHz', msT=s=>s<1?Math.round(s*1000)+' ms':s.toFixed(1)+' s';
+/* AS: where the rack is holding a knob (automation), for the panel to draw. hand(k,v) = a hand moved knob k to v */
+const AS={}, hand=(k,v)=>{ delete AS[k]; if(A&&auHas(k)) auOwn(k,v); if(window.RACK&&RACK.knob) RACK.knob(k); };
+const lvlT=v=>dbT(v*v*1.05), cutT=v=>v>=.995?'off':hzT(cutHz(v)), panT=v=>Math.abs(v)<.02?'C':(v<0?'L':'R')+Math.round(Math.abs(v)*50), driveT=v=>v<.01?'off':'+'+(20*Math.log10(1+v*22)).toFixed(1)+' dB';
+// Decay as the engine cuts it: the time the pad takes to fade out, from its slice and tuning
+const decT=(v,p)=>v>=.995?'∞':p?msT(Math.max(.015,(p.en-p.st)*p.buf.duration/Math.pow(2,p.tune/12)*v*v)):pct(v)+'%';
+const xT=x=>Math.abs(x-.5)<.005?'off':x<.5?'LP '+hzT(xLp(x)):'HP '+hzT(xHp(x));
 
 /* sample faders */
-const SP=k=>({get:()=>S.pads[S.sel]?.[k]??0, set:v=>{ const p=S.pads[S.sel]; if(!p) return; p[k]=v; if(k==='tune'){ drawWave(); } }});
+const SP=k=>({k,get:()=>AS['p'+(S.sel+1)+'.'+k]??S.pads[S.sel]?.[k]??0, set:v=>{ const p=S.pads[S.sel]; if(!p) return; p[k]=v; hand('p'+(S.sel+1)+'.'+k,v); if(k==='tune'){ drawWave(); smpF[2].show(); } }});
 const smpF=[
-  fader($('#f-smp'),{label:'Tune',min:-24,max:24,step:1,def:0,fmt:v=>sgn(v),...SP('tune')}),
-  fader($('#f-smp'),{label:'Level',min:0,max:1,def:.8,fmt:pct,...SP('lvl')}),
-  fader($('#f-smp'),{label:'Decay',min:.05,max:1,def:1,fmt:v=>v>=.995?'∞':pct(v),...SP('dec')}),
-  fader($('#f-smp'),{label:'Filter',min:0,max:1,def:1,fmt:v=>v>=.995?'off':(cutHz(v)>=1000?(cutHz(v)/1000).toFixed(1)+'k':Math.round(cutHz(v))+''),...SP('cut')}),
-  fader($('#f-smp'),{label:'Pan',min:-1,max:1,def:0,fmt:v=>Math.abs(v)<.02?'C':(v<0?'L':'R')+Math.round(Math.abs(v)*50),...SP('pan')}),
-  fader($('#f-smp'),{label:'FX',min:0,max:1,def:.1,fmt:pct,...SP('snd')}),
+  fader($('#f-smp'),{label:'Tune',min:-24,max:24,step:1,def:0,fmt:v=>sgn(v)+' st',...SP('tune')}),
+  fader($('#f-smp'),{label:'Level',min:0,max:1,def:.8,fmt:lvlT,...SP('lvl')}),
+  fader($('#f-smp'),{label:'Decay',min:.05,max:1,def:1,fmt:v=>decT(v,S.pads[S.sel]),...SP('dec')}),
+  fader($('#f-smp'),{label:'Filter',min:0,max:1,def:1,fmt:cutT,...SP('cut')}),
+  fader($('#f-smp'),{label:'Pan',min:-1,max:1,def:0,fmt:panT,...SP('pan')}),
+  fader($('#f-smp'),{label:'FX',min:0,max:1,def:.1,fmt:dbT,...SP('snd')}),
 ];
 fader($('#f-seq'),{label:'Swing',min:50,max:75,step:1,def:50,get:()=>S.swing,set:v=>S.swing=v,fmt:v=>v+'%'});
-const FX=k=>({get:()=>S.fx[k],set:v=>{ S.fx[k]=v; fxSync(); }});
-fader($('#f-fx'),{label:'Drive',min:0,max:1,def:0,fmt:pct,...FX('drive')});
-fader($('#f-fx'),{label:'Bits',min:0,max:1,def:0,fmt:v=>bitsOf(v)>=13?'off':bitsOf(v)+'',...FX('bits')});
-fader($('#f-fx'),{label:'Echo',min:0,max:1,def:.35,fmt:pct,...FX('echo')});
-fader($('#f-fx'),{label:'Time',min:0,max:4,step:1,def:2,fmt:v=>ECHO_T[v][1],...FX('time')});
-fader($('#f-fx'),{label:'Space',min:0,max:1,def:.3,fmt:pct,...FX('space')});
-fader($('#f-fx'),{label:'Vol',min:0,max:1,def:.85,fmt:pct,...FX('vol')});
+const FXF={}, FX=k=>({get:()=>AS[k]??S.fx[k],set:v=>{ S.fx[k]=v; fxSync(); hand(k,v); }});
+fader($('#f-fx'),{label:'Drive',min:0,max:1,def:0,fmt:driveT,...FX('drive')});
+fader($('#f-fx'),{label:'Bits',min:0,max:1,def:0,fmt:v=>bitsOf(v)>=13?'off':bitsOf(v)+' bit',...FX('bits')});
+FXF.echo=fader($('#f-fx'),{label:'Echo',min:0,max:1,def:.35,fmt:dbT,...FX('echo')});
+FXF.time=fader($('#f-fx'),{label:'Time',min:0,max:4,step:1,def:2,fmt:v=>ECHO_T[v][1],...FX('time')});
+FXF.space=fader($('#f-fx'),{label:'Space',min:0,max:1,def:.3,fmt:dbT,...FX('space')});
+fader($('#f-fx'),{label:'Vol',min:0,max:1,def:.85,fmt:dbT,...FX('vol')});
 
 /* step dialog */
 let dlg=null;
@@ -713,13 +762,18 @@ function setPage(p){ S.page=p; $$('.tabs button').forEach(b=>b.setAttribute('ari
 $$('.tabs button').forEach(b=>b.addEventListener('click',()=>setPage(b.dataset.p)));
 
 /* ================================================= UI: fx / perform */
-function applyXY(){ if(!A) return; const ch=A.ch, t=A.ctx.currentTime, {x,y,xy}=S.perf; let lf=20000, hf=10, lq=.7, hq=.7;
+function applyXY(){ if(!A) return; if(auHas('x')||auHas('y')){ applyXYau(); return; } const ch=A.ch, t=A.ctx.currentTime, {x,y,xy}=S.perf; let lf=20000, hf=10, lq=.7, hq=.7;
   if(xy){ const q=.7+y*9; if(x<.5){ lf=160*Math.pow(20000/160,x/.5); lq=q; } else { hf=10*Math.pow(5000/10,(x-.5)/.5); hq=q; } }
   ch.lp.frequency.setTargetAtTime(lf,t,.012); ch.hp.frequency.setTargetAtTime(hf,t,.012); ch.lp.Q.setTargetAtTime(lq,t,.02); ch.hp.Q.setTargetAtTime(hq,t,.02); }
-(function(){ const c=$('#xy'); const mv=e=>{ const r=c.getBoundingClientRect(); S.perf.x=clamp((e.clientX-r.left)/r.width,0,1); S.perf.y=clamp(1-(e.clientY-r.top)/r.height,0,1); applyXY(); drawXY(); };
+/* the same while the rack plays X or Y: only the one it does not play is moved */
+function applyXYau(){ const ch=A.ch, x=handV('x'), y=handV('y'), ox=auOwn('x',x), oy=auOwn('y',y), t=A.ctx.currentTime+.008;   // after a knob that is just being let go
+  if(!ox){ ch.lp.frequency.setTargetAtTime(xLp(x),t,.012); ch.hp.frequency.setTargetAtTime(xHp(x),t,.012); }
+  if(!oy){ ch.lp.Q.setTargetAtTime(yQ(y),t,.02); ch.hp.Q.setTargetAtTime(yQ(y),t,.02); } }
+const handXY=()=>{ hand('x',handV('x')); hand('y',handV('y')); };
+(function(){ const c=$('#xy'); const mv=e=>{ const r=c.getBoundingClientRect(); S.perf.x=clamp((e.clientX-r.left)/r.width,0,1); S.perf.y=clamp(1-(e.clientY-r.top)/r.height,0,1); applyXY(); handXY(); drawXY(); };
   c.addEventListener('pointerdown',e=>{ audio(); c.setPointerCapture(e.pointerId); S.perf.xy=true; mv(e); });
   c.addEventListener('pointermove',e=>{ if(S.perf.xy) mv(e); });
-  const up=()=>{ S.perf.xy=false; applyXY(); drawXY(); }; c.addEventListener('pointerup',up); c.addEventListener('pointercancel',up); })();
+  const up=()=>{ if(!S.perf.xy) return; S.perf.xy=false; applyXY(); handXY(); drawXY(); }; c.addEventListener('pointerup',up); c.addEventListener('pointercancel',up); })();
 function punch(k,on){ const pf=S.perf; if(pf[k]===on) return; pf[k]=on; const a=audio(), t=a.ctx.currentTime;
   if(k==='rpt'){ rpt=on&&S.playing?{s:pos,len:2,k:0}:null; }
   if(k==='echo'){ a.ch.thr.gain.setTargetAtTime(on?.9:0,t,.01); a.ch.fb.gain.setTargetAtTime(on?.62:.42,t,.05); }
@@ -889,7 +943,21 @@ requestAnimationFrame(frame);
 </script>
 <script>
 /* rack link: the rack owns the clock and tempo, this machine follows */
-if(window.RACK)RACK.register({
+if(window.RACK){
+/* the knobs automation lanes and mod nodes can play: six for each pad and five for the effects. Not here: Drive and Bits (each change builds a
+   new curve), the slice points and Reverse, Swing, and Vol (the rack fader) */
+const KN=[], rng={tune:[-24,24],lvl:[0,1],dec:[.05,1],cut:[0,1],pan:[-1,1],snd:[0,1]}, ft={tune:v=>sgn(v)+' st',lvl:lvlT,dec:decT,cut:cutT,pan:panT,snd:dbT};
+for(let i=0;i<16;i++) for(const {k,n,keys} of PK){ const [lo,hi]=rng[k], w=hi-lo, st=k==='tune';
+  KN.push({k:keys[i],name:n,grp:'Pad '+(i+1),step:st?49:0,fmt:x=>ft[k](st?lo+Math.round(x*w):lo+x*w,S.pads[i]),get:()=>clamp((handV(keys[i])-lo)/w,0,1),to:x=>st?lo+Math.round(x*w):lo+x*w}); }
+KN.push({k:'echo',name:'Echo',grp:'Effects',fmt:dbT,get:()=>S.fx.echo},{k:'time',name:'Echo time',grp:'Effects',step:5,fmt:x=>ECHO_T[Math.round(x*4)][1],get:()=>S.fx.time/4,to:x=>Math.round(x*4)},{k:'space',name:'Space',grp:'Effects',fmt:dbT,get:()=>S.fx.space},
+  {k:'x',name:'X (filter)',grp:'XY',fmt:xT,get:()=>handV('x')},{k:'y',name:'Y (resonance)',grp:'XY',fmt:y=>'Q '+yQ(y).toFixed(1),get:()=>handV('y')});
+const KT={}; for(const x of KN) KT[x.k]=x;
+RACK.register({
+  knobs:KN, autoSend,
+  // hits are timed 0.12 s ahead, and a swung or rolled one lands up to 1.25 steps later than that
+  get autoAhead(){ return .13+stepDur()*1.25; },
+  autoShow(k,n){ if(n==null) delete AS[k]; else AS[k]=KT[k].to?KT[k].to(n):n;
+    if(FXF[k]) FXF[k].show(); else if(k==='x'||k==='y'){ if(S.page==='fx') drawXY(); } else { const [i,p]=k.slice(1).split('.'); if(+i===S.sel+1) for(const f of smpF) if(f.o.k===p) f.show(); } },
   prepare(){ audio(); return smpReady; },
   playing:()=>!!S.playing,
   busy:()=>!!S.take,
@@ -904,7 +972,7 @@ if(window.RACK)RACK.register({
   noteListen(on){ rkN=!!on; },
   noteIn(k,n,v,t){ if(k!=='on') return; const a=audio(), vel=Math.max(.05,Math.min(1,(v||100)/127)), tt=Math.max(t,a.ctx.currentTime+.004);
     if(n>=36&&n<=51) hit(n-36,{t:tt,vel}); else hit(S.sel,{t:tt,vel,tune:n-60}); }
-});
+}); }
 </script>
 </body>
 </html>
