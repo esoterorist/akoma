@@ -4,7 +4,11 @@
 // A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
 import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
 const PORT = process.argv[2] || 8765;
-const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36] };
+const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], akoben: [] };
+// what a machine needs set up before its knobs can be heard (runs in its page, once): a pattern where note wires alone don't reach a voice
+const PREP = {
+  akoben: "{const p=P();for(let i=0;i<16;i++){const o=i%2;p.g[i].g='n';p.p[i]={n:o?7:0,o:o};p.a[i]=!o;p.s[i]=!!o;p.bd[i]=2;p.ch[i]=o?0:2;p.oh[i]=o?2:0}sendPat()}",
+};
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 let bad = 0;
@@ -15,10 +19,11 @@ for (const m of only || ids0) {
   await page.goto(`http://127.0.0.1:${PORT}/index.html`); await page.waitForTimeout(1200);
   await page.evaluate(m => { const R = RACK_HOST._dbg(); if (!R.st.nodes[m]) R.addNode(m); R.connect('clock', m); }, m);
   await page.waitForFunction(m => RACK_HOST._dbg().D[m].adapter, m, { timeout: 15000 });
-  const r = await page.evaluate(async ({ m, notes }) => {
+  const r = await page.evaluate(async ({ m, notes, prep }) => {
     const R = RACK_HOST._dbg(), d = R.D[m], out = { knobs: 0, fail: [], quiet: [] }, wait = t => new Promise(r => setTimeout(r, t));
     if (!d.knobs || !d.knobs.size) { out.fail.push('offers no knobs'); return out; }
     const K = [...d.knobs.values()]; out.knobs = K.length;
+    if (prep) d.win.eval(prep);
     R.play(); await wait(900);
     const ctx = RACK_HOST.ctx, sr = ctx.sampleRate, N = 4096, buf = [], sp = ctx.createScriptProcessor(N, 1, 1), z = ctx.createGain(); z.gain.value = 0;
     d.ch.po.connect(sp); sp.connect(z); z.connect(ctx.destination); let rec = false; sp.onaudioprocess = e => { if (rec) buf.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
@@ -44,7 +49,7 @@ for (const m of only || ids0) {
     if (back > Math.max(1, noise * 2.5)) out.fail.push('after letting go the sound is not back: ' + back.toFixed(2) + ' dB off (two plain hits differ by ' + noise.toFixed(2) + ')');
     if (saved() !== s0) out.fail.push('what it saves changed');
     R.stop(); return out;
-  }, { m, notes: NOTES[m] || [57, 64] });
+  }, { m, notes: NOTES[m] || [57, 64], prep: PREP[m] });
   if (errs.length) r.fail.push(...errs);
   bad += r.fail.length;
   console.log(`${r.fail.length ? 'FAIL' : 'ok  '} ${m}: ${r.knobs} knobs, level ${r.level} dB, repeat ${r.noise} dB, back ${r.back} dB` + (r.quiet.length ? '\n     no change heard: ' + r.quiet.join(', ') : '') + (r.fail.length ? '\n     ' + r.fail.join('\n     ') : ''));
