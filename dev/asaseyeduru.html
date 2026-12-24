@@ -596,7 +596,7 @@ return{create:sr=>new Engine(sr),blankPat,NV,NPAT,MAXS,GM,V0,G0,DEST,DTIME};
 <script>
 (()=>{
 'use strict';
-const ENG=AYD_ENGINE(),{NV,NPAT,MAXS,V0,G0,DEST}=ENG;
+const ENG=AYD_ENGINE(),{NV,NPAT,MAXS,V0,G0,DEST,DTIME}=ENG;
 const RACKED=!!window.RACK,LS=RACKED?'ayd08.rack.v1':'ayd08.v1';
 const $=(s,r)=>(r||document).querySelector(s);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -656,7 +656,7 @@ function loadState(){try{const s=JSON.parse(localStorage.getItem(LS)||'null');if
     d.bpm=clamp(+s.bpm||126,40,240);d.cur=clamp(s.cur|0,0,NPAT-1);d.sel=clamp(s.sel|0,0,NV-1);d.mode=MODES.some(m=>m[0]===s.mode)?s.mode:'steps';
     const fin=(D,o)=>{const r=Object.assign({},D);if(o)for(const k in D)if(typeof D[k]==='number'?Number.isFinite(o[k]):typeof o[k]===typeof D[k])r[k]=o[k];return r};/* only finite numbers come back: a NaN or a string in a saved param would silence the engine until reload */
     const rng=(o,R)=>{for(const k in o)if(typeof o[k]==='number'){const r=R[k]||[0,1];o[k]=clamp(r[2]?Math.round(o[k]):o[k],r[0],r[1])}return o};/* and inside each knob's range: a huge reverb size or tune also ends in NaN */
-    d.P=Array.from({length:NV},(_,i)=>rng(fin(V0,s.P[i]),{tune:[-12,12],pan:[-1,1]}));d.kit=s.kit||'';d.G=rng(fin(G0,s.G),{dT:[0,DTIME.length-1,1],sw:[0,100],root:[0,11,1],nm:[0,1,1]});if(!DEST[d.G.s1])d.G.s1=G0.s1;if(!DEST[d.G.s2])d.G.s2=G0.s2;d.scale=SCALES[s.scale]?s.scale:'Minor';
+    d.P=Array.from({length:NV},(_,i)=>rng(fin(V0,s.P[i]),{tune:[-12,12],pan:[-1,1]}));d.kit=s.kit||'';d.G=rng(fin(G0,s.G),{filt:[-1,1],dT:[0,DTIME.length-1,1],sw:[0,100],root:[0,11,1],nm:[0,1,1]});if(!DEST[d.G.s1])d.G.s1=G0.s1;if(!DEST[d.G.s2])d.G.s2=G0.s2;d.scale=SCALES[s.scale]?s.scale:'Minor';
     d.mute=Array.from({length:NV},(_,i)=>!!(s.mute&&s.mute[i]));d.pats=Array.from({length:NPAT},(_,i)=>fixPat(s.pats[i]));d.rate=clamp(s.rate|0,0,RATES.length-1);d.oct=clamp(s.oct|0,-2,2);
     d.paint=clamp(s.paint|0,1,3)||2;d.spring=[s.spring?!!s.spring[0]:true,s.spring?!!s.spring[1]:true];return d}catch(e){return null}}
 let S=loadState()||defaultState();
