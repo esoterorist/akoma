@@ -101,6 +101,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:22px;background:var(--ink)
 .sc.out{opacity:.2}
 .sc.now{background:color-mix(in srgb,var(--live) 22%,transparent)}
 .sc u{position:absolute;right:1px;top:1px;font:700 7px/1 var(--mono);text-decoration:none;pointer-events:none;color:var(--ink)}
+.sc.may.on::before{opacity:.55}
+.sc.grown::before{outline:1px dashed var(--live);outline-offset:1px}
 .sc.acr::before{border-radius:1px}
 .sgrid .acrow{border-top:1px dashed var(--faint2);padding-top:2px;margin-top:2px}
 @media (max-width:519px){.sgrid{grid-template-columns:44px repeat(16,minmax(0,1fr))}.sc::before{width:7px;height:7px}.sgrid .rl .mb{display:none}}
@@ -183,7 +185,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:22px;background:var(--ink)
         <button class="btn" id="dAll" type="button" aria-label="Roll genes and rhythm">Both</button>
       </div>
       <label class="fd" style="margin-top:8px">Chaos <input type="range" id="chaos" min="0" max="1" step="0.01"><output id="oCh"></output></label>
-      <label class="fd" title="While it plays, every 16 steps a few hits come and go: the pattern grows up. Undo brings back what you wrote">Grow <input type="range" id="grow" min="0" max="1" step="0.01"><output id="oGr"></output></label>
+      <label class="fd" title="While it plays, every 16 steps a few hits come and go: the pattern grows up. What you wrote stays as it is: it comes back when you start again or turn Grow off">Grow <input type="range" id="grow" min="0" max="1" step="0.01"><output id="oGr"></output></label>
+      <button class="btn" type="button" id="bKeep" disabled title="Write the grown pattern you hear now over the written one (Undo takes it back)">Keep</button>
       <p class="born" id="born"></p>
       <p class="lab" style="margin-top:12px"><b>Family album</b><span id="kName"></span></p>
       <div class="pre" id="kits"></div>
@@ -382,7 +385,12 @@ function ABP_ENGINE(){
     let Q=null,sqK=0,sqPos=0,sqBase=0,cue=null,nout=false,vis=0,lean=false,sRn=(Math.random()*4294967296)>>>0||7;
     const SH=[0,.08,.16,.25,.33];   // the 707's shuffle levels: how far (in steps) every second step comes late
     const sRnd=()=>{sRn^=sRn<<13;sRn^=sRn>>>17;sRn^=sRn<<5;return(sRn>>>0)/4294967296};
-    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0;sqLF=-1}
+    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqLF=-1}
+    /* a step is one int: 1 hit, 2 accent, 4 flam, bits 3-4 = hits in the step less one, bits 5-7 = its chance (CHN) */
+    const CHN=[1,.9,.75,.6,.5,.35,.25,.1];
+    /* what Grow has changed since the start, per pattern: lane*32+step → step int. The written pattern itself is never touched */
+    const GR=new Map();const gOf=pi=>{let g=GR.get(pi);if(!g)GR.set(pi,g=new Map());return g};
+    function ungrow(){if(!GR.size)return;GR.clear();if(E.emit)E.emit({t:'grew0'})}
     let sqLF=-1;/* last step frame: a tempo change between a shuffled step and the next could otherwise put the later step first */
     // rack swing: every second 16th comes late, whatever the pattern's rate (triplet rates keep their own places)
     let rsw=0;const rackSw=p=>{const x=((p%2)+2)%2;return Math.abs(x*2-Math.round(x*2))<1e-6?rsw*(x<=1?x:2-x):0};
@@ -395,41 +403,47 @@ function ABP_ENGINE(){
           Q.cur=clamp(cue.i|0,0,Q.pats.length-1);cue=null;pat=Q.pats[Q.cur];sqBase=sqK;if(E.emit)E.emit({t:'psw',i:Q.cur})}
         const r=pat.rate||1,sw=rk&&rsw?rackSw(sqPos):(sqK&1)?SH[pat.sh|0]*r:0,pos=sqPos+sw;
         if(pos>cpos+1)break;
-        const j=sqK-sqBase;if(P.grow>0&&j>0&&j%16===0)grow(pat);
-        step(pat,j,sqLF=Math.max(fo(pos),sqLF),r*spf);
+        const j=sqK-sqBase;if(P.grow>0&&j>0&&j%16===0)grow(pat,Q.cur);
+        step(pat,j,sqLF=Math.max(fo(pos),sqLF),r*spf,GR.get(Q.cur));
         sqK++;sqPos+=r}}
-    function step(pat,j,f){
+    function step(pat,j,f,sF,g){
       const ix=new Array(NL);let lm=1;for(let l=0;l<NL;l++){const L=pat.len[l]|0;if(L>lm)lm=L}
       const ai=j%lm,acAll=pat.ac&&pat.ac[ai]&1;
       for(let l=0;l<NL;l++){const L=clamp(pat.len[l]|0||16,1,32),i=((j%L)+L)%L;ix[l]=i;
-        const s=pat.st[l][i]|0;if(!(s&1)||P.mute[l])continue;
-        const vel=(s&2)||acAll?1:nv;
+        const gs=g?g.get(l*32+i):null,s=gs!=null?gs:pat.st[l][i]|0;if(!(s&1)||P.mute[l])continue;
+        const cz=s>>5&7;if(cz&&sRnd()>=CHN[cz])continue;
+        const vel=(s&2)||acAll?1:nv,rl=(s>>3&3)+1;
+        if(rl>1){const sub=sF/rl;for(let k=0;k<rl;k++){const fk=Math.round(f+k*sub),vk=k?vel*(.55+.45*(1-k/rl)):vel;
+          if(s&4&&!k){push({f:fk,k:'hit',l,v:vk*.55});push({f:fk+Math.min(flamF,Math.floor(sub*.5)),k:'hit',l,v:vk})}else push({f:fk,k:'hit',l,v:vk});
+          if(nout&&E.emit){E.emit({t:'nout',k:'on',n:NOUT[l],v:Math.round(127*vk),f:fk});E.emit({t:'nout',k:'off',n:NOUT[l],v:0,f:fk+Math.round(Math.min(.06*sr,sub*.5))})}}
+          continue}
         if(s&4){push({f,k:'hit',l,v:vel*.55});push({f:f+flamF,k:'hit',l,v:vel})}else push({f,k:'hit',l,v:vel});
         if(nout&&E.emit){E.emit({t:'nout',k:'on',n:NOUT[l],v:Math.round(127*vel),f});E.emit({t:'nout',k:'off',n:NOUT[l],v:0,f:f+Math.round(.06*sr)})}}
       push({f,k:'mark',pi:Q.pats.indexOf(pat),i:ix,a:ai})}
     // Grow: a few hits come and go every 16 steps, more in busy lanes, never the accents or the kick's beats
-    function grow(pat){const ch=[],pr=clamp(+P.grow,0,1)*.06;
-      for(let l=0;l<NL;l++){const L=clamp(pat.len[l]|0||16,1,32),row=pat.st[l];let h=0;for(let i=0;i<L;i++)if(row[i]&1)h++;if(!h)continue;const d=h/L;
+    function grow(pat,pi){const g=gOf(pi),ch=[],put=(l,i,v)=>{if(v===(pat.st[l][i]|0))g.delete(l*32+i);else g.set(l*32+i,v);ch.push([l,i,v])},pr=clamp(+P.grow,0,1)*.06;
+      for(let l=0;l<NL;l++){const L=clamp(pat.len[l]|0||16,1,32),row=pat.st[l].map((v,i)=>{const x=g.get(l*32+i);return x!=null?x:v|0});let h=0;for(let i=0;i<L;i++)if(row[i]&1)h++;if(!h)continue;const d=h/L;
         for(let i=0;i<L;i++){if(sRnd()>=pr)continue;const s=row[i]|0;
-          if(s&1){if(s&2||(l===0&&i%4===0))continue;row[i]=0;ch.push([l,i,0])}
-          else if(sRnd()<Math.min(.9,d*1.6)){row[i]=1;ch.push([l,i,1])}}}
-      if(ch.length&&E.emit)E.emit({t:'grow',pat:Q.cur,ch})}
+          if(s&1){if(s&2||(l===0&&i%4===0))continue;put(l,i,0)}
+          else if(sRnd()<Math.min(.9,d*1.6)){const b=pat.st[l][i]|0;put(l,i,b&1?b:1)}}}
+      if(ch.length&&E.emit)E.emit({t:'grow',pat:pi,ch})}
     function seqKill(){for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='hit'||evq[i].k==='mark')evq.splice(i,1)}
     function doEv(ev,fr){switch(ev.k){
       case'hit':trig(ev.l,ev.v);break;
       case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,a:ev.a,pat:ev.pi>=0?ev.pi:Q?Q.cur:0/* the pattern the step came from, which a cue may already have replaced */});break;
-      case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;sqInit();seqAhead(fr);break;
+      case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;ungrow();sqInit();sqBase=ev.s!=null&&Q&&Q.pats[Q.cur]?Math.round((ev.p-ev.s)/(Q.pats[Q.cur].rate||1)):0;seqAhead(fr);break;
       case'stop':run=false;seqKill();if(E.emit)E.emit({t:'sq',i:null,pat:Q?Q.cur:0});break}}
     function noteIn(m){if(m.k!=='on')return;const l=NIN[m.n|0];if(l==null)return;push({f:m.at!=null?F(m.at):0,k:'hit',l,v:clamp((m.v||100)/127,.1,1)})}
     E.msg=m=>{switch(m.t){
-      case'p':{const mu=P.mute;Object.assign(P,m.P);if(!Array.isArray(P.mute))P.mute=mu||Array(NL).fill(0);derive();break}
+      case'p':{const mu=P.mute;Object.assign(P,m.P);if(!Array.isArray(P.mute))P.mute=mu||Array(NL).fill(0);if(!(P.grow>0))ungrow();derive();break}
       case'trig':trig(clamp(m.l|0,0,NL-1),m.v==null?1:+m.v);break;
       case'nin':noteIn(m);break;
-      case'sq':{const c=Q?Q.cur:null;Q=m.Q;if(c!=null&&run&&m.keep)Q.cur=c;break}
+      case'sq':{const c=Q?Q.cur:null;Q=m.Q;if(c!=null&&run&&m.keep)Q.cur=c;ungrow();break}
       case'pat':if(Q&&Q.pats[m.i|0])Q.pats[m.i|0]=m.p;break;
+      case'ungrow':{const g=GR.get(m.pat|0);if(g){if(m.k==null)GR.delete(m.pat|0);else g.delete(m.k|0)}break}
       case'cue':if(!Q)break;if(!run){Q.cur=clamp(m.i|0,0,Q.pats.length-1);cue=null}else cue={i:m.i|0,f:m.at!=null?F(m.at):null};break;
       case'nout':nout=!!m.on;break;
-      case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat});break;
+      case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat,s:m.s});break;
       case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
       case'rsw':rsw=clamp(+m.v||0,0,.5);break;
       case'rk':applyRk(m);break;
@@ -473,14 +487,15 @@ const el=(t,a,...k)=>{const e=document.createElement(t);if(a)for(const n in a){i
 const ENG=ABP_ENGINE(),NL=ENG.NL,LN=ENG.LANES;
 const fmtS=s=>s<1?Math.round(s*1000)+' ms':s.toFixed(2)+' s';
 
-/* ---------- patterns: one int per step (1 hit, 2 accent, 4 flam) ---------- */
+/* ---------- patterns: one int per step (1 hit, 2 accent, 4 flam, bits 3-4 = hits in the step less one, bits 5-7 = chance: CHP) ---------- */
+const CHP=[100,90,75,60,50,35,25,10];
 const mkPat=()=>({len:Array(NL).fill(16),rate:1,sh:0,st:Array.from({length:NL},()=>Array(32).fill(0)),ac:Array(32).fill(0)});
 // '.' rest, 'x' hit, 'X' accent, 'f' flam, 'F' accented flam; lanes by name, AC = the shared accent row
 function patOf(o){const p=mkPat();for(const k in o){const s=o[k],row=k==='AC'?p.ac:p.st[LN.findIndex(x=>x[0]===k)];if(!row)continue;
   for(let i=0;i<s.length&&i<32;i++){const c=s[i];row[i]=k==='AC'?(c==='.'?0:1):c==='x'?1:c==='X'?3:c==='f'?5:c==='F'?7:0}}return p}
 function fixPat(p){const d=mkPat();if(!p||typeof p!=='object')return d;
   d.len=d.len.map((_,l)=>clamp((p.len&&p.len[l])|0||16,1,32));d.rate=[.5,2/3,1,4/3].includes(+p.rate)?+p.rate:1;d.sh=clamp(p.sh|0,0,4);
-  for(let l=0;l<NL;l++)for(let i=0;i<32;i++)d.st[l][i]=((p.st&&p.st[l]&&p.st[l][i])|0)&7;
+  for(let l=0;l<NL;l++)for(let i=0;i<32;i++)d.st[l][i]=((p.st&&p.st[l]&&p.st[l][i])|0)&255;
   for(let i=0;i<32;i++)d.ac[i]=((p.ac&&p.ac[i])|0)&1;return d}
 const isEmpty=p=>!p.st.some(r=>r.some(s=>s&1));
 
@@ -531,7 +546,7 @@ function load(){const d={bpm:122,name:'',born:'',sty:0,chaos:.35,P:defP(),sq:{cu
     return d}catch(e){return fresh()}}
 const S=load();
 let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},400)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
-const U={playing:false,vu:null,vuT:0,sqI:null,acI:null,cue:null,ed:'hit',hist:[],clip:null,hitT:new Float64Array(NL),vis:true,grewSnap:false};
+const U={playing:false,vu:null,vuT:0,sqI:null,acI:null,cue:null,ed:'hit',hist:[],clip:null,hitT:new Float64Array(NL),vis:true,gr:{}/* what Grow plays on top of each written pattern: lane*32+step → step int */};
 const A={ctx:null,send:null,starting:null,node:null};
 function status(t){$('#status').textContent=t||''}
 function send(m){if(A.send)A.send(m)}
@@ -540,6 +555,12 @@ const pSend=()=>send({t:'p',P});
 const sqSend=keep=>send({t:'sq',Q:S.sq,keep:!!keep});
 const patSend=()=>send({t:'pat',i:S.sq.cur,p:pat()});
 const pat=()=>S.sq.pats[S.sq.cur];
+const heard=(l,i)=>{const g=U.gr[S.sq.cur],v=g?g[l*32+i]:null;return v!=null?v:pat().st[l][i]};
+// an edit starts from what is heard on that step, and from then on the step is as written
+const settle=(l,i)=>{const g=U.gr[S.sq.cur],k=l*32+i;if(g&&g[k]!=null){pat().st[l][i]=g[k];delete g[k];send({t:'ungrow',pat:S.sq.cur,k})}};
+const grown=()=>{const g=U.gr[S.sq.cur];return g?Object.keys(g).length:0};
+const dropGrown=()=>{if(grown()){delete U.gr[S.sq.cur];send({t:'ungrow',pat:S.sq.cur})}};
+function keepGrown(){const c=S.sq.cur,g=U.gr[c];if(!grown())return;snap();for(const k in g)pat().st[Math.floor(k/32)][k%32]=g[k];delete U.gr[c];send({t:'ungrow',pat:c});patSend();saveSoon();renderSeq()}
 
 /* ---------- audio ---------- */
 const WSRC=ABP_ENGINE.toString()+`
@@ -567,7 +588,8 @@ function onEng(m){switch(m.t){
   case'hit':U.hitT[m.l]=performance.now();break;
   case'nout':if(RACKED&&A.ctx)RACK.notes({k:m.k,n:m.n,v:m.v,t:m.f/A.ctx.sampleRate});break;
   case'psw':S.sq.cur=m.i;U.cue=null;saveSoon();renderSeq();break;
-  case'grow':{const p=S.sq.pats[m.pat];if(!p)break;if(!U.grewSnap){snapOf(m.pat);U.grewSnap=true}for(const [l,i,v] of m.ch)p.st[l][i]=v;saveSoon();if(m.pat===S.sq.cur&&(!RACKED||RACK.visible()))renderSeq();break}
+  case'grew0':U.gr={};renderSeq();break;
+  case'grow':{const p=S.sq.pats[m.pat];if(!p)break;const g=U.gr[m.pat]||(U.gr[m.pat]={});for(const [l,i,v] of m.ch)if(p.st[l][i]===v)delete g[l*32+i];else g[l*32+i]=v;if(m.pat===S.sq.cur&&(!RACKED||RACK.visible()))renderSeq();break}
   case'sq':U.sqI=m.i;U.acI=m.a;if(!RACKED||RACK.visible())markNow();break}}
 function hit(l,v){ensureAudio().then(ok=>{if(ok)send({t:'trig',l,v})})}
 
@@ -690,16 +712,17 @@ $('#dGen').onclick=()=>{dice('g');if(!U.playing)hit(0,1)};$('#dRhy').onclick=()=
 $('#bUndo').onclick=undo;
 
 /* ---------- sequencer ---------- */
-const EDS=[['hit','Hits','Tap or drag to place hits. Tap a lane name to pick and hear that voice'],['acc','Accent','Tap a hit to accent it (or tap the AC row: every voice on that step)'],['flam','Flam','Tap a hit to flam it: a softer grace hit, then the hit']];
+const EDS=[['hit','Hits','Tap or drag to place hits. Tap a lane name to pick and hear that voice'],['acc','Accent','Tap a hit to accent it (or tap the AC row: every voice on that step)'],['flam','Flam','Tap a hit to flam it: a softer grace hit, then the hit'],['roll','Roll','Tap a hit for 2, 3 or 4 even hits inside its step'],['chance','Chance','Tap a hit to make it play only some of the time: 90, 75, 60, 50, 35, 25, 10 %, then always']];
 SEGS.push(segG('#segEd',EDS.map(([v,t])=>[v,t]),()=>U.ed,v=>{U.ed=v;syncAll()}));
 SEGS.push(segG('#segPg',[[0,'1–16'],[1,'17–32']],()=>S.page,v=>{S.page=v;saveSoon();renderSeq()}));
 SEGS.push(segG('#segRate',[[.5,'1/32'],[2/3,'1/16T'],[1,'1/16'],[4/3,'1/8T']],()=>pat().rate,v=>{snap();pat().rate=v;patSend();saveSoon();syncAll()}));
 SEGS.push(segG('#segSh',[[0,'Off'],[1,'1'],[2,'2'],[3,'3'],[4,'4']],()=>pat().sh,v=>{snap();pat().sh=v;patSend();saveSoon();syncAll()}));
 $('#lenAll').onchange=e=>{snap();const v=clamp(+e.target.value|0||16,1,32);pat().len.fill(v);e.target.value=v;patSend();saveSoon();renderSeq();syncVoice()};
+$('#bKeep').onclick=keepGrown;
 $('#bCopy').onclick=()=>{U.clip=JSON.stringify(pat());$('#qTxt').textContent='Copied pattern '+(S.sq.cur+1)};
-$('#bPaste').onclick=()=>{if(!U.clip)return;snap();S.sq.pats[S.sq.cur]=fixPat(JSON.parse(U.clip));patSend();saveSoon();syncAll()};
-$('#bClr').onclick=()=>{snap();const p=pat();p.st.forEach(r=>r.fill(0));p.ac.fill(0);patSend();saveSoon();renderSeq()};
-function shift(d){snap();const p=pat();for(let l=0;l<NL;l++){const L=p.len[l],a=p.st[l].slice(0,L);for(let i=0;i<L;i++)p.st[l][i]=a[((i-d)%L+L)%L]}
+$('#bPaste').onclick=()=>{if(!U.clip)return;snap();dropGrown();S.sq.pats[S.sq.cur]=fixPat(JSON.parse(U.clip));patSend();saveSoon();syncAll()};
+$('#bClr').onclick=()=>{snap();dropGrown();const p=pat();p.st.forEach(r=>r.fill(0));p.ac.fill(0);patSend();saveSoon();renderSeq()};
+function shift(d){snap();dropGrown();const p=pat();for(let l=0;l<NL;l++){const L=p.len[l],a=p.st[l].slice(0,L);for(let i=0;i<L;i++)p.st[l][i]=a[((i-d)%L+L)%L]}
   const lm=Math.max(...p.len),a=p.ac.slice(0,lm);for(let i=0;i<lm;i++)p.ac[i]=a[((i-d)%lm+lm)%lm];patSend();saveSoon();renderSeq()}
 $('#bShl').onclick=()=>shift(-1);$('#bShr').onclick=()=>shift(1);
 const patBox=$('#pats'),PB=[];
@@ -724,22 +747,26 @@ let drag=null;
 grid.addEventListener('pointerdown',e=>{const c=e.target.closest('.sc');if(!c)return;e.preventDefault();ensureAudio();
   const l=+c.dataset.l,i=+c.dataset.i+16*S.page,p=pat();snap();
   if(l<0){p.ac[i]=p.ac[i]?0:1;drag={mode:'ac',v:p.ac[i]}}
-  else{const s=p.st[l][i];
+  else{settle(l,i);const s=p.st[l][i];
     if(U.ed==='hit'){const v=s&1?0:1;p.st[l][i]=v?1:0;drag={mode:'paint',l,v};if(v&&!U.playing)send({t:'trig',l,v:.85})}
     else if(U.ed==='acc'){p.st[l][i]=s&1?s^2:3}
-    else if(U.ed==='flam'){p.st[l][i]=s&1?s^4:5}}
+    else if(U.ed==='flam'){p.st[l][i]=s&1?s^4:5}
+    else if(U.ed==='roll'){p.st[l][i]=s&1?(s&~24)|(((s>>3&3)+1&3)<<3):9}
+    else if(U.ed==='chance'){p.st[l][i]=s&1?(s&~224)|(((s>>5&7)+1&7)<<5):129}}
   patSend();saveSoon();renderSeq()});
 grid.addEventListener('pointermove',e=>{if(!drag)return;const c=document.elementFromPoint(e.clientX,e.clientY);const x=c&&c.closest&&c.closest('.sc');if(!x)return;
   const l=+x.dataset.l,i=+x.dataset.i+16*S.page,p=pat();
   if(drag.mode==='ac'){if(l<0&&p.ac[i]!==drag.v){p.ac[i]=drag.v;patSend();renderSeq()}return}
-  if(l!==drag.l)return;if((p.st[l][i]&1)!==drag.v){p.st[l][i]=drag.v?1:0;patSend();renderSeq()}});
+  if(l!==drag.l)return;settle(l,i);if((p.st[l][i]&1)!==drag.v){p.st[l][i]=drag.v?1:0;patSend();renderSeq()}});
 addEventListener('pointerup',()=>{if(drag){drag=null;saveSoon()}});
 function renderSeq(){const p=pat(),o=16*S.page,lm=Math.max(...p.len);
   for(let i=0;i<16;i++)hds[i].textContent=String(o+i+1);
   for(let l=0;l<NL;l++){muteB[l].setAttribute('aria-pressed',!!P.mute[l]);nameB[l].setAttribute('aria-pressed',l===S.sel);
-    for(let i=0;i<16;i++){const c=cells[l][i],j=o+i,s=p.st[l][j];
-      c.classList.toggle('on',!!(s&1));c.classList.toggle('acc',!!(s&2));c.classList.toggle('out',j>=p.len[l]);
-      const f=!!(s&4)&&!!(s&1);if(f!==!!c.firstChild){c.textContent='';if(f)c.append(el('u',null,'f'))}}}
+    for(let i=0;i<16;i++){const c=cells[l][i],j=o+i,s=heard(l,j);
+      c.classList.toggle('on',!!(s&1));c.classList.toggle('acc',(s&3)===3);c.classList.toggle('out',j>=p.len[l]);
+      c.classList.toggle('grown',s!==p.st[l][j]);c.classList.toggle('may',!!(s&1)&&s>31);
+      const tx=s&1?(s&4?'f':'')+(s&24?'×'+((s>>3&3)+1):'')+(s>31?CHP[s>>5]+'%':''):'';if(tx!==(c._t||'')){c._t=tx;c.textContent='';if(tx)c.append(el('u',null,tx))}}}
+  $('#bKeep').disabled=!grown();
   for(let i=0;i<16;i++){const c=acCells[i],j=o+i;c.classList.toggle('on',!!p.ac[j]);c.classList.toggle('acc',!!p.ac[j]);c.classList.toggle('out',j>=lm)}
   $('#lenAll').value=p.len.every(x=>x===p.len[0])?p.len[0]:'';$('#lenOne').value=p.len[S.sel];
   SEGS.forEach(f=>f());renderPats();markNow()}
@@ -749,7 +776,7 @@ function markNow(){const o=16*S.page;for(let l=0;l<NL;l++)for(let i=0;i<16;i++)c
 /* ---------- transport ---------- */
 function renderPlay(){const b=$('#bPlay');b.setAttribute('aria-pressed',U.playing);b.textContent=U.playing?'Stop':'Play'}
 function togglePlay(){if(RACKED&&RACK.linked()){ensureAudio();RACK.toggle();return}
-  ensureAudio().then(ok=>{if(!ok)return;if(U.playing){send({t:'stop'});U.playing=false;U.sqI=null;U.cue=null}else{U.grewSnap=false;send({t:'play',p:0,bpm:S.bpm,pat:S.sq.cur,at:A.ctx.currentTime+.03});U.playing=true}renderPlay();renderSeq()})}
+  ensureAudio().then(ok=>{if(!ok)return;if(U.playing){send({t:'stop'});U.playing=false;U.sqI=null;U.cue=null}else{send({t:'play',p:0,bpm:S.bpm,pat:S.sq.cur,at:A.ctx.currentTime+.03});U.playing=true}renderPlay();renderSeq()})}
 $('#bPlay').onclick=togglePlay;
 const KEYS='zxcvbnmasdfgh';
 addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input'))return;if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
@@ -797,8 +824,9 @@ if(window.RACK){
     cue(i,t){i=clamp(i|0,0,15);if(!U.playing){S.sq.cur=i;send({t:'cue',i});syncAll();saveSoon();return}U.cue=i;renderPats();send({t:'cue',i,at:t})},
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
-    async start(t0,p,pt){if(!await ensureAudio())return;if(pt!=null){S.sq.cur=clamp(pt|0,0,15);syncAll()}U.grewSnap=false;
-      clearTimeout(U.stopT);send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',p:p||0,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;renderPlay();render()},
+    /* since: how many 16ths this pattern has already been running at the start (the song started in the middle of it), so the lanes stand where they do when the song plays from the top */
+    async start(t0,p,pt,since){if(!await ensureAudio())return;if(pt!=null){S.sq.cur=clamp(pt|0,0,15);syncAll()}
+      clearTimeout(U.stopT);send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',p:p||0,s:since,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;renderPlay();render()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});clearTimeout(U.stopT);U.stopT=setTimeout(()=>{U.playing=false;U.sqI=null;renderPlay();markNow()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
       send({t:'stop'});U.playing=false;U.sqI=null;U.cue=null;renderPlay();renderSeq()}
   });

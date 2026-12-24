@@ -3609,10 +3609,18 @@ function lateJoin(d) {
   const now = H.ctx.currentTime, P = SONG.pend, first = P && H.map.timeAt(P.p) > now + 0.1;
   const s = st.arr.secs[secIx(P ? P.id : SONG.id)], p = first ? P.p : nextBarP(0.35);
   if (!s || (!P && p >= SONG.p0 + SONG.bars * 16)) return;   // past the section line: the song brings it in there
-  const w = wantP(s, d, p, P ? P.p : SONG.p0); if (w !== -1) songSet(d, w, p);
+  const p0 = P ? P.p : SONG.p0, w = wantP(s, d, p, p0); if (w !== -1) songSet(d, w, p, false, w === wantS(s, d) ? songSince(d, secIx(s.id), Math.max(0, p - p0)) : 0);
 }
 // Tell one machine what to do from rack position p. fresh = the transport is starting, nothing plays yet.
-function songSet(d, w, p, fresh) {
+// since = how many 16ths machine d's pattern has been running at p (counted from the section's start back over the sections
+// before it that play the same), so a song started in the middle stands where it would have, played from the top
+function songSince(d, k, off) {
+  const A = st.arr, w = A.secs[k] ? wantS(A.secs[k], d) : -1; let n = off || 0;
+  if (w === -1) return 0;
+  while (--k >= 0 && wantS(A.secs[k], d) === w && wantP(A.secs[k], d, A.secs[k].bars * 16 - 1, 0) === w) n += A.secs[k].bars * 16;   // a fill that swaps the pattern ends the run: the next line starts it again
+  return n;
+}
+function songSet(d, w, p, fresh, since) {
   const t = H.map.timeAt(p), a = d.adapter; sentP = Math.max(sentP, p);
   let pl = false; if (!fresh) try { pl = !!a.playing(); } catch (e) {}
   d.q = null;
@@ -3620,7 +3628,7 @@ function songSet(d, w, p, fresh) {
     if (w === -1) { if (pl) a.stop(t); }
     else {
       wake(d);
-      const go = () => a.start(t, p, w >= 0 ? w : undefined);
+      const go = () => a.start(t, p, w >= 0 ? w : undefined, since || 0);
       if (!pl) { if (d.ready) go(); else { const gen = playGen; prep(d).then(() => { if (!H.playing || gen !== playGen) return; if (H.ctx.currentTime < t - 0.03) go(); else if (SONG.run) lateJoin(d); else if (d.ready && SONG.cur[d.id] === w && d.c.sync && !a.playing()) songSet(d, w, nextBarP(0.35)); }); } }   // a song or a scene (scenes run with the song off)
       else if (w >= 0 && a.cue) { const inf = patInfo(d); if (w !== SONG.cur[d.id] || (inf && inf.cur !== w)) a.cue(w, t); }
     }
@@ -3649,7 +3657,7 @@ function songBegin(p, fresh) {
     AU.act.set('tempo', { p: 0 });
     if (Math.abs(v - H.bpm) >= 0.05) { AU.val.tempo = v; tempoApply(v, p); }
   }
-  for (const d of songMachines()) songSet(d, wantS(s, d), p, fresh);
+  for (const d of songMachines()) songSet(d, wantS(s, d), p, fresh, songSince(d, A.sel));
   keyAtSec(s, p);
   auTick(H.ctx.currentTime);   // lanes start with the song's first bar, not on the next timer tick
   arrDirty = true; render();
