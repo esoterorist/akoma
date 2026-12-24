@@ -1162,8 +1162,8 @@ if(window.RACK){
     // rack key: the notes are written in the key set on the panel (Free: they never move)
     key:()=>(skey.r<0?null:{root:skey.r,ivs:KSCALES[skey.s][1]}),
     keyMap(tab,t){ send(ctx&&t!=null&&t>ctx.currentTime?{t:'km',tab,f:t*ctx.sampleRate}:{t:'km',tab}); },
-    // rack swing: 0 = off (the 101 has none of its own), else 50–75 %
-    swing(v){ send({t:'swing',v:v?(clamp(v,50,75)-50)/50:0}); },
+    // rack swing (0 = off, else up to .5 of a 16th); the 101 has none of its own
+    swing(v){ send({t:'swing',v}); },
     start(t0,p,pat){ clearTimeout(ui.stopT); if(P.mode!==2||!hasSteps()) return; wake(); if(pat!=null){ send({t:'mode',m:0}); send({t:'cue',i:clamp(pat|0,0,NPAT-1)}); showPat(clamp(pat|0,0,NPAT-1)); } ui.rec=false; ui.play=true; syncMode(); rkSync(t0); btnVis(); },
     stop(at){ if(!ui.play) return; const go=()=>{ ui.play=false; syncMode(); btnVis(); };
       clearTimeout(ui.stopT); if(at!=null&&ctx&&at>ctx.currentTime+.05) ui.stopT=setTimeout(go,Math.max(0,(at-ctx.currentTime-.03)*1000)); else go(); }

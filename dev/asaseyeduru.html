@@ -455,6 +455,7 @@ class Engine{
       case'km':if(m.at!=null&&this.cf!=null&&q.playing)this.kmQ.push({f:m.at*this.sr-this.cf,tab:m.tab});else{this.km=m.tab;this.kmQ=[]}break;
       case'play':this.play(m.pat);q.stopF=null;if(m.at!=null){if(this.cf!=null)this.startAt(m);else this.pend=m}break;
       case'stop':if(m.at!=null&&this.cf!=null&&q.playing)q.stopF=m.at*this.sr-this.cf;else this.stop();break;
+      case'rsw':this.rsw=clamp(+m.v||0,0,.5);break;/* rack swing: 0 = the pattern's own */
       case'rk':if(this.cf==null)break;if(m.off){q.rk=null;q.rkS=0}else{q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
       case'cur':if(!q.playing){q.cur=clamp(m.i|0,0,NPAT-1);q.queued=-1}else q.queued=(m.i===q.cur?-1:clamp(m.i|0,0,NPAT-1));break;
       case'cue':if(q.playing&&m.at!=null&&this.cf!=null){q.cueF=m.at*this.sr-this.cf;q.cueP=m.i|0}else{q.cur=clamp(m.i|0,0,NPAT-1);q.queued=-1;this.emit({t:'patsw',i:q.cur})}break;
@@ -477,7 +478,7 @@ class Engine{
     else if(q.queued>=0&&q.tot%16===0){q.cur=clamp(q.queued,0,NPAT-1);q.queued=-1;q.cnt=0;this.push({f:q.nextTick,k:'sw',i:q.cur,x:1})}
     while(q.rk&&q.rk.length&&q.nextTick>=q.rk[0].f-1)q.rkS=q.rk.shift().spf;
     const stepLen=q.rkS||this.sr*60/S.bpm/4;q.stepLen=stepLen;const tick=q.nextTick,p=S.pats[q.cur],len=p.len,i=q.cnt%len;
-    const sw=(i&1)?clamp((G.sw-50)/50,0,.5)*stepLen:0,nrm=1-.45*G.acc;
+    const sw=this.rsw&&q.rkS?(q.tot&1)*this.rsw*stepLen:(i&1)?clamp((G.sw-50)/50,0,.5)*stepLen:0,nrm=1-.45*G.acc;
     for(let t=0;t<NV;t++){const tr=p.tr[t],v=tr.v[i];if(!v||this.mute[t])continue;
       const x=tr.x[i];if(x&&x.c!=null&&x.c<100&&rnd01()*100>=x.c)continue;
       const vel=v>=3?1:v===2?nrm:nrm*.4,r=x&&x.r>1?Math.min(4,x.r|0):1,f0=tick+sw+(x&&x.t?clamp(x.t,-45,45)/100*stepLen:0);
@@ -987,8 +988,10 @@ if(window.RACK){
     keyMap(tab,t){window.RKM={tab};send({t:'km',tab,at:t})},
     patterns:()=>({n:NPAT,cur:S().cur,label:i=>String(i+1).padStart(2,'0'),used:S().pats.map(p=>p.tr.some(t=>t.v.some((v,i)=>v&&i<p.len)))}),
     cue(i,t){i=clamp(i|0,0,NPAT-1);if(!U.playing){if(i!==S().cur){S().cur=i;U.page=0;AYD.renderBeat();AYD.saveSoon()}send({t:'cur',i});return}send({t:'cue',i,at:t})},
+    // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
+    swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat){if(!await ensureAudio())return;if(pat!=null&&pat!==S().cur){S().cur=clamp(pat|0,0,NPAT-1);U.page=0;AYD.renderBeat()}
-      send(Object.assign({t:'play',pat:S().cur,at:t0},rkMsg(t0)));U.playing=true;AYD.renderTransport();AYD.renderPads()},
+      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',pat:S().cur,at:t0},rkMsg(t0)));U.playing=true;AYD.renderTransport();AYD.renderPads()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;U.queued=-1;AYD.renderTransport();AYD.renderPads()}
   });

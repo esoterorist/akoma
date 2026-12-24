@@ -1122,8 +1122,8 @@ const lcN = hz => (hz >= LC_MIN ? Math.log(hz / LC_MIN) / Math.log(LC_MAX / LC_M
 const lcOfN = n => (n < 0.01 ? 0 : Math.round(LC_MIN * Math.pow(LC_MAX / LC_MIN, n)));
 const lcTxt = n => { const hz = lcOfN(n); return hz ? hz + ' Hz' : 'off'; };
 DEVS.forEach(d => {
-  const o = st.ch[d.id], c = st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, lc: lcDflt(d.id) }, o && typeof o === 'object' ? o : {});
-  c.lc = lcHz(c.lc); c.mute = swOf(c.mute, false); c.solo = swOf(c.solo, false); c.arm = swOf(c.arm, true); c.rvOwn = swOf(c.rvOwn, false); c.kf = swOf(c.kf, true);
+  const o = st.ch[d.id], c = st.ch[d.id] = Object.assign({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, sf: true, lc: lcDflt(d.id) }, o && typeof o === 'object' ? o : {});
+  c.lc = lcHz(c.lc); c.mute = swOf(c.mute, false); c.solo = swOf(c.solo, false); c.arm = swOf(c.arm, true); c.rvOwn = swOf(c.rvOwn, false); c.kf = swOf(c.kf, true); c.sf = swOf(c.sf, true);
   c.vol = num01(c.vol, 0.45); c.rv = num01(c.rv, 0); c.dl = num01(c.dl, 0); c.pan = Number.isFinite(+c.pan) && c.pan !== null ? clamp(+c.pan, -1, 1) : 0;
 });
 /* Audio tracks: what each one listens to. dev = the input device (''= the system's), mode = st | l | r (which side of the input),
@@ -1319,7 +1319,7 @@ const EQ = {};  // EQ nodes: the junction each one is, plus every channel copy o
 const SAT = {}; // Saturator nodes: the junction, plus every channel copy (one worklet each)
 const ADE = {}; // Adinkrahene nodes (RE-201): the junction, plus every channel copy (one worklet each)
 const DL = DEVS.map(x => D[x.id]);   // fixed order, built once: hot loops never allocate it again (a new copy is pushed on the end)
-const chDefaults = id => ({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, lc: lcDflt(id) });
+const chDefaults = id => ({ vol: 0.45, pan: 0, mute: false, solo: false, arm: true, rv: 0, dl: 0, rvOwn: false, kf: true, sf: true, lc: lcDflt(id) });
 /* A new copy of a machine (+ Add, or Duplicate on a machine's menu): a copy of that machine that is registered but off the
    canvas is used first (its patterns come back), else the next free number. Registers it everywhere DEVS was read at load.
    from = a machine whose saved state the new copy starts from (Duplicate); it is read by rack-client.js on the copy's first load.
@@ -1343,7 +1343,7 @@ function newCopy(base, from) {
   if (from) {
     // a Duplicate: the copy starts with the channel settings and the saved state of the machine it was made from
     const f = D[from] && D[from].c, c = D[id].c;
-    if (f) for (const k of ['vol', 'pan', 'rv', 'dl', 'rvOwn', 'kf', 'lc']) c[k] = f[k];
+    if (f) for (const k of ['vol', 'pan', 'rv', 'dl', 'rvOwn', 'kf', 'sf', 'lc']) c[k] = f[k];
     const p = 'ant.cp.' + id + ':';
     try { for (const k of Object.keys(localStorage)) if (k.startsWith(p)) localStorage.removeItem(k); localStorage.setItem(p + '@from', from); } catch (e) {}
   }
@@ -1480,6 +1480,16 @@ const keyAtSec = (sec, p) => { const t = H.map.timeAt(p); for (const d of DL) if
 H.keyInfo = () => (st.key.on ? Object.assign({ on: true }, kObj(st.key)) : { on: false });
 // the machine's own key changed: its notes are re-mapped from now (for the section playing now)
 H.rekey = id => { const d = D[id]; if (d && d.adapter && d.loaded) keySend(d, H.playing ? secAt(H.ctx.currentTime) : null, H.ctx ? H.ctx.currentTime : 0); };
+/* rack swing (st.swg, set on the Clock): 0 = off, every machine keeps its own swing; 50 to 75 % = every second 16th of every synced
+   machine comes that late instead. Counted from the rack's own 16ths, so odd-length patterns stay together. c.sf: a machine follows it. */
+const swgN = v => { v = Math.round(+v); return v >= 50 ? Math.min(75, v) : 0; };
+st.swg = swgN(st.swg);
+const swgOf = d => (st.swg && d && d.c.sync && d.c.sf !== false ? Math.max(1e-6, (st.swg - 50) / 50) : 0);   // 50 % is straight for everyone, not off: never quite 0
+H.swingOf = id => swgOf(D[id]);
+const swgAt = (s, t) => { const p = H.map.posAt(t), x = ((p % 2) + 2) % 2, h = Math.round(x * 2) / 2; if (Math.abs(x - h) > 1e-3) return 0; return H.map.timeAt(p + s * (h <= 1 ? h : 2 - h)) - t; };   // triplets and other off-grid places stay put
+H.swung = (id, t) => { if (!st.swg) return null; const d = D[id]; return !d || !d.c.sync || d.c.sf === false ? null : swgAt(swgOf(d), t); };
+function swingSend(d) { if (d && d.loaded && d.adapter && d.adapter.swing) try { d.adapter.swing(swgOf(d)); } catch (e) { console.error(e); } }
+function setSwing(v) { st.swg = swgN(v); save(); for (const d of DL) swingSend(d); }
 function setKey(on, r, s) {
   const k = st.key;
   if (r != null) k.r = clamp(r | 0, 0, 11);
@@ -1654,7 +1664,7 @@ H.register = (id, a, w) => {
   wake(d);
   if (d.c.sync) applyTempo(d);
   if (H.ctx && (d.c.sync || hasPlugs(id))) { const p = prep(d); if (H.playing) p.then(() => lateJoin(d)); }
-  d.kAd = undefined; keyRefresh(d);
+  d.kAd = undefined; keyRefresh(d); swingSend(d);
   d.nListen = null; noteSync();
   if (d.aud) ainRestore();
   render();
@@ -3457,6 +3467,7 @@ function setSync(d, on) {
       if (H.ctx) prep(d);
     }
   }
+  swingSend(d);
   render();
 }
 
@@ -4322,10 +4333,11 @@ function arpTick(now) {
       else if (c.am === 'ud' && seq.length > 1) { const L = 2 * seq.length - 2, k = A.i % L; idx = k < seq.length ? k : L - k; }
       else idx = A.i % seq.length;
       A.i++;
+      const sw = st.swg ? swgAt((st.swg - 50) / 50, tp) : 0;   // the rack swing moves the arpeggio with the machines
       const n = clamp(seq[idx], 0, 127), v = on[on.length - 1].v, u = ++nSeq;
       S1.last = n; S1.lastT = performance.now(); S1.cnt++;
-      noteRoute(id, { k: 'on', n, v, t: Math.max(tp, now + 0.004), u });
-      noteRoute(id, { k: 'off', n, v: 0, t: Math.max(tAt(A.p + c.ad * c.ag), now + 0.01), u });
+      noteRoute(id, { k: 'on', n, v, t: Math.max(tp + sw, now + 0.004), u });
+      noteRoute(id, { k: 'off', n, v: 0, t: Math.max(tAt(A.p + c.ad * c.ag) + sw, now + 0.01), u });
       A.p += c.ad;
     }
   }
@@ -4801,7 +4813,9 @@ function buildClock() {
   const body = el('div', { class: 'nb' }, x.bpm,
     el('div', { class: 'msrow' }, b('−', 'Tempo down (Shift: 1 BPM)', e => setTempo(H.bpm - (e.shiftKey ? 1 : 0.1))), b('+', 'Tempo up (Shift: 1 BPM)', e => setTempo(H.bpm + (e.shiftKey ? 1 : 0.1))), b('Tap', 'Tap tempo (T)', tap), x.click),
     el('div', { class: 'krow' }, el('span', { class: 'lbl' }, 'Key'), x.kr, x.ks),
+    x.sw = fader('clk-swing', 'Swing', st.swg || 49, 49, 75, 1, v => (v < 50 ? 'own' : Math.round(v) + '%'), v => setSwing(v), 49),
     el('div', { class: 'kind x' }, 'Machines wired here share tempo and bar 1. Unwired = own clock.'));
+  x.sw.title = 'Rack swing: every second 16th comes late, on every machine at once. Own (left end) = each machine keeps its own swing. A machine can opt out in its right-click menu.';
   return shell('clock', 'Clock', 'Tempo', body, [port('clock', 'out', 'clk', 'Clock out: drag to a machine')]);
 }
 function buildOut() {
@@ -6414,6 +6428,10 @@ CV.addEventListener('contextmenu', e => {
           const all = fzAllIds(); if (all.length > 1) items.push({ label: 'Freeze every machine in the song', meta: plural(all.length, 'machine') + ' in one pass', on: () => freeze(all) });
         }
       }
+      if (ty === 'machine' && st.swg && !D[id].frozen && !D[id].aud && baseOf(id) !== 'sesawosuban') {
+        const dd = D[id], sfs = on => { dd.c.sf = on; save(); swingSend(dd); render(); };
+        items.push(dd.c.sf !== false ? { label: 'Ignore the rack swing', meta: 'Keeps its own swing', on: () => sfs(false) } : { label: 'Follow the rack swing', meta: st.swg + '%', on: () => sfs(true) });
+      }
       if (ty === 'machine' && !D[id].frozen && keysFor(D[id])) {
         const dd = D[id];
         items.push(dd.c.kf !== false ? { label: 'Ignore the rack key', meta: 'Plays in its own key', on: () => { dd.c.kf = false; save(); keyRefresh(dd); render(); } }
@@ -7574,7 +7592,7 @@ const FZ_TAIL = 64, FZ_AHEAD = 0.4, FZ_MAXMB = 1400;
 function fzRebuild() { FZ.clips = []; for (const id in st.fz) if (st.nodes[id]) for (const c of st.fz[id].clips) FZ.clips.push(c); }
 // what the frozen audio was made from: the sections, what the machine plays in each, their keys, its own clips and the tempo
 const fzKnobs = d => { const pre = 'm:' + d.id + ':k.', L = st.arr.lanes.filter(l => l.k.startsWith(pre)).map(l => [l.k, st.arr.secs.map(s => (s.au && s.au[l.k]) || 0)]), W = st.wires.filter(w => w.k === 'mod' && w.p.startsWith(pre) && w.d).map(w => [w.p, w.d, st.mod[w.a]]); return L.length || W.length ? [[L, W]] : []; };   // nothing when there are none, so older freezes still match
-const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...fzKnobs(d)]) : ''; };   // the tail: the last stretch rings out into it
+const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...fzKnobs(d), ...(swgOf(d) ? [st.swg] : [])]) : ''; };   // the tail: the last stretch rings out into it
 const fzStale = d => { const z = st.fz[d.id]; return !!(z && z.sig && z.sig !== fzSig(d)); };
 const fzCan = d => !!(d && !d.aud && d.loaded && !d.frozen && st.nodes[d.id]);
 const fzAllIds = () => (st.arr ? DL.filter(d => fzCan(d) && d.adapter && d.c.sync && st.arr.secs.some(s => wantOf(s, d) !== -1)).map(d => d.id) : []);
@@ -8938,6 +8956,7 @@ function renderSlow(now) {
     const kr = st.key.on ? String(st.key.r) : '-1', ks = String(st.key.s);
     if (S.clock.kr.value !== kr && document.activeElement !== S.clock.kr) S.clock.kr.value = kr;
     if (S.clock.ks.value !== ks && document.activeElement !== S.clock.ks) S.clock.ks.value = ks;
+    S.clock.sw._set(st.swg || 49);
     if (S.clock.ks.disabled !== !st.key.on) S.clock.ks.disabled = !st.key.on;
   }
   if (S.rec) cls(S.rec.led, 'led' + (rec.state === 'rec' || rec.state === 'ending' ? ' rec' : rec.state === 'armed' ? ' q' : ''));

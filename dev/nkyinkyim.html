@@ -430,6 +430,7 @@ class Engine{
       case'mix':this.mixG=m.g;this.upd();break;
       case'play':{let at=m.at;if(m.atT!=null&&this.cf!=null)at=Math.max(this.frame+1,m.atT*this.sr-this.cf);this.play(at,m.tot0);if(m.spf&&this.cf!=null)this.rkSet(m);break}
       case'stop':if(m.atT!=null&&this.cf!=null&&q.playing)q.stopF=m.atT*this.sr-this.cf;else this.stop();break;
+      case'rsw':this.rsw=clamp(+m.v||0,0,.5);break;/* rack swing: 0 = the pattern's own */
       case'rk':if(this.cf==null)break;if(m.off){q.rk=null;q.rkS=0}else this.rkSet(m);break;
       case'ring':if(m.L&&!this.ring){this.ring={N:m.L.length,w:0,L:m.L,R:m.R,S:m.S};this.elog=this.elog||[]}break;
       case'perf':this.perf(m.k,!!m.on,m.n);break;
@@ -468,7 +469,7 @@ class Engine{
     if(q.rep)ec=q.repE-q.rep+pmod(q.lc-q.repS,q.rep);
     else if(q.half){const k=q.lc-q.halfS;if(k&1)hold=true;ec=q.halfE+(k>>1)}
     ec-=q.base;
-    const swOff=((q.tot>>1)&1)?(clamp(I.swing,50,75)-50)/50*2*t32:0;
+    const swOff=this.rsw&&q.rkS?((q.tot>>1)&1)*this.rsw*2*t32:((q.tot>>1)&1)?(clamp(I.swing,50,75)-50)/50*2*t32:0;
     const idx=[-1,-1,-1,-1,-1,-1];let mask=0;
     for(let i=0;i<NT;i++){const tr=i<NL?I.layers[i]:i===4?I.floor.k:I.floor.h;if(!tr)continue;const div=DIVS[clamp(tr.spd|0,0,3)];if(pmod(ec,div)!==0)continue;
       const Ln=clamp(tr.L|0,1,MAXS);let si=pmod(Math.floor(ec/div),Ln);if(q.rev)si=Ln-1-si;idx[i]=si;
@@ -1489,8 +1490,10 @@ if(window.RACK){
       S.code=clone(b.code);S.I=rackFix(clone(b.I));S.tag='slot';S.bankCur=i;
       if(A.ctx){if(A.playing&&t!=null)send({t:'idea',I:S.I,atT:t});else send({t:'idea',I:S.I,at:0})}
       A.pend=false;renderIdea();renderRoll();renderBank();save()},
+    // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
+    swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat){await initAudio();if(!A.ctx)return;if(pat!=null&&S.bank[pat]&&pat!==S.bankCur)this.cue(pat,null);A.ph=[-1,-1,-1,-1,-1,-1];A.playing=true;
-      send(Object.assign({t:'play',atT:t0,tot0:Math.max(0,Math.round((p||0)/16))*32},rkMsg(t0)));renderTransport()},
+      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',atT:t0,tot0:Math.max(0,Math.round((p||0)/16))*32},rkMsg(t0)));renderTransport()},
     stop(at){if(!A.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',atT:at});return}stop()}
   });
 }

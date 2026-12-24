@@ -38,7 +38,7 @@
     uiMaster: 0, uiPos: 0, uiCount: 0,
   });
 
-  const core = HX.core.create(() => S.project);
+  const core = HX.core.create(() => S.project, () => (window.RACK ? RACK.swing() : 0));
   const map = new HX.TempoMap(124);
   seq.core = core;
   seq.map = map;

@@ -1033,7 +1033,7 @@ class Clock{
     if(hasC)st.pre=ok;
     if(!ok)return;
     const K=S.kit,anyS=K.some(k=>k.s);if(K[i].m||(anyS&&!K[i].s))return;
-    const sw=tr.swing||p.swing||50;let t=T;if(c%2===1)t+=(2*sw/100-1)*d;
+    const sw=tr.swing||p.swing||50;let t=T;const rs=this.o.live&&this.brakeT==null&&window.RACK?RACK.swung(T):null;if(rs!=null)t+=rs;else if(c%2===1)t+=(2*sw/100-1)*d;
     t+=(step.micro||0)/24*d;if(fx.human)t+=(Math.random()-.5)*pct(fx.human)*.024;
     const accM=1+pct(fx.accent)*.65;let vel=step.vel/127,mv=step.vel;
     if(step.acc){vel*=accM;mv*=accM}if(this.lastAcc){vel*=accM;mv*=accM}

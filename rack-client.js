@@ -182,6 +182,10 @@
     posAt: function (t) { return map().posAt(t); },
     adv: function (t, n) { var m = map(); return m.timeAt(m.posAt(t) + n); },
     segs: function (t) { return H.segs(t); },
+    // the rack swing for this machine: swing() = 0 (off: the machine's own) or how late every second 16th comes, up to .5 of a 16th;
+    // swung(t) = seconds to add to a step on the grid at time t, or null while it is off
+    swing: function () { return H.swingOf ? H.swingOf(me) : 0; },
+    swung: function (t) { return H.swung ? H.swung(me, t) : null; },
     nextGrid: function (t, q) { return H.nextGrid(t, q); },
     toggle: function () { H.localToggle(me); },
     rejoin: function () { H.rejoin(me); },

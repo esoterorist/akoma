@@ -364,6 +364,7 @@ class Eng{
       case'face':this.goFace(m.i,!!m.now);break;
       case'play':this.play(m.pat);q.stopF=null;if(m.at!=null){if(this.cf!=null)this.startAt(m);else this.pend=m}break;
       case'stop':if(m.at!=null&&this.cf!=null&&q.playing)q.stopF=m.at*this.sr-this.cf;else this.stop();break;
+      case'rsw':this.rsw=clamp(+m.v||0,0,.5);break;/* rack swing: 0 = the pattern's own */
       case'rk':if(this.cf==null)break;if(m.off){q.rk=null;q.rkS=0}else{q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
       case'cur':if(!q.playing)q.cur=m.i;else q.queued=(m.i===q.cur?-1:m.i);break;
       case'cue':if(q.playing&&m.at!=null&&this.cf!=null){q.cueF=m.at*this.sr-this.cf;q.cueP=m.i|0}else{q.cur=m.i|0;q.queued=-1;this.emit({t:'patsw',i:q.cur})}break;
@@ -393,7 +394,7 @@ class Eng{
     if(q.cnt>=p.len){q.cnt=0;if(q.queued>=0){q.cur=q.queued;q.queued=-1;p=S.pats[q.cur];this.emit({t:'patsw',i:q.cur})}}
     while(q.rk&&q.rk.length&&q.nextTick>=q.rk[0].f-1)q.rkS=q.rk.shift().spf;
     const stepLen=q.rkS||this.sr*60/S.bpm/4;q.stepLen=stepLen;const tick=q.nextTick;
-    const base=tick+((q.cnt&1)?(clamp(p.sw,50,75)-50)/50*stepLen:0),st=p.st[q.cnt];
+    const base=tick+(this.rsw&&q.rkS?(q.tot&1)*this.rsw*stepLen:(q.cnt&1)?(clamp(p.sw,50,75)-50)/50*stepLen:0),st=p.st[q.cnt];
     // tumble: the die turns to its next face on the grid
     if(G.tum&&q.tot>0&&q.tot%(G.tumN|0||16)===0){const fs=[];for(let i=0;i<NF;i++)if(G.tumM>>i&1)fs.push(i);
       if(fs.length>1){let k=fs.indexOf(this.tf!=null?this.tf:this.cur);if(k<0)k=0;
@@ -404,7 +405,7 @@ class Eng{
       if(st.n&&st.n.length){const off=base+(Math.max(1,st.l|0)-.12)*stepLen,vel=clamp((st.v||100)/127,.05,1);
         for(const n0 of st.n){const n=this.kmAt(n0,base),id=this.uid++;this.push({f:base,k:'on',n,v:vel,id,src:1});this.push({f:off,k:'off',n,id})}}}
     this.push({f:tick,k:'tick',s:q.cnt,pat:q.cur,x:1});
-    this.arpStep(tick,stepLen,q.tot);
+    this.arpStep(this.rsw&&q.rkS?base:tick,stepLen,q.tot);
     q.cnt++;q.tot++;q.nextTick=tick+stepLen}
   arpStep(base,stepLen,c){const G=this.G,H=this.held;if(!G.arp||!H.length)return;
     const per=[4,2,1,.5][G.arpR|0]||1,q=this.q;
@@ -831,8 +832,10 @@ if(window.RACK){
     keyMap(tab,t){window.RKM={tab};send({t:'km',tab,at:t})},
     patterns:()=>({n:NPAT,cur:S.cur,label:i=>String(i+1),used:S.pats.map(p=>p.st.some((s,i)=>i<p.len&&s.n.length>0))}),
     cue(i,t){i=clamp(i|0,0,NPAT-1);if(!U.playing){if(i!==S.cur){S.cur=i;U.sel=0;U.page=0;renderSeq()}send({t:'cur',i});return}send({t:'cue',i,at:t})},
+    // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
+    swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat){if(!await ensureAudio())return;if(pat!=null&&pat!==S.cur){S.cur=clamp(pat|0,0,NPAT-1);U.sel=0;U.page=0;renderSeq()}
-      send(Object.assign({t:'play',pat:S.cur,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',pat:S.cur,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;renderTransport()}
   });

@@ -1296,7 +1296,8 @@ function trackStep(ti,n,t){
   if((c&&c!=='PRE'&&c!=='!PRE')||st.prob<100) ts.pre=ok;
   if(!ok) return;
   const d=stepDur()/tr.scale;
-  let tt=t+(n%2===1?swingOff(d):0)+st.micro/24*d;   // swing by the running 16th count, not the step index: an odd-length track would swing the wrong 16ths every other loop
+  const rs=window.RACK?RACK.swung(t):null;   // the rack's swing, when it is on, instead of this machine's
+  let tt=t+(rs!=null?rs:n%2===1?swingOff(d):0)+st.micro/24*d;   // swing by the running 16th count, not the step index: an odd-length track would swing the wrong 16ths every other loop
   tt=Math.max(tt,S.ctx.currentTime+0.002);
   const base={vel:st.vel,lk:st.lk,slice:st.slice,stepIdx:i};
   const r=Math.min(ROLLS[st.roll]||0,(window.RACK&&RACK.lean&&RACK.lean())?4:8);   // Lean (rack): rolls capped at 4

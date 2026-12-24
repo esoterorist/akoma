@@ -61,7 +61,8 @@ window.HX = window.HX || {};
     return L;
   }
 
-  function create(getProject) {
+  // rackSwing (live only): () => the rack's swing (0..0.5 of a 16th) or 0 = the project's own
+  function create(getProject, rackSwing) {
     const E = { fill: false };
     let st = null;
     let clockOut = false;
@@ -189,7 +190,9 @@ window.HX = window.HX || {};
       const sw = T.swing >= 50 ? T.swing : P.swing;
       const amt = 2 * sw / 100 - 1;
       let off = 0;
-      if (P.clock.swingGrid === 1) { if (tr.n % 4 === 2) off = amt * 2 * L; }
+      const rs = rackSwing ? rackSwing() : 0, x = ((g % 2) + 2) % 2;
+      if (rs) { if (Math.abs(x * 2 - Math.round(x * 2)) < 1e-6) off = rs * (x <= 1 ? x : 2 - x); }
+      else if (P.clock.swingGrid === 1) { if (tr.n % 4 === 2) off = amt * 2 * L; }
       else if (tr.n % 2 === 1) off = amt * L;
       off += (clamp(s.micro | 0, -23, 23) / 24) * L;
       const base = g + off;

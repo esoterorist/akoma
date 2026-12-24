@@ -1956,7 +1956,9 @@ class Seq{
     const pf = this.o.perf ? this.o.perf() : {kill:[]};
     const kit = this.o.kit ? this.o.kit(p) : p.sounds;
     let tt = t; const swingOK = (p.beat|0) < 2;
-    if(swingOK && n%2===1) tt += (p.swing-50)/50*d;
+    const rs = G.live && rackOn() && !(pf && pf.brake) ? RACK.swung(t) : null;   // the rack's swing, when it is on, instead of the pattern's
+    if(rs!=null) tt += rs;
+    else if(swingOK && n%2===1) tt += (p.swing-50)/50*d;
     G.bpm = this.bpm();
     if(this.onStep) this.onStep(n,tt,this.pi);
     // routing + fx (+ fx motion)

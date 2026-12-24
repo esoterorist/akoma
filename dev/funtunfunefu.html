@@ -413,7 +413,7 @@ function playStep(t,sd){
   if(cue&&t>=cue.t-1e-4){ S.pat=cue.pat; cue=null; S.next=null; pos=0; rpt=null; pending.push({t,pat:true}); }
   let pt=P(), N=pt.len*8; if(pos>=N) pos=0;
   let idx=pos; if(rpt){ idx=(rpt.s+(rpt.k++%rpt.len))%N; }
-  const tt=t+(idx%2?(S.swing-50)/50*sd:0), hits=[], now=A.ctx.currentTime;
+  const rs=window.RACK?RACK.swung(t):null, tt=t+(rs!=null?rs:idx%2?(S.swing-50)/50*sd:0), hits=[], now=A.ctx.currentTime;
   A.fut=A.fut.filter(f=>f.t>now-.05);
   for(let i=0;i<16;i++){ const st=pt.tr[i][idx]; if(!st||!audible(i)) continue; const p=S.pads[i]; if(!p||!p.buf) continue;
     if(st.p<1&&Math.random()>st.p) continue;

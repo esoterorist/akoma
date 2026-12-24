@@ -237,6 +237,8 @@ function MMD_ENGINE(){
     const sRnd=()=>{sRn^=sRn<<13;sRn^=sRn>>>17;sRn^=sRn<<5;return(sRn>>>0)/4294967296};
     function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0;sqLF=-1}
     let sqLF=-1;/* last step frame: a tempo change between a shuffled step and the next could otherwise put the later step first */
+    // rack swing: every second 16th comes late, whatever the pattern's rate (triplet rates keep their own places)
+    let rsw=0;const rackSw=p=>{const x=((p%2)+2)%2;return Math.abs(x*2-Math.round(x*2))<1e-6?rsw*(x<=1?x:2-x):0};
     function seqAhead(fNow){
       if(!run||!Q||!Q.pats)return;let pat=Q.pats[Q.cur];if(!pat)return;
       if(sqPos<cpos-(pat.rate||1)-1e-6)sqInit();
@@ -244,7 +246,7 @@ function MMD_ENGINE(){
       for(let guard=0;guard<64;guard++){
         if(cue&&(cue.f!=null?fo(sqPos)>=cue.f-2:Math.abs(sqPos/16-Math.round(sqPos/16))<1e-6)){
           Q.cur=clamp(cue.i|0,0,Q.pats.length-1);cue=null;pat=Q.pats[Q.cur];sqBase=sqK;if(E.emit)E.emit({t:'psw',i:Q.cur})}
-        const r=pat.rate||1,sw=(sqK&1)?(pat.sw||0)*r*.5:0,pos=sqPos+sw;
+        const r=pat.rate||1,sw=rk&&rsw?rackSw(sqPos):(sqK&1)?(pat.sw||0)*r*.5:0,pos=sqPos+sw;
         if(pos>cpos+1)break;
         step(pat,sqK-sqBase,sqLF=Math.max(fo(pos),sqLF),r*spf);
         sqK++;sqPos+=r}}
@@ -277,6 +279,7 @@ function MMD_ENGINE(){
       case'nout':nout=!!m.on;break;
       case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat});break;
       case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
+      case'rsw':rsw=clamp(+m.v||0,0,.5);break;
       case'rk':applyRk(m);break;
       case'bpm':if(!rk)spf=sr*60/m.v/4;break;
       case'vis':vis=+m.on||0;break;
@@ -666,8 +669,10 @@ if(window.RACK){
     noteListen(on){ensureAudio().then(ok=>{if(ok)send({t:'nout',on:!!on})})},
     patterns:()=>({n:16,cur:S.sq.cur,label:i=>String(i+1),used:S.sq.pats.map(p=>!isEmpty(p))}),
     cue(i,t){i=clamp(i|0,0,15);if(!U.playing){S.sq.cur=i;send({t:'cue',i});syncAll();saveSoon();return}U.cue=i;renderPats();send({t:'cue',i,at:t})},
+    // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
+    swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat){if(!await ensureAudio())return;if(pat!=null){S.sq.cur=clamp(pat|0,0,15);syncAll()}
-      clearTimeout(U.stopT);send(Object.assign({t:'play',p:p||0,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;renderPlay();render()},
+      clearTimeout(U.stopT);send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',p:p||0,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;renderPlay();render()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});clearTimeout(U.stopT);U.stopT=setTimeout(()=>{U.playing=false;U.sqI=null;renderPlay();markNow()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
       send({t:'stop'});U.playing=false;U.sqI=null;U.cue=null;renderPlay();renderSeq()}
   });

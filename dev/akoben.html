@@ -420,6 +420,7 @@ class Engine{
       case'seed':S.seed=m.v;break;
       case'play':this.play(!!m.song,m.pat);q.stopF=null;if(m.at!=null&&this.cf!=null)q.nextTick=Math.max(this.frame+1,m.at*this.sr-this.cf);if(m.spf&&this.cf!=null){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
       case'stop':if(m.at!=null&&this.cf!=null&&q.playing)q.stopF=m.at*this.sr-this.cf;else this.stop();break;
+      case'rsw':this.rsw=clamp(+m.v||0,0,.5);break;/* rack swing: 0 = the pattern's own */
       case'rk':if(this.cf==null)break;if(m.off){q.rk=null;q.rkS=0}else{q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
       case'cur':if(!q.playing)q.cur=m.i;else q.queued=(m.i===q.cur?-1:m.i);break;
       case'queue':q.queued=(m.i===q.cur?-1:m.i);break;
@@ -484,7 +485,7 @@ class Engine{
     ec-=q.base;
     const L=p.L,ix=len=>{len=clamp(len|0,1,MAXS);const i=pmod(ec,len);return q.rev?len-1-i:i};
     const gi=ix(L.g),pi=ix(L.p),ai=ix(L.a),si=ix(L.s),bi=ix(L.bd),ci=ix(L.ch),oi=ix(L.oh);
-    const sw=(q.cnt&1)?(clamp(p.swing,50,75)-50)/50*stepLen:0,base=tick+sw;
+    const sw=this.rsw&&q.rkS?(q.tot&1)*this.rsw*stepLen:(q.cnt&1)?(clamp(p.swing,50,75)-50)/50*stepLen:0,base=tick+sw;
     if(!hold){const b=p.bd[bi],c=p.ch[ci],o=p.oh[oi];
       if(b)this.push({f:base,k:'d',d:'bd',v:b});if(c)this.push({f:base,k:'d',d:'ch',v:c});if(o)this.push({f:base,k:'d',d:'oh',v:o})}
     let lk=null;if(p.mo)for(const k of LOCKK){const ln=p.mo[k];if(ln&&ln[gi]!=null){(lk||(lk={}))[k]=ln[gi]}}
@@ -1390,8 +1391,10 @@ if(window.RACK){
     keyMap(tab,t){window.RKM={tab};send({t:'km',tab,at:t})},
     patterns:()=>({n:S.patterns.length,cur:S.cur,label:i=>String(i+1),used:S.patterns.map(p=>p.g.some((x,i)=>i<p.L.g&&x.g==='n')||['bd','ch','oh'].some(k=>p[k].some((v,i)=>i<p.L[k]&&v)))}),
     cue(i,t){i=clamp(i|0,0,S.patterns.length-1);if(!U.playing){if(i!==S.cur){S.cur=i;U.page=0;renderAll()}send({t:'cur',i});return}send({t:'cue',i,at:t})},
+    // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
+    swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat){if(!await ensureAudio())return;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.page=0;renderAll()}
-      send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;for(const n of[...U.keysDown])noteUp(n);renderTransport()}
   });
