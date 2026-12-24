@@ -35,6 +35,8 @@ SOFTWARE.
 
 From https://github.com/airwindows/airwindows by Chris Johnson.
 
+The Master's clipper (index.html, `clip2` in `MST_SRC`) is a port of Airwindows ClipOnly2, from the same repository and under the same licence.
+
 ```
 MIT License
 

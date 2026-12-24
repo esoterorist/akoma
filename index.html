@@ -1199,7 +1199,8 @@ function normArr(a) {
     // key: the section's own key (r root, s scale in KSC; 9 scales), null = the song's
     const sk = x.key && typeof x.key === 'object' ? { r: clamp(Math.round(+x.key.r || 0), 0, 11), s: clamp(Math.round(+x.key.s || 0), 0, 8) } : null;
     const au = normAu(x.au);
-    secs.push(Object.assign({ id: uid(x.id), name: String(x.name || 'Section ' + (i + 1)).slice(0, 24), bars: clamp(Math.round(+x.bars || 8), 1, 128), sc: sc.id, fo: fo && fo.ch > 0 ? fo : null, key: sk }, Object.keys(au).length ? { au } : {}));
+    const fl = x.fl && typeof x.fl === 'object' && scenes.some(y => y.id === x.fl.sc) ? { sc: x.fl.sc, n: [1, 2, 4].includes(x.fl.n) ? x.fl.n : 1 } : null;   // fill: the last n bars play scene sc
+    secs.push(Object.assign({ id: uid(x.id), name: String(x.name || 'Section ' + (i + 1)).slice(0, 24), bars: clamp(Math.round(+x.bars || 8), 1, 128), sc: sc.id, fo: fo && fo.ch > 0 ? fo : null, key: sk }, fl ? { fl } : {}, Object.keys(au).length ? { au } : {}));
   });
   for (const x of secs) if (x.fo && x.fo.to !== '*' && !secs.some(y => y.id === x.fo.to)) x.fo = null;
   if (!scenes.length) return null;
@@ -1227,13 +1228,13 @@ const hasWire = (a, b, k) => st.wires.some(w => w.a === a && w.b === b && (w.k |
 /* ---------- the Master chain's settings ----------
    th / mk / drive / out / ceil / target in dB (target in LUFS), mix 0–1, atk in ms, rel in s (0 = Auto), speed in ips.
    norm: 'target' = each take's mix.wav is set to the target loudness (never past the ceiling), 'heard' = as heard. */
-const mstDefaults = () => ({ cOn: true, th: -15, ratio: 2, atk: 30, rel: 0, mk: 0, mix: 1, hpf: true, tOn: true, drive: 3, speed: 30, out: 1, ceil: -1, target: -14, norm: 'target', lim: true, mono: 100 });
+const mstDefaults = () => ({ cOn: true, th: -15, ratio: 2, atk: 30, rel: 0, mk: 0, mix: 1, hpf: true, tOn: true, drive: 3, speed: 30, out: 1, ceil: -1, target: -14, norm: 'target', lim: true, mono: 100, clip: 'off' });
 {
   const d = mstDefaults(), m = st.mst && typeof st.mst === 'object' ? st.mst : {};
   st.mst = {};
   for (const k in d) { const v = m[k]; st.mst[k] = typeof v === typeof d[k] && (typeof v !== 'number' || isFinite(v)) ? v : d[k]; }
   const one = (k, list) => { if (!list.includes(st.mst[k])) st.mst[k] = d[k]; };
-  one('ratio', [2, 4, 10]); one('atk', [0.1, 0.3, 1, 3, 10, 30]); one('rel', [0, 0.1, 0.3, 0.6, 1.2]); one('speed', [15, 30]); one('ceil', [-1, -0.3]); one('target', [-16, -14, -11, -9]); one('norm', ['target', 'heard']); one('mono', [0, 100, 150]);
+  one('ratio', [2, 4, 10]); one('atk', [0.1, 0.3, 1, 3, 10, 30]); one('rel', [0, 0.1, 0.3, 0.6, 1.2]); one('speed', [15, 30]); one('ceil', [-1, -0.3]); one('target', [-16, -14, -11, -9]); one('norm', ['target', 'heard']); one('mono', [0, 100, 150]); one('clip', ['off', 'soft', 'hard']);
   const cl = (k, a, b) => { st.mst[k] = clamp(st.mst[k], a, b); };
   cl('th', -36, 0); cl('mk', 0, 12); cl('mix', 0, 1); cl('drive', 0, 18); cl('out', -12, 18);
 }
@@ -1373,7 +1374,7 @@ async function copyIdb(from, id) {
   }
   a.close(); b.close();
 }
-Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
+Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
 H.linked = id => !!(D[id] && D[id].c.sync);
 H.outDelay = () => M.lat || 0;   // seconds every machine's sound is held back to line up with the slowest
@@ -2883,8 +2884,20 @@ const MST_SRC = `/* the Master chain on the rack's Output (ant-master)
    peak arrives: no flat tops, no aliasing, no pumping on short hits. Release 60 ms, slower (to 300 ms) while it keeps
    limiting. lim off: the old soft clip (clean to 3 dB under the ceiling, soft into it).
    Output 0: the master. Output 1: the compressor's gain reduction in dB / 48, for the meter.
+   Clipper (off by default): Airwindows ClipOnly2, between the out gain and the limiter.
    Delay: ${MST_LAT} frames at every sample rate (oversampling filters + ${MST_LA} look-ahead). Skips its DSP after half a second of silence. */
-const LA=${MST_LA},LW=LA-5;
+const LA=${MST_LA},SP=Math.max(1,Math.min(16,Math.floor(sampleRate/44100))),LW=LA-5-SP;   // SP: the clipper's delay, taken out of the look-ahead, so the chain is no longer
+// The clipper before the limiter: Airwindows ClipOnly2 by Chris Johnson (MIT licence, (c) 2016 airwindows), with its levels
+// scaled by k so it can clip anywhere. Below k it is a plain SP-sample delay, bit for bit; over it the sample is held at the
+// clip level and the ones going in and coming out of the flat top are softened.
+const CLP2=()=>({last:0,pos:false,neg:false,b:new Float64Array(SP+1)});
+const clip2=(z,x,k)=>{const A=.7058208*k,B=.2609148,C=.2491717*k,D=.7390851,R=.9549925859*k;
+  if(x>4*k)x=4*k;if(x<-4*k)x=-4*k;
+  if(z.pos){if(x<z.last)z.last=A+x*B;else z.last=C+z.last*D}z.pos=false;
+  if(x>R){z.pos=true;x=A+z.last*B}
+  if(z.neg){if(x>z.last)z.last=-A+x*B;else z.last=-C+z.last*D}z.neg=false;
+  if(x<-R){z.neg=true;x=-A+z.last*B}
+  z.b[SP]=x;const y=z.last;for(let i=0;i<SP;i++)z.b[i]=z.b[i+1];z.last=z.b[0];return y};
 const SC=(v,cg)=>{let a=v<0?-v:v;if(a>.7*cg){a=cg*(.7+.3*TH((a/cg-.7)/.3));v=v<0?-a:a}return v};
 const HC=(v,cg)=>v>cg?cg:v<-cg?-cg:v;
 ${String(kw)}
@@ -2908,8 +2921,8 @@ class AntMaster extends AudioWorkletProcessor{
     const R=()=>[new Float64Array(64),new Float64Array(64)];this.X=R();this.E=R();this.O=R();this.p=0;
     this.zd=new Float64Array(4);this.zt=[new Float64Array(6),new Float64Array(6)];this.zk=[new Float64Array(4),new Float64Array(4)];
     this.kw=kw(sr);this.dhp=BQ.hp(90,.71,sr);this.tc=tpCoefs();this.th=[new Float64Array(24),new Float64Array(24)];this.tpi=0;
-    this.subN=Math.round(sr/10);this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;this.zq=new Float64Array(8);this.acq=0;this.mq=0;   // q: the mix before the out gain (what Match works from)
-    this.P={cOn:true,th:-15,ratio:2,atk:30,rel:0,mk:0,mix:1,hpf:true,tOn:true,drive:3,speed:30,out:1,ceil:-1,lim:true,mono:100};
+    this.subN=Math.round(sr/10);this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;this.zq=new Float64Array(8);this.acq=0;this.mq=0;this.ck=[CLP2(),CLP2()];this.lc=0;   // q: the mix before the out gain (what Match works from)
+    this.P={cOn:true,th:-15,ratio:2,atk:30,rel:0,mk:0,mix:1,hpf:true,tOn:true,drive:3,speed:30,out:1,ceil:-1,lim:true,mono:100,clip:'off'};
     // DC block (5 Hz), mono lows (the side under P.mono Hz high-passed), and the limiter's state
     this.dcR=1-2*Math.PI*5/sr;this.dcx=new Float64Array(2);this.dcy=new Float64Array(2);this.zs=new Float64Array(4);this.mw=0;
     this.dl=[new Float64Array(128),new Float64Array(128)];this.dw=0;this.lh=[new Float64Array(24),new Float64Array(24)];this.lhi=0;
@@ -2925,10 +2938,10 @@ class AntMaster extends AudioWorkletProcessor{
     this.tBump=P.speed===30?BQ.pk(45,.9,1.5,sr):BQ.pk(75,1,2,sr);
     this.tTop=BQ.hs(Math.min(sr*.4,10000),P.speed===30?-.3:-1.5,sr);
     this.b=.07;this.tb=TH(this.b);this.ts=(TH(this.b+1e-4)-TH(this.b-1e-4))/2e-4;
-    this.T={cw:P.cOn?1:0,mix:P.mix,mk:d(P.mk),tw:P.tOn?1:0,dg:d(P.drive),og:d(P.out),cg:d(P.ceil),mw:P.mono>0?1:0,lw:P.lim?1:0}}
-  clear(){for(const a of [this.X,this.E,this.O,this.zt,this.zk,this.th,this.dl,this.lh])for(const b of a)b.fill(0);this.zd.fill(0);this.zq.fill(0);this.env=0;this.sus=0;
+    this.T={cw:P.cOn?1:0,mix:P.mix,mk:d(P.mk),tw:P.tOn?1:0,dg:d(P.drive),og:d(P.out),cg:d(P.ceil),ck:P.clip==='hard'?.989/.9549925859:P.clip==='soft'?d(2)*.989/.9549925859:0,mw:P.mono>0?1:0,lw:P.lim?1:0}}
+  clear(){for(const a of [this.X,this.E,this.O,this.zt,this.zk,this.th,this.dl,this.lh])for(const b of a)b.fill(0);this.zd.fill(0);this.zq.fill(0);this.ck=[CLP2(),CLP2()];this.env=0;this.sus=0;
     this.dcx.fill(0);this.dcy.fill(0);this.zs.fill(0);this.qn=0;this.bx.fill(1);this.bs=LW;this.lg=1;this.lsus=0}
-  flush(){this.port.postMessage({c:'lu',e:this.acc/this.subN,tp:Math.max(this.mtp,this.msp),sp:this.msp,lg:this.lmin<1?-20*Math.log10(this.lmin):0,q:this.acq/this.subN,qp:this.mq});this.acq=0;this.mq=0;this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;this.lmin=1}
+  flush(){this.port.postMessage({c:'lu',e:this.acc/this.subN,tp:Math.max(this.mtp,this.msp),sp:this.msp,lg:this.lmin<1?-20*Math.log10(this.lmin):0,q:this.acq/this.subN,qp:this.mq,cl:this.lc>1?20*Math.log10(this.lc):0});this.lc=0;this.acq=0;this.mq=0;this.acc=0;this.cnt=0;this.mtp=0;this.msp=0;this.lmin=1}
   process(ins,outs){if(this.Q&&this.Q.length)while(this.Q.length&&this.Q[0].at<currentFrame+128)this._m({data:this.Q.shift()});const o=outs[0],oL=o[0],oR=o[1]||o[0],gO=outs[1]&&outs[1][0],n=oL.length,x=ins[0],iL=x&&x[0],iR=x&&(x[1]||x[0]);
     if(this.idle){let hot=false;if(iL)for(let i=0;i<n;i++){const a=iL[i],b=iR[i];if(a>1e-7||a<-1e-7||b>1e-7||b<-1e-7){hot=true;break}}
       if(!hot){oL.fill(0);if(oR!==oL)oR.fill(0);if(gO)gO.fill(0);if((this.cnt+=n)>=this.subN){const c=this.cnt-this.subN;this.flush();this.cnt=c}return true}
@@ -2981,10 +2994,13 @@ class AntMaster extends AudioWorkletProcessor{
         if(c)v1=d;else v0=d}
       this.p=p===31?0:p+1;
       // ---- the ceiling. Detector: this sample's peak and three points between samples (4×), centred LA-LW frames back.
+      // ---- the clipper: shaves the tallest peaks (at the ceiling, or 2 dB over it), so the limiter has less to pull down
+      {const a0=v0<0?-v0:v0,a1=v1<0?-v1:v1,q=(a0>a1?a0:a1),k=T.ck?T.ck*this.cg:1e9;
+       if(q>k*.9549925859){const c=q/(k*.9549925859);if(c>this.lc)this.lc=c}if(q/this.og>this.mq)this.mq=q/this.og;
+       v0=clip2(this.ck[0],v0,k);v1=clip2(this.ck[1],v1,k)}
       {const cg=this.cg,lh=this.lh,hi=this.lhi,h2=hi+1;lh[0][hi]=v0;lh[0][hi+12]=v0;lh[1][hi]=v1;lh[1][hi+12]=v1;this.lhi=hi===11?0:hi+1;
        let pk=0;for(let c=0;c<2;c++){const Hh=lh[c];let a=Hh[h2+5];if(a<0)a=-a;if(a>pk)pk=a;
          for(let ph=0;ph<tc.length;ph+=12){let s=0;for(let j=0;j<12;j++)s+=tc[ph+j]*Hh[h2+j];if(s<0)s=-s;if(s>pk)pk=s}}
-       {const q=pk/this.og;if(q>this.mq)this.mq=q}
        const T0=cg*.989,need=pk>T0?T0/pk:1,ln=this.ln++;
        // the least gain needed over the last LW+1 frames (a running minimum), then a LW-frame average: the ramp down
        const qv=this.qv,qt=this.qt;let qh=this.qh,qn=this.qn;
@@ -2997,7 +3013,7 @@ class AntMaster extends AudioWorkletProcessor{
        if(bg<g)g=bg;else g+=(bg-g)*kRel;
        this.lg=g;this.lsus+=((g<.89?1:0)-this.lsus)*this.kSus;
        // the look-ahead line
-       const dl=this.dl,w=this.dw,rd=(w-LA)&127;dl[0][w]=v0;dl[1][w]=v1;this.dw=(w+1)&127;
+       const dl=this.dl,w=this.dw,rd=(w-LA+SP)&127;dl[0][w]=v0;dl[1][w]=v1;this.dw=(w+1)&127;
        let y0=dl[0][rd],y1=dl[1][rd];
        this.lw+=(T.lw-this.lw)*k20;const lw=this.lw,gl=1+lw*(g-1);
        if(lw>1e-4&&g<this.lmin)this.lmin=g;
@@ -3019,12 +3035,13 @@ class AntMaster extends AudioWorkletProcessor{
     return true}}
 registerProcessor('ant-master',AntMaster);`;
 // What the Master hears from the meter, ten times a second
-const LU = { g: new Gate(), tp: 0, sp: 0, t: 0, i: -Infinity, lra: 0, lg: 0, lgT: -1e9 };   // lg: the limiter's deepest reduction (dB) since the panel last read it
+const LU = { g: new Gate(), tp: 0, sp: 0, t: 0, i: -Infinity, lra: 0, lg: 0, lgT: -1e9, cl: 0 };   // lg: the limiter's deepest reduction (dB) since the panel last read it
 function luReset() { LU.g.reset(); LU.tp = LU.sp = 0; LU.i = -Infinity; LU.lra = 0; LU.held = false; mtReset(); }
 function onLu(e) {
   const m = e.data; if (!m || m.c !== 'lu') return;
   LU.g.push(m.e, LU.held); LU.t = performance.now();
   if (!LU.held) { if (m.tp > LU.tp) LU.tp = m.tp; if (m.sp > LU.sp) LU.sp = m.sp; mtPush(m); }
+  if (m.cl > LU.cl) LU.cl = m.cl;
   if (m.lg > LU.lg) LU.lg = m.lg; if (m.lg > 0.5) LU.lgT = LU.t;
 }
 /* ---------- Match: Gain that lands on the target ----------
@@ -3032,9 +3049,10 @@ function onLu(e) {
    Gain never resets the meter. From each 100 ms (energy q, true peak p) the loudness at any Gain follows, less what the
    limiter takes off: k × how far the peak goes over the ceiling. Match solves that for the target, sets Gain, then listens
    for 3 s, learns k from the loudness that really came out, and corrects until it moves by less than 0.3 dB. It stops
-   where the limiter would take more than MT_GR dB off the loud beats: past that, Gain only squashes the mix.
+   where the limiter would take more than 3 dB off the loud beats (5 or 6 with the clipper on, which shaves peaks instead of
+   pulling the mix down): past that, Gain only squashes the mix.
    In song mode it measures everything since Play, otherwise the last 30 s (so it follows a mix you are still changing). */
-const MT_GR = 3, MT_MAX = 36000, MT_MIN = 30;
+const MT_GR = () => ({ off: 3, soft: 5, hard: 6 })[st.mst.clip], MT_MAX = 36000, MT_MIN = 30;
 const MT = { q: [], p: [], x: [], k: 0.6, run: null, want: false, sig: '' };
 function mtReset() { MT.q.length = MT.p.length = MT.x.length = 0; MT.run = null; MT.want = false; }
 function mtPush(m) {
@@ -3057,7 +3075,7 @@ function mtSolve(k) {
   const loud = [];   // the loudest peak of every second (seconds of silence and breaks aside)
   for (let i = from; i < MT.q.length; i += 10) { let p = -120, e = 0; for (let j = i; j < Math.min(i + 10, MT.q.length); j++) { p = Math.max(p, MT.p[j]); e = Math.max(e, MT.q[j]); } if (Gate.L(e) > I - 10) loud.push(p); }
   loud.sort((a, b) => a - b);
-  const top = c.ceil - 0.1 + MT_GR - (loud.length ? loud[Math.floor(loud.length * 0.75)] : -120), hi = Math.min(18, top);
+  const top = c.ceil - 0.1 + MT_GR() - (loud.length ? loud[Math.floor(loud.length * 0.75)] : -120), hi = Math.min(18, top);
   let a = -12, b = Math.max(-12, hi), held = '';
   if (mtLoud(from, b, k) <= c.target) { a = b; held = top < 18 ? 'lim' : 'gain'; }
   else for (let i = 0; i < 14; i++) { const m = (a + b) / 2; if (mtLoud(from, m, k) < c.target) a = m; else b = m; }
@@ -3069,7 +3087,7 @@ function mtGain(g) { st.mst.out = g; if (S.mst) S.mst.f.out._set(g); sendMst(); 
 function mtDone(r) {
   MT.run = null; render();
   const t = tgtTxt(st.mst.target), at = 'Gain ' + dbS(r.g) + ' dB: ' + luNum(r.L) + ' LUFS';
-  toast(!r.held ? at + ', on the ' + t + ' target.' : r.held === 'lim' ? at + '. ' + t + ' would need more than ' + MT_GR + ' dB off every loud beat from the limiter, so Match stops here. More Drive, or taming the loudest drum, gets you closer.' : at + '. Gain is at the end of its range.');
+  toast(!r.held ? at + ', on the ' + t + ' target.' : r.held === 'lim' ? at + '. ' + t + ' would need more than ' + MT_GR() + ' dB off every loud beat, so Match stops here. ' + (st.mst.clip === 'off' ? 'The Clipper, more Drive or taming the loudest drum gets' : 'More Drive or taming the loudest drum gets') + ' you closer.' : at + '. Gain is at the end of its range.');
 }
 // a correction, once 3 s have come out at the new Gain
 function mtStep() {
@@ -3591,7 +3609,7 @@ function lateJoin(d) {
   const now = H.ctx.currentTime, P = SONG.pend, first = P && H.map.timeAt(P.p) > now + 0.1;
   const s = st.arr.secs[secIx(P ? P.id : SONG.id)], p = first ? P.p : nextBarP(0.35);
   if (!s || (!P && p >= SONG.p0 + SONG.bars * 16)) return;   // past the section line: the song brings it in there
-  const w = wantS(s, d); if (w !== -1) songSet(d, w, p);
+  const w = wantP(s, d, p, P ? P.p : SONG.p0); if (w !== -1) songSet(d, w, p);
 }
 // Tell one machine what to do from rack position p. fresh = the transport is starting, nothing plays yet.
 function songSet(d, w, p, fresh) {
@@ -3609,10 +3627,23 @@ function songSet(d, w, p, fresh) {
   } catch (e) { console.error(e); }
   SONG.cur[d.id] = w;
 }
+/* A section's fill (s.fl = { sc, n }): for its last n bars the machines that have a pattern in scene sc play that one; the ones
+   the scene leaves out carry on. The next section then starts on its line as always. */
+const fillP = (s, p0, bars) => (s && s.fl && s.fl.n < bars && st.arr.scenes.some(x => x.id === s.fl.sc) ? p0 + (bars - s.fl.n) * 16 : Infinity);
+function wantP(s, d, p, p0) {   // what d plays at rack position p in section s, which started at p0
+  const w = wantS(s, d); if (p < fillP(s, p0, s.bars) || clipFull(d.id, s.id)) return w;
+  const f = wantOf(st.arr.scenes.find(x => x.id === s.fl.sc), d); return f === -1 ? w : f;
+}
+function songFill(s, now) {
+  const p = fillP(s, SONG.p0, SONG.bars); if (p === Infinity || SONG.fp === p || now < H.map.timeAt(p) - LEAD) return;
+  SONG.fp = p; if (now > H.map.timeAt(p) - 0.1) return;   // switched on too late for this time round
+  for (const d of songMachines()) { const w = wantP(s, d, p, SONG.p0); if (w !== wantS(s, d)) songSet(d, w, p); }
+  render();
+}
 function songBegin(p, fresh) {
   const A = st.arr; A.sel = clamp(A.sel, 0, A.secs.length - 1);
   const s = A.secs[A.sel];
-  Object.assign(SONG, { run: true, id: s.id, k: A.sel, p0: p, bars: s.bars, pend: null, next: null, end: null, cur: {}, log: [{ id: s.id, name: s.name, p, k: effKey(s) }] });
+  Object.assign(SONG, { run: true, id: s.id, k: A.sel, p0: p, bars: s.bars, fp: -1, pend: null, next: null, end: null, cur: {}, log: [{ id: s.id, name: s.name, p, k: effKey(s) }] });
   if (fresh && auWant().has('tempo')) {   // the Tempo lane holds from bar 1 itself, not from the first 16th after it
     const n = valN('tempo', p), v = n == null ? H.bpm : clamp(AUS('tempo').den(n), 40, 240);
     AU.act.set('tempo', { p: 0 });
@@ -3634,7 +3665,7 @@ function songTick(now) {
   }
   let k = secIx(SONG.id);
   const gone = k < 0;
-  if (!gone) { SONG.k = k; SONG.bars = A.secs[k].bars; }
+  if (!gone) { SONG.k = k; SONG.bars = A.secs[k].bars; songFill(A.secs[k], now); }
   let pEnd = SONG.p0 + SONG.bars * 16;
   const tEnd = H.map.timeAt(pEnd);
   if (now < tEnd - LEAD) return;
@@ -3680,7 +3711,7 @@ function songLive(sid, d) {
   if (SONG.pend) { if (SONG.pend.id !== sid || H.map.timeAt(SONG.pend.p) < H.ctx.currentTime + 0.08) return; p = SONG.pend.p; }
   else if (SONG.id === sid) { p = nextBarP(0.35); if (p >= SONG.p0 + SONG.bars * 16) return; }
   else return;
-  songSet(d, wantS(s, d), p);
+  songSet(d, wantP(s, d, p, SONG.pend ? SONG.pend.p : SONG.p0), p);
 }
 // Where a song take will end, while the song still runs (the readout on the Rec node)
 function songEndEst() {
@@ -5823,6 +5854,8 @@ function buildMaster() {
   x.f.out.title = 'Level after glue and tape, into the limiter. Starts at +1 dB, which puts a typical five-machine mix at about −14 LUFS. Match sets it for you. If the limiter reads more than about 3 dB, the mix is being squashed: bring Gain down.';
   x.ceil = seg('Ceiling', [[-1, '−1 dB', 'Peaks stop at −1 dBTP (true peak): safe for streaming'], [-0.3, '−0.3 dB', 'Peaks stop at −0.3 dBTP: a little louder, for club files']], () => c.ceil, v => set('ceil', v));
   x.lim = seg('Peaks', [[true, 'Limit', 'A true-peak look-ahead limiter holds the ceiling: the gain is down before the peak arrives, so loud mixes stay clean (no flat tops, no aliasing). 1.4 ms of look-ahead.'], [false, 'Clip', 'The old soft clip: clean to 3 dB under the ceiling, then rounds the peaks off. Grittier when pushed.']], () => c.lim, v => set('lim', v));
+  x.clip = seg('Clipper', [['off', 'Off', 'Peaks go straight into the limiter'], ['soft', '+2', 'Shaves what goes more than 2 dB over the ceiling, the limiter does the rest: louder drums without pumping'], ['hard', '0', 'Clips at the ceiling, so the limiter hardly moves: the loudest and hardest, for electro and club masters']], () => c.clip, v => set('clip', v));
+  x.clT = el('span', { class: 'grtxt', title: 'How much the clipper shaved off the tallest peak (in the last quarter second)' }, '');
   x.limT = el('span', { class: 'grtxt', title: 'How far the limiter pulled the peaks down (deepest in the last quarter second)' }, '0.0 dB');
   x.mono = seg('Mono lows', [[0, 'Off', 'Lows stay as wide as the machines make them'], [100, '100 Hz', 'Below 100 Hz the mix is mono: tight, centred bass that sums cleanly on club systems'], [150, '150 Hz', 'Below 150 Hz the mix is mono']], () => c.mono, v => set('mono', v));
   x.norm = seg('Takes', [['target', 'To target', 'Each take’s mix.wav is set to the target loudness, never past the ceiling. Stems stay as heard.'], ['heard', 'As heard', 'Takes keep the level you heard']], () => c.norm, v => set('norm', v));
@@ -5844,6 +5877,7 @@ function buildMaster() {
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Speed'), x.speed),
     el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), gap(), el('span', { class: 'lbl', title: 'Limiter gain reduction' }, 'Lim'), x.limT),
     x.f.out,
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl', title: 'Airwindows ClipOnly2 (Chris Johnson, MIT), before the limiter. Adds no latency.' }, 'Clipper'), x.clip, x.clT),
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Ceiling'), x.ceil),
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Peaks'), x.lim),
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Mono lows'), x.mono),
@@ -7650,7 +7684,7 @@ const FZ_TAIL = 64, FZ_AHEAD = 0.4, FZ_MAXMB = 1400;
 function fzRebuild() { FZ.clips = []; for (const id in st.fz) if (st.nodes[id]) for (const c of st.fz[id].clips) FZ.clips.push(c); }
 // what the frozen audio was made from: the sections, what the machine plays in each, their keys, its own clips and the tempo
 const fzKnobs = d => { const pre = 'm:' + d.id + ':k.', L = st.arr.lanes.filter(l => l.k.startsWith(pre)).map(l => [l.k, st.arr.secs.map(s => (s.au && s.au[l.k]) || 0)]), W = st.wires.filter(w => w.k === 'mod' && w.p.startsWith(pre) && w.d).map(w => [w.p, w.d, st.mod[w.a]]); return L.length || W.length ? [[L, W]] : []; };   // nothing when there are none, so older freezes still match
-const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)]), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...fzKnobs(d), ...(swgOf(d) ? [st.swg] : [])]) : ''; };   // the tail: the last stretch rings out into it
+const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)].concat(s.fl && s.fl.n < s.bars ? [s.fl.n, wantOf(A.scenes.find(x => x.id === s.fl.sc), d)] : [])), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...fzKnobs(d), ...(swgOf(d) ? [st.swg] : [])]) : ''; };   // the tail: the last stretch rings out into it
 const fzStale = d => { const z = st.fz[d.id]; return !!(z && z.sig && z.sig !== fzSig(d)); };
 const fzCan = d => !!(d && !d.aud && d.loaded && !d.frozen && st.nodes[d.id]);
 const fzAllIds = () => (st.arr ? DL.filter(d => fzCan(d) && d.adapter && d.c.sync && st.arr.secs.some(s => wantOf(s, d) !== -1)).map(d => d.id) : []);
@@ -8104,13 +8138,14 @@ function buildSong(rows) {
   let bar = 1;
   A.secs.forEach((s, k) => {
     const sc = scById(s.sc), col = SCOL[sc ? sc.col : 0];
+    const fl = s.fl && s.fl.n < s.bars && scById(s.fl.sc) ? ' · fill ' + scById(s.fl.sc).name : '';
     const fo = s.fo ? ' · then ' + (s.fo.to === '*' ? 'any' : s.fo.to === s.id ? 'again' : (A.secs[secIx(s.fo.to)] || { name: '?' }).name) + (s.fo.ch < 100 ? ' ' + s.fo.ch + '%' : '') : '';
     const kk = s.key ? ' · ' + kShort(s.key) : '';
-    const span = el('span', null, plural(s.bars, 'bar') + ' · ' + bar + (s.bars > 1 ? '–' + (bar + s.bars - 1) : '') + kk + fo);
+    const span = el('span', null, plural(s.bars, 'bar') + ' · ' + bar + (s.bars > 1 ? '–' + (bar + s.bars - 1) : '') + kk + fl + fo);
     const grip = el('span', { class: 'grip', title: 'Drag to change the length' });
     const h = el('button', { class: 'sh', type: 'button', style: '--scol:' + col, title: s.name + (sc ? ' · scene ' + sc.name : '') + '. Tap to edit, drag to move, drag the right edge to resize.' },
       el('i', { class: 'sc', 'aria-hidden': 'true' }), el('b', null, s.name || 'Section ' + (k + 1)), span, grip);
-    h._id = s.id; h._span = span; h._bar0 = bar; h._fo = kk + fo;
+    h._id = s.id; h._span = span; h._bar0 = bar; h._fo = kk + fl + fo;
     h.onclick = () => { if (h._drag) { h._drag = false; return; } secMenu(k, h); };
     h.onpointerdown = e => { if (e.target !== grip) headDrag(h, k, e); };
     grip.onpointerdown = e => gripDrag(h, k, e);
@@ -8138,7 +8173,7 @@ function buildSong(rows) {
     TL.append(rh);
     let prev = -1;
     A.secs.forEach((s, k) => {
-      const sc = scById(s.sc), w = wantOf(sc, d), tape = clipFull(d.id, s.id), cont = !tape && w !== -1 && w === prev && k > 0;
+      const sc = scById(s.sc), w = wantOf(sc, d), tape = clipFull(d.id, s.id), cont = !tape && w !== -1 && w === prev && k > 0 && wantP(A.secs[k - 1], d, 1e9, -1e9) === w;
       const c = makeCell(d, inf, ok, sc, w, cont, s.name);
       if (tape) { c.classList.add('taped'); const i = c.querySelector('i') || c.appendChild(el('i')); i.textContent = 'tape'; c.title = 'The tape covers this section, so ' + d.name + ' rests here. Delete the clip to hear it live again.'; }
       if (d.frozen) { c.disabled = true; c.title = d.name + ' is frozen: what it played here is on its tape. Unfreeze it to change this.'; }
@@ -8426,6 +8461,14 @@ function secMenu(k, anchor) {
   for (const v of [25, 50, 75, 100]) { const b = el('button', { type: 'button', 'aria-pressed': String(!!s.fo && s.fo.ch === v), title: v === 100 ? 'Always' : v + '% of the time; otherwise the next section' }, v + '%'); b._v = v; b.onclick = () => { snap(); s.fo.ch = v; for (const c of ch.children) c.setAttribute('aria-pressed', String(c._v === v)); arrChanged(); }; ch.append(b); }
   ch.hidden = !s.fo;
   then.onchange = () => { snap(); s.fo = then.value ? { to: then.value, ch: s.fo ? s.fo.ch : 100 } : null; ch.hidden = !s.fo; for (const c of ch.children) c.setAttribute('aria-pressed', String(!!s.fo && c._v === s.fo.ch)); arrChanged(); };
+  // Fill: the section's last bars play another scene
+  const fs = el('select', { class: 'tsel', 'aria-label': 'Fill at the end of this section', title: 'The last bars play this scene’s patterns. Machines the scene leaves out carry on.' });
+  fs.append(el('option', { value: '' }, 'No fill')); A.scenes.forEach(x => { if (x.id !== s.sc) fs.append(el('option', { value: x.id }, 'Scene · ' + x.name)); });
+  const fn = el('div', { class: 'seg tight', role: 'group', 'aria-label': 'Fill length in bars' });
+  const fSync = () => { fs.value = s.fl ? s.fl.sc : ''; fn.hidden = !s.fl; for (const b of fn.children) { b.setAttribute('aria-pressed', String(!!s.fl && s.fl.n === b._v)); b.disabled = b._v >= s.bars; } };
+  for (const v of [1, 2, 4]) { const b = el('button', { type: 'button', title: 'The last ' + (v === 1 ? 'bar' : v + ' bars') }, plural(v, 'bar')); b._v = v; b.onclick = () => { snap(); s.fl.n = v; fSync(); arrChanged(); }; fn.append(b); }
+  fs.onchange = () => { snap(); if (fs.value) s.fl = { sc: fs.value, n: s.fl ? s.fl.n : 1 }; else delete s.fl; fSync(); arrChanged(); };
+  fSync();
   // Key: the song's (the Clock's), or this section's own; lands on the section's first bar
   const kr = el('select', { class: 'tsel', 'aria-label': 'Section key root' }), ks = el('select', { class: 'tsel', 'aria-label': 'Section key scale' });
   kr.append(el('option', { value: '-1' }, 'Song key · ' + kLabel(st.key.on ? st.key : null)));
@@ -8443,6 +8486,7 @@ function secMenu(k, anchor) {
   kSync();
   PICK.append(el('div', { class: 'prow' }, nm), el('div', { class: 'prow' }, qn),
     el('div', { class: 'prow' }, el('span', { class: 'lbl' }, 'Bars'), seg, el('span', { class: 'msrow' }, dn, out, up)),
+    el('div', { class: 'prow' }, el('span', { class: 'lbl' }, 'Fill'), fs, fn),
     el('div', { class: 'prow' }, el('span', { class: 'lbl' }, 'Then'), then, ch),
     el('div', { class: 'prow' }, el('span', { class: 'lbl' }, 'Key'), kr, ks));
   const acts = el('div', { class: 'pacts' });
@@ -8450,7 +8494,7 @@ function secMenu(k, anchor) {
   if (H.playing && SONG.run && !SONG.end) act('Play next', 'Jump here when the section that plays now ends', () => { SONG.next = s.id; hidePick(); render(); toast(s.name + ' plays next.'); }, false, 'solid');
   else act('Play from here', 'Song mode on, and play from this section', () => { A.sel = k; hidePick(); if (!A.on) setSong(true); arrChanged(); if (!H.playing) { ensureCtx(); play(); } });
   act('Start here', 'Play and Rec start from this section (yellow line)', () => { A.sel = k; hidePick(); arrChanged(); }, A.sel === k);
-  act('Duplicate', 'Copy it right after this one (same scene, same clips)', () => { snap(); const nid = secId(); A.secs.splice(k + 1, 0, Object.assign({ id: nid, name: nextName(s.name), bars: s.bars, sc: s.sc, fo: s.fo ? Object.assign({}, s.fo) : null, key: s.key ? Object.assign({}, s.key) : null }, s.au ? { au: JSON.parse(JSON.stringify(s.au)) } : {})); clipDupSec(s.id, nid); if (A.sel > k) A.sel++; hidePick(); arrChanged(); }, A.secs.length >= 64);
+  act('Duplicate', 'Copy it right after this one (same scene, same clips)', () => { snap(); const nid = secId(); A.secs.splice(k + 1, 0, Object.assign({ id: nid, name: nextName(s.name), bars: s.bars, sc: s.sc, fo: s.fo ? Object.assign({}, s.fo) : null, key: s.key ? Object.assign({}, s.key) : null }, s.fl ? { fl: Object.assign({}, s.fl) } : {}, s.au ? { au: JSON.parse(JSON.stringify(s.au)) } : {})); clipDupSec(s.id, nid); if (A.sel > k) A.sel++; hidePick(); arrChanged(); }, A.secs.length >= 64);
   act('←', 'Swap with the section before', () => moveSec(k, -1), k === 0);
   act('→', 'Swap with the section after', () => moveSec(k, 1), k === A.secs.length - 1);
   act('Delete', 'Remove this section', b => {
@@ -8493,7 +8537,7 @@ function sceneMenu(sc, anchor) {
     snap();
     const gone = new Set(usesOf(sc).map(s => s.id));
     A.scenes.splice(j, 1);
-    A.secs = A.secs.filter(s => !gone.has(s.id)); for (const x of A.secs) if (x.fo && gone.has(x.fo.to)) x.fo = null;
+    A.secs = A.secs.filter(s => !gone.has(s.id)); for (const x of A.secs) { if (x.fo && gone.has(x.fo.to)) x.fo = null; if (x.fl && x.fl.sc === sc.id) delete x.fl; }
     A.sel = clamp(A.sel, 0, Math.max(0, A.secs.length - 1));
     if (!A.secs.length && A.on) setSong(false);
     if (SCN.cur === sc.id) SCN.cur = ''; if (SCN.pend && SCN.pend.id === sc.id) SCN.pend = null;
@@ -8969,7 +9013,7 @@ function renderSlow(now) {
   }
   if (S.mst) {
     const x = S.mst, c = st.mst, on = mstIn();
-    for (const g of [x.tgt, x.ratio, x.atk, x.rel, x.speed, x.ceil, x.norm, x.lim, x.mono]) for (const b of g.children) att(b, 'aria-pressed', b._v === g._get());
+    for (const g of [x.tgt, x.ratio, x.atk, x.rel, x.speed, x.ceil, x.norm, x.lim, x.mono, x.clip]) for (const b of g.children) att(b, 'aria-pressed', b._v === g._get());
     att(x.cOn, 'aria-pressed', c.cOn); txt(x.cOn, c.cOn ? 'On' : 'Off');
     att(x.tOn, 'aria-pressed', c.tOn); txt(x.tOn, c.tOn ? 'On' : 'Off');
     att(x.hpf, 'aria-pressed', c.hpf);
@@ -8983,6 +9027,7 @@ function renderSlow(now) {
       const m = lv.mst, g = m ? m.pk : 0; if (m) m.pk = 0;
       txt(x.grt, g > 0.004 ? '−' + (g * 12).toFixed(1) + ' dB' : '0.0 dB');
       const lg = LU.lg; LU.lg = 0;
+      txt(x.clT, c.clip === 'off' ? '' : LU.cl >= 0.05 ? '−' + LU.cl.toFixed(1) + ' dB' : '0.0 dB'); LU.cl = 0;
       txt(x.limT, !c.lim ? 'off' : lg >= 0.05 ? '−' + lg.toFixed(1) + ' dB' : '0.0 dB'); tog(x.limT, 'warn', c.lim && lg > 3);
     }
     x.match.disabled = !(on && M.ins); txt(x.match, MT.run ? 'Matching…' : 'Match');
