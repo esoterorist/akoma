@@ -235,7 +235,7 @@ function MMD_ENGINE(){
     let Q=null,sqK=0,sqPos=0,sqBase=0,cue=null,nout=false,vis=0,lean=false,sRn=99991;
     const NOUT=[45,50];   // what the lanes send down note wires: GM low tom / high-mid tom
     const sRnd=()=>{sRn^=sRn<<13;sRn^=sRn>>>17;sRn^=sRn<<5;return(sRn>>>0)/4294967296};
-    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=0;sqLF=-1}
+    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqLF=-1}
     let sqLF=-1;/* last step frame: a tempo change between a shuffled step and the next could otherwise put the later step first */
     // rack swing: every second 16th comes late, whatever the pattern's rate (triplet rates keep their own places)
     let rsw=0;const rackSw=p=>{const x=((p%2)+2)%2;return Math.abs(x*2-Math.round(x*2))<1e-6?rsw*(x<=1?x:2-x):0};
@@ -265,7 +265,7 @@ function MMD_ENGINE(){
       case'hit':trig(ev.l,ev.v,{t:ev.t,seq:1});break;
       case'nin':trig(ev.l,ev.v,null,ev.kr);break;
       case'mark':if(E.emit)E.emit({t:'sq',i:ev.i,pat:ev.pi>=0?ev.pi:Q?Q.cur:0/* the pattern the step came from, which a cue may already have replaced */});break;
-      case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;sqInit();seqAhead(fr);break;
+      case'play':run=true;cpos=ev.p+(ev.f>0?Math.max(0,fr-ev.f)/spf:0);if(Q&&ev.pat!=null)Q.cur=clamp(ev.pat|0,0,Q.pats.length-1);cue=null;sqInit();sqBase=ev.s!=null&&Q&&Q.pats[Q.cur]?Math.round((ev.p-ev.s)/(Q.pats[Q.cur].rate||1)):0;seqAhead(fr);break;
       case'stop':run=false;seqKill();if(E.emit)E.emit({t:'sq',i:null,pat:Q?Q.cur:0});break}}
     function noteIn(m){if(m.k!=='on')return;const n=m.n|0,sp=P.split;
       const ls=sp==='A'?[0]:sp==='B'?[1]:sp==='both'?[0,1]:[n<60?0:1];
@@ -277,7 +277,7 @@ function MMD_ENGINE(){
       case'sq':{const c=Q?Q.cur:null;Q=m.Q;if(c!=null&&run&&m.keep)Q.cur=c;break}
       case'cue':if(!Q)break;if(!run){Q.cur=clamp(m.i|0,0,Q.pats.length-1);cue=null}else cue={i:m.i|0,f:m.at!=null?F(m.at):null};break;
       case'nout':nout=!!m.on;break;
-      case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat});break;
+      case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat,s:m.s});break;
       case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
       case'rsw':rsw=clamp(+m.v||0,0,.5);break;
       case'rk':applyRk(m);break;
@@ -671,8 +671,9 @@ if(window.RACK){
     cue(i,t){i=clamp(i|0,0,15);if(!U.playing){S.sq.cur=i;send({t:'cue',i});syncAll();saveSoon();return}U.cue=i;renderPats();send({t:'cue',i,at:t})},
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
-    async start(t0,p,pat){if(!await ensureAudio())return;if(pat!=null){S.sq.cur=clamp(pat|0,0,15);syncAll()}
-      clearTimeout(U.stopT);send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',p:p||0,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;renderPlay();render()},
+    /* since: how many 16ths this pattern has already been running at the start (the song started in the middle of it), so it stands where it does when the song plays from the top */
+    async start(t0,p,pat,since){if(!await ensureAudio())return;if(pat!=null){S.sq.cur=clamp(pat|0,0,15);syncAll()}
+      clearTimeout(U.stopT);send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',p:p||0,s:since,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;renderPlay();render()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});clearTimeout(U.stopT);U.stopT=setTimeout(()=>{U.playing=false;U.sqI=null;renderPlay();markNow()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
       send({t:'stop'});U.playing=false;U.sqI=null;U.cue=null;renderPlay();renderSeq()}
   });

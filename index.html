@@ -3630,7 +3630,7 @@ function songSet(d, w, p, fresh, since) {
     if (w === -1) { if (pl) a.stop(t); }
     else {
       wake(d);
-      const go = () => a.start(t, p, w >= 0 ? w : undefined, since || 0);
+      const go = () => a.start(t, p, w >= 0 ? w : undefined, since || 0, p + (SONG.run ? SONG.off || 0 : 0));   // the last one: where the song itself stands (p counts from Play)
       if (!pl) { if (d.ready) go(); else { const gen = playGen; prep(d).then(() => { if (!H.playing || gen !== playGen) return; if (H.ctx.currentTime < t - 0.03) go(); else if (SONG.run) lateJoin(d); else if (d.ready && SONG.cur[d.id] === w && d.c.sync && !a.playing()) songSet(d, w, nextBarP(0.35)); }); } }   // a song or a scene (scenes run with the song off)
       else if (w >= 0 && a.cue) { const inf = patInfo(d); if (w !== SONG.cur[d.id] || (inf && inf.cur !== w)) a.cue(w, t); }
     }
@@ -3653,7 +3653,7 @@ function songFill(s, now) {
 function songBegin(p, fresh) {
   const A = st.arr; A.sel = clamp(A.sel, 0, A.secs.length - 1);
   const s = A.secs[A.sel];
-  Object.assign(SONG, { run: true, id: s.id, k: A.sel, p0: p, bars: s.bars, fp: -1, pend: null, next: null, end: null, cur: {}, log: [{ id: s.id, name: s.name, p, k: effKey(s) }] });
+  Object.assign(SONG, { run: true, id: s.id, k: A.sel, p0: p, off: fresh ? A.secs.slice(0, A.sel).reduce((n, x) => n + x.bars * 16, 0) - p : 0, bars: s.bars, fp: -1, pend: null, next: null, end: null, cur: {}, log: [{ id: s.id, name: s.name, p, k: effKey(s) }] });
   if (fresh && auWant().has('tempo')) {   // the Tempo lane holds from bar 1 itself, not from the first 16th after it
     const n = valN('tempo', p), v = n == null ? H.bpm : clamp(AUS('tempo').den(n), 40, 240);
     AU.act.set('tempo', { p: 0 });
