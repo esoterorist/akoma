@@ -158,6 +158,7 @@ button.chip:hover{background:var(--faint2)}
 .seg.tight button{padding:0 6px}
 .fxrow{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .port.key:hover,.port.key.ok{background:var(--sig)}
+.kbox:not([hidden]){display:flex;flex-direction:column;gap:7px}
 .keyrow{height:24px;display:flex;align-items:center;gap:8px;min-width:0}
 .keyrow .lbl{color:var(--live);flex:none}
 .keyrow .kt{font:600 10px/1.2 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -882,7 +883,7 @@ const NTT = { tr: 'Transpose', fl: 'Filter', ch: 'Chance', sc: 'Scale', cd: 'Cho
 const ntName = id => { const c = st.nt && st.nt[id]; return (c ? NTT[c.t] : 'Notes') + ' ' + id.slice(2); };
 const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'cmp' ? 'Compressor ' + id.slice(3) : typeOf(id) === 'ade' ? 'Adinkrahene' + (id === 'ade1' ? '' : ' ' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
 // What may connect to what: Clock → machine (sync), machine → bus, Duck or Output, Duck → bus or Output, bus → Output,
-// Output → Rec, or Output → Master → Rec (the Master chain is an insert on the Output: you hear it and Rec takes it). Key wires (k: 'key') run from a machine to a Duck's Key: they listen, they carry no sound.
+// Output → Rec, or Output → Master → Rec (the Master chain is an insert on the Output: you hear it and Rec takes it). Key wires (k: 'key') run from a machine to the Key of a Duck, a Compressor or an EQ: they listen, they carry no sound.
 // Send wires (k: 'snd') run from a machine into a shared effect (and from the Dub Delay into the Reverb). They are not
 // stored: each one is drawn from a send level, so the knob and the wire never disagree.
 // Ducks take machines and effect returns, so a path never meets two Ducks and never loops.
@@ -930,7 +931,7 @@ const plugOf = id => st.wires.find(w => w.a === id && w.k === 'plug');
 function canWire(a, b, k) {
   const ta = typeOf(a), tb = typeOf(b);
   if (!ta || !tb || a === b) return false;
-  if (k === 'key') return ta === 'machine' && (tb === 'duck' || tb === 'cmp');
+  if (k === 'key') return ta === 'machine' && (tb === 'duck' || tb === 'cmp' || tb === 'eq');
   if (k === 'plug') return ta === 'machine' && isThru(b) && !isThru(a);
   if (k === 'mod') return ta === 'mod' && modKeysOf(b).length > 0;
   if (k === 'note') return nOut(a) && nIn(b) && !noteLoops(a, b);
@@ -1034,13 +1035,17 @@ const MOD = { on: new Map(), cur: {}, tp: {}, env: {}, eqOn: {}, wk: {}, gs: {},
    b[3] High (shelf, or a 24 dB/oct low-pass when cut). f in Hz (20–20k, every band sweeps the whole range), g in dB
    (±18), q = bell width, r = resonance of a cut (0–1). sel: the band the Sweep slide moves. out: trim in dB. */
 const EQ_DEF = [[80, 0.7], [400, 0.9], [2500, 0.9], [10000, 0.7]];
-const eqDefaults = () => ({ b: EQ_DEF.map(([f, q], i) => Object.assign({ f, g: 0, q }, i === 0 || i === 3 ? { cut: false, r: 0.15 } : {})), sel: 1, out: 0, on: true });
+// ky, the Key (sidechain; heard only while a machine is wired into Key): each hit moves band b's gain (to: 'g', up to 18 dB) or its
+// frequency ('f', up to 4 octaves; a cut always moves its frequency) by amt (−1…1), back at rel (a Duck's Back), lows: listen to the kick range
+const eqKeyDefaults = () => ({ b: 0, to: 'g', amt: -0.5, rel: 0.51, lows: true });
+const eqDefaults = () => ({ ky: eqKeyDefaults(), b: EQ_DEF.map(([f, q], i) => Object.assign({ f, g: 0, q }, i === 0 || i === 3 ? { cut: false, r: 0.15 } : {})), sel: 1, out: 0, on: true });
 function normEq(e) {
   const d = eqDefaults(); if (!e || typeof e !== 'object') return d;
   const num = (v, a, b, dv) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : dv);
   const b = Array.isArray(e.b) ? e.b : [];
   d.b.forEach((x, i) => { const s = b[i] && typeof b[i] === 'object' ? b[i] : {}; x.f = num(s.f, 20, 20000, x.f); x.g = num(s.g, -18, 18, 0); x.q = num(s.q, 0.3, 12, x.q); if ('cut' in x) { x.cut = !!s.cut; x.r = num(s.r, 0, 1, 0.15); } });
   d.sel = Number.isInteger(e.sel) ? clamp(e.sel, 0, 3) : 1; d.out = num(e.out, -12, 12, 0); d.on = e.on !== false;
+  if (e.ky && typeof e.ky === 'object') { const y = e.ky, k = d.ky; if (Number.isInteger(y.b)) k.b = clamp(y.b, 0, 3); k.to = y.to === 'f' ? 'f' : 'g'; k.amt = num(y.amt, -1, 1, k.amt); k.rel = num(y.rel, 0, 1, k.rel); k.lows = y.lows !== false; }
   return d;
 }
 if (!st.eq || typeof st.eq !== 'object') st.eq = {};
@@ -1853,7 +1858,7 @@ function syncDucks() {
     setDuckSrc(d.ch, dk && DK[dk] && DK[dk].env && !hasWire(d.id, dk, 'key') ? DK[dk].env : null);
   }
   for (const id in FX) { const dk = st.nodes[id] ? duckOf(id) : ''; setDuckSrc(FX[id], dk && DK[dk] && DK[dk].env ? DK[dk].env : null); }
-  syncCmpKeys();
+  syncCmpKeys(); syncEqKeys();
 }
 function setDuckSrc(ch, env) {
   if (ch.dkWant === env) return;
@@ -1927,15 +1932,52 @@ function eqCopy(id) {
   let p = c.in; for (const n of c.n) { p.connect(n); p = n; }
   p.connect(c.wet); c.in.connect(c.dry); c.wet.connect(c.out); c.dry.connect(c.out);
   eqSet(c, 0);   // starts on the node's settings, no ramp
+  eqKeyCopy(c);
   return c;
 }
 const applyEq = id => { const e = EQ[id]; if (e && H.ctx) for (const c of e.copies) eqSet(c, EQ_RAMP); };
+/* An EQ's Key (sidechain): the machines wired into it drive one envelope (the Duck's detector, no look-ahead, so no latency),
+   which moves one band in every channel's copy of the EQ, on top of what the knobs, lanes and mods set. Nothing is built until a key is wired. */
+function eqKeyCopy(c) {
+  const e = EQ[c.id], s = st.eq[c.id]; if (!s) return;
+  const y = s.ky, cut = !!s.b[y.b].cut, f = y.to === 'f' || cut, on = !!(e && e.env && e.keys.size);
+  const ns = [cut ? [1, 2] : [0], [3], [4], cut ? [6, 7] : [5]][y.b], sig = on ? y.b + (f ? 'f' : 'g') + ns.length : '', v = -y.amt * (f ? 4800 : 18), t = H.ctx.currentTime;   // the envelope runs 0 … −1
+  if (c.ks === sig) { if (c.kg && c.kv !== v) { c.kv = v; c.kg.gain.setTargetAtTime(v, t, 0.01); } return; }
+  c.ks = sig;
+  if (c.kg) { const g = c.kg, env = c.ke; c.kg = null; g.gain.setTargetAtTime(0, t, 0.008); setTimeout(() => { try { env.disconnect(g); } catch (x) {} try { g.disconnect(); } catch (x) {} }, 80); }
+  if (!on) return;
+  c.kg = gainNode(0); c.ke = e.env; c.kv = v; c.kg.gain.setTargetAtTime(v, t, 0.008);
+  e.env.connect(c.kg); for (const i of ns) c.kg.connect(f ? c.n[i].detune : c.n[i].gain);
+}
+function sendEqKey(id) {
+  const e = EQ[id], s = st.eq[id]; if (!e || !s) return;
+  if (e.env) e.env.port.postMessage({ c: 'set', mode: 'key', lows: s.ky.lows, q: 4, depth: 1, rel: relMs(s.ky.rel) / 1000, on: true });
+  for (const c of e.copies) eqKeyCopy(c);
+}
+function syncEqKeys() {
+  for (const id in EQ) {
+    const e = EQ[id], want = new Set(); let ch = false;
+    for (const w of st.wires) if (w.k === 'key' && w.b === id && D[w.a] && D[w.a].loaded && D[w.a].ch) want.add(w.a);
+    if (want.size && !e.key) {
+      e.key = gainNode(1);
+      M.duckP.then(() => {
+        if (EQ[id] !== e) return;
+        e.env = new AudioWorkletNode(H.ctx, 'ant-duck', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+        e.key.connect(e.env); sendEqKey(id);
+      }).catch(x => console.error(x));
+    }
+    for (const m of e.keys) if (!want.has(m)) { try { D[m].ch.pan.disconnect(e.key); } catch (x) {} e.keys.delete(m); ch = true; }
+    for (const m of want) if (!e.keys.has(m)) { D[m].ch.pan.connect(e.key); e.keys.add(m); ch = true; }
+    if (ch) sendEqKey(id);
+  }
+}
 const insReg = id => (typeOf(id) === 'sat' ? SAT[id] : typeOf(id) === 'ade' ? ADE[id] : typeOf(id) === 'cmp' ? CMP[id] : EQ[id]);
 function dropChain(ch) {
   try { ch.head.disconnect(); ch.tail.disconnect(); } catch (e) {}
   for (const c of ch.copies) {
     const e = insReg(c.id); if (e) e.copies.delete(c);
     if (c.sat || c.ade || c.cmp) { c.dead = true; try { c.in.disconnect(); c.out.disconnect(); if (c.wk) { if (c.cmp && CMP[c.id]) { try { CMP[c.id].key.disconnect(c.wk); } catch (x) {} } c.wk.disconnect(); c.wk.port.onmessage = null; c.wk.port.close(); } } catch (e) {} continue; }
+    if (c.kg) { try { c.ke.disconnect(c.kg); c.kg.disconnect(); } catch (x) {} c.kg = null; }
     try { c.in.disconnect(); c.n.forEach(n => n.disconnect()); c.wet.disconnect(); c.dry.disconnect(); c.out.disconnect(); } catch (e) {}
   }
 }
@@ -1971,7 +2013,7 @@ function syncEqs() {
 function makeEq(id) {
   if (!H.ctx || EQ[id]) return;
   if (!st.eq[id]) st.eq[id] = eqDefaults();
-  const ctx = H.ctx, e = EQ[id] = { in: gainNode(1), xf: gainNode(0), an: ctx.createAnalyser(), sp: ctx.createAnalyser(), dest: undefined, copies: new Set() };
+  const ctx = H.ctx, e = EQ[id] = { in: gainNode(1), xf: gainNode(0), an: ctx.createAnalyser(), sp: ctx.createAnalyser(), dest: undefined, copies: new Set(), keys: new Set(), key: null, env: null };
   e.an.fftSize = 1024; e.sp.fftSize = 4096; e.sp.smoothingTimeConstant = 0.7; e.sp.minDecibels = -110; e.sp.maxDecibels = 0;
   e.in.connect(e.xf); e.in.connect(e.an); e.in.connect(e.sp);
   reroute(e, destNode(id));
@@ -1981,7 +2023,8 @@ function dropEq(id) {
   delete EQ[id];
   syncEqs();   // every channel that went through it crossfades onto a chain without it
   reroute(e, null);
-  setTimeout(() => { try { e.in.disconnect(); } catch (x) {} }, 120);
+  for (const m of e.keys) { const d = D[m]; if (d && d.ch) try { d.ch.pan.disconnect(e.key); } catch (x) {} }
+  setTimeout(() => { try { e.in.disconnect(); if (e.env) { e.key.disconnect(); e.env.disconnect(); e.env.port.close(); } } catch (x) {} }, 120);
 }
 
 /* ---------- Saturator: Ableton-style waveshaping saturator, as an insert node ----------
@@ -5253,7 +5296,7 @@ function eqUi(id) {
   for (const bt of x.bands.children) att(bt, 'aria-pressed', bt._v === i);
   att(x.on, 'aria-pressed', c.on); txt(x.on, c.on ? 'On' : 'Off');
 }
-function eqChanged(id, slow) { eqTouch(id); applyEq(id); eqUi(id); drawEq(id); save(); if (slow) render(); }
+function eqChanged(id, slow) { eqTouch(id); applyEq(id); if (EQ[id]) for (const k of EQ[id].copies) eqKeyCopy(k); eqUi(id); drawEq(id); save(); if (slow) render(); }
 function eqFlat(id) {
   const c = st.eq[id]; if (!c) return;
   c.b.forEach(b => { b.g = 0; if ('cut' in b) b.cut = false; }); c.out = 0;
@@ -5338,13 +5381,26 @@ function buildEq(id) {
   x.on = el('button', { class: 'ms', type: 'button', title: 'Bypass: hear it without the EQ, settings kept' }, 'On'); x.on.onclick = () => { c.on = !c.on; eqChanged(id, true); };
   const fl = el('button', { class: 'ms', type: 'button', title: 'Every band back to 0 dB, cuts off. The frequencies stay.' }, 'Flat'); fl.onclick = () => eqFlat(id);
   x.state = el('div', { class: 'state x' }, '');
-  const body = el('div', { class: 'nb' }, x.view, x.bands, x.sweep, x.fG, x.fQ,
+  // the Key: which band each hit moves, what and how far. The controls show once a machine is wired in.
+  const y = c.ky, kSet = (k, v) => { y[k] = v; sendEqKey(id); save(); render(); };
+  const kSeg = (label, opts, get, on) => { const g = el('div', { class: 'seg', role: 'group', 'aria-label': label }); for (const [v, l, t] of opts) { const b = el('button', { type: 'button', title: t || '' }, l); b._v = v; b.onclick = () => on(v); g.append(b); } g._get = get; return g; };
+  x.kt = el('span', { class: 'kt' }, '—');
+  x.kB = kSeg('Band the key moves', BANDN.map((l, i) => [i, String(i + 1), l + ': each hit moves this band']), () => y.b, v => kSet('b', v));
+  x.kT = kSeg('What it moves', [['g', 'Gain', 'Each hit lifts or dips the band'], ['f', 'Freq', 'Each hit sweeps the band’s frequency, like an envelope on a filter. A Cut always moves its frequency.']], () => (y.to === 'f' || c.b[y.b].cut ? 'f' : 'g'), v => { if (v === 'g' && c.b[y.b].cut) toast('A Cut has no gain to move: set the band to Shelf first.'); kSet('to', v); });
+  x.kL = kSeg('Listen to', [[true, 'Kick', 'Listens to the lows only, so hats and snares don’t trigger it'], [false, 'All', 'Listens to the whole key']], () => y.lows, v => kSet('lows', v));
+  const kTxt = v => (Math.abs(v) < 0.005 ? 'off' : (v > 0 ? '+' : '−') + (y.to === 'f' || c.b[y.b].cut ? (Math.abs(v) * 4).toFixed(1) + ' oct' : (Math.abs(v) * 18).toFixed(1) + ' dB'));
+  x.kA = fader('eqka-' + id, 'Amount', y.amt, -1, 1, 0.01, kTxt, v => kSet('amt', v), -0.5);
+  x.kR = fader('eqkr-' + id, 'Back', y.rel, 0, 1, 0.01, msTxt, v => kSet('rel', v), 0.51);
+  x.kA._txt = () => { const o = x.kA.querySelector('output'); txt(o, kTxt(y.amt)); };
+  x.kbox = el('div', { class: 'kbox x', hidden: true },
+    el('div', { class: 'optrow' }, el('span', { class: 'lbl' }, 'Moves'), x.kB, x.kT), el('div', { class: 'optrow' }, el('span', { class: 'lbl' }, 'Listen'), x.kL), x.kA, x.kR);
+  const body = el('div', { class: 'nb' }, el('div', { class: 'keyrow' }, el('span', { class: 'lbl' }, 'Key'), x.kt), x.kbox, x.view, x.bands, x.sweep, x.fG, x.fQ,
     el('div', { class: 'eqmode x' }, el('span', { class: 'lbl' }, 'Shape'), x.shape, x.bell),
     el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), x.meter, el('span'), el('span')), x.fO,
     el('div', { class: 'msrow' }, x.on, fl), x.state);
   EQP[id] = c.b.map(b => [b.f, b.g]);
   x.root = shell(id, nameOf(id), '4 bands · Sweep', body,
-    [port(id, 'in', 'aud', 'In: machines, effect returns, Ducks, buses or another EQ'), port(id, 'out', 'aud', 'Out: to Output, a bus or another EQ')]);
+    [port(id, 'in', 'aud', 'In: machines, effect returns, Ducks, buses or another EQ'), port(id, 'in', 'key', 'Key: wire a machine here (a kick) and each of its hits moves one band (sidechain)'), port(id, 'out', 'aud', 'Out: to Output, a bus or another EQ')]);
   eqUi(id); drawEq(id);
   return x.root;
 }
@@ -5915,6 +5971,7 @@ function connect(a, b, k) {
     graphChanged();
     if (st.duck[b] && st.duck[b].mode !== 'key') { st.duck[b].mode = 'key'; sendDuck(b); }
     if (duckOf(a) === b) toast(D[a].name + ' is this Duck’s key and goes through it: it stays unducked.');
+    if (typeOf(b) === 'eq') toast('Each hit of ' + nameOf(a) + ' now moves a band of ' + nameOf(b) + '. Pick the band and how far under Key.');
     if (typeOf(b) === 'cmp') toast(nameOf(b) + ' now listens to ' + nameOf(a) + ' (sidechain).');
     return;
   }
@@ -5959,7 +6016,7 @@ function applyGraph() {
   for (const id in FX) if (st.nodes[id]) reroute(FX[id], destNode(id));
   for (const d of DL) if (d.ch && d.loaded) reroute(d.ch, destNode(d.id));
   plugSync();
-  syncDucks(); syncEqs(); tellAll();
+  syncDucks(); syncEqs(); syncEqKeys(); tellAll();
   if (st.nodes.mst) makeMst();
   setInsert(mstIn());
 }
@@ -6188,6 +6245,7 @@ function removeNode1(id, ty) {
   if (ty === 'eq') {
     // an EQ taken out hands what went into it on to where it was going (a bus can't feed a bus: that goes to Output)
     const to = []; for (const a of eIns) { const b = eOut && canWire(a, eOut.b) ? eOut.b : 'out'; st.wires.push({ a, b }); to.push(b); }
+    st.wires = st.wires.filter(w => !(w.k === 'key' && w.b === id));
     delete st.eq[id];
     dropEq(id);
     toast(nameOf(id) + ' removed.' + (eIns.length ? ' What went into it goes straight to ' + [...new Set(to)].map(nameOf).join(' and ') + '.' : ''));
@@ -6498,7 +6556,7 @@ CV.addEventListener('contextmenu', e => {
     return;
   }
   const [wx, wy] = toWorld(sx, sy), w = hitWire(wx, wy);
-  if (w) { setSel({ wire: w }); showMenu(sx, sy, w.k === 'key' ? 'Key wire' : w.k === 'snd' ? 'Send' : 'Wire', [{ label: 'Remove wire', meta: w.k === 'key' ? (typeOf(w.b) === 'cmp' ? 'The Compressor listens to its own sound again' : 'The Duck stops listening to it') : w.k === 'snd' ? (w.b === 'verb' && D[w.a] && D[w.a].irv ? 'Back to its own reverb · send off' : 'Turns the send off') : 'Delete', on: () => removeWire(w) }]); return; }
+  if (w) { setSel({ wire: w }); showMenu(sx, sy, w.k === 'key' ? 'Key wire' : w.k === 'snd' ? 'Send' : 'Wire', [{ label: 'Remove wire', meta: w.k === 'key' ? (typeOf(w.b) === 'cmp' ? 'The Compressor listens to its own sound again' : typeOf(w.b) === 'eq' ? 'The EQ’s band stays still again' : 'The Duck stops listening to it') : w.k === 'snd' ? (w.b === 'verb' && D[w.a] && D[w.a].irv ? 'Back to its own reverb · send off' : 'Turns the send off') : 'Delete', on: () => removeWire(w) }]); return; }
   showAdd(sx, sy, true);
 });
 
@@ -8844,6 +8902,11 @@ function renderSlow(now) {
     if (!c.on) t = 'Bypassed · ' + t;
     txt(x.state, t); tog(x.state, 'warn', !!ins.length && !onAir(id));
     cls(x.led, 'led' + (lv[id] && lv[id].v > 0.05 ? ' on' : ''));
+    const keys = st.wires.filter(v => v.k === 'key' && v.b === id).map(v => nameOf(v.a));
+    txt(x.kt, keys.length ? keys.join(' + ') : 'wire a machine here to move a band');
+    if (x.kbox.hidden !== !keys.length) { x.kbox.hidden = !keys.length; if (NODES[id]) NODES[id].h = NODES[id].el.offsetHeight; }
+    for (const g of [x.kB, x.kT, x.kL]) for (const b of g.children) att(b, 'aria-pressed', b._v === g._get());
+    x.kA._txt();
     drawEq(id);
   }
   for (const id in st.nodes) {
