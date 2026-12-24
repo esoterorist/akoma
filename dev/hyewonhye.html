@@ -1301,8 +1301,8 @@ function colorFilter(ctx,v){
 function pushVoice(G,part,v){ const a = G.voices[part]; a.push(v); while(a.length > 6){ const o = a.shift(); o.kill(G.ctx.currentTime); } }
 function cleanVoices(G,part,t){ const a = G.voices[part]; for(let i=a.length-1;i>=0;i--) if(a[i].end < t) a.splice(i,1); }
 
-function trigDrum(G,part,t,snd,vel,acc,bendSemis=0){
-  if(G.remote) return G.remote.drum(part,t,snd,vel,acc,bendSemis);
+function trigDrum(G,part,t,snd,vel,acc,bendSemis=0,lk){
+  if(G.remote) return G.remote.drum(part,t,snd,vel,acc,bendSemis,lk);
   const ctx = G.ctx, W = DRUM_WAVES[clamp(snd.wave|0,0,DRUM_WAVES.length-1)];
   cleanVoices(G,part,t);
   const ch = CHOKE[part];
@@ -1318,7 +1318,7 @@ function trigDrum(G,part,t,snd,vel,acc,bendSemis=0){
   const m = modSource(ctx,t,r.end,snd,G.bpm);
   if(m){ const dest = MOD_DEST_DRUM[snd.modDest|0];
     if(dest==='PITCH') modTo(ctx,m,2400,r.det); else if(dest==='LEVEL') modTo(ctx,m,1,[am.gain]); else modTo(ctx,m,1,[pan.pan]); }
-  const v = {end:r.end, kill(at){ try{ vg.gain.cancelScheduledValues(at); vg.gain.setTargetAtTime(0,at,.004); }catch(e){} this.end = Math.min(this.end,at+.03); }};
+  const v = {end:r.end, st:t, pan, pv:[pan.pan.value], lk:lk||{}, kill(at){ try{ vg.gain.cancelScheduledValues(at); vg.gain.setTargetAtTime(0,at,.004); }catch(e){} this.end = Math.min(this.end,at+.03); }};
   pushVoice(G,part,v);
   if(ctx.reap) ctx.reap(v,pan);
   if(G.live) setTimeout(()=>{ try{ pan.disconnect(); }catch(e){} }, (r.end-ctx.currentTime+.3)*1000);
@@ -1424,6 +1424,7 @@ function trigSynth(G,part,t,dur,note,snd,o={}){
     else if(dest==='AMP') modTo(ctx,m,1,[am.gain]); else modTo(ctx,m,1,[pan.pan]); }
   const stopAll = at=>{ for(const s of srcs) try{ s.stop(Math.max(at,t+.001)); }catch(e){} };
   const v = {end, det:O.det, detBase:O.det.map(p=>p.value), amp,
+    st:t, ft, fl, fv:fl.map(b=>b.frequency.value), qv:fl.map(b=>b.Q.value), lv, vv:[lv.gain.value], lk:o.lk||{}, sm:o.smooth||{},   // for the rack's lanes (HWN_CORE.auto)
     kill(at){ try{ amp.gain.cancelScheduledValues(at); amp.gain.setTargetAtTime(0,at,.005); }catch(e){} this.end = Math.min(this.end,at+.04); stopAll(at+.05); },
     release(at){ try{ amp.gain.cancelScheduledValues(at); amp.gain.setTargetAtTime(0,at,rel); }catch(e){} this.end = at+rel*5; stopAll(this.end+.02); if(G.live) setTimeout(()=>{ try{ pan.disconnect(); }catch(e){} }, (this.end-ctx.currentTime+.2)*1000); }
   };
@@ -1584,21 +1585,55 @@ function routePart(G,i,sel){
 /* ---------- the worklet ----------
    outputs: 0 = main (stereo), 1–4 = what goes into the page's ConvolverNodes (1 = Wash, 2–4 = effect units 1–3 when REVERB)
    inputs:  0–3 = those rooms coming back (one block late through the page's zero delay: the page trims 128 frames off each IR) */
+const AFX = ['e1','e2','mix'], APART = PART_LABEL.slice(0,14).map((l,i)=>(isDrum(i)?'d':'s')+l.toLowerCase()), ALEAD = .03;   // the effects and the valve glide with a 30 ms time constant: read that much ahead, a ramp is on time
 const HWN_CORE = {
+  /* knobs the rack plays while a sound rings (see RackAuto in rack-client.js): cutoff, resonance and level of the synths, pan of the
+     drums, the effect units and the valve. The rest a hit takes when it starts, and the page reads the lane at the hit's own time.
+     A step's motion keeps its knob for that note (v.lk), an effect's motion for that step. */
+  auMake(P, G, op) {
+    P.G = G; P.aB = {}; P.fb = op.fx.map(f=>Object.assign({},f)); P.fl = [0,0,0]; P.fq = [[],[],[]]; P.fs = [{},{},{}]; P.fan = [0,0,0]; P.mb = {tube:op.master.tube, vol:op.master.vol}; P.ms = {}; P.man = false;
+    P.au = typeof RackAuto==='function' ? new RackAuto(k=>P.aB[k],()=>{}) : null;
+  },
+  auFx(P, f) { let b = 0; for (let k = 0; k < 3; k++) if (P.au.m.has('fx'+(f+1)+'.'+AFX[k])) b |= 1<<k; return b; },
+  // an effect's settings from the hand or its motion, with the lanes laid over them
+  over(P, f, v, lk, F, out) { Object.assign(out,v); const an = HWN_CORE.auFx(P,f) & ~lk; for (let k = 0; k < 3; k++) if (an>>k&1) out[AFX[k]] = P.au.at('fx'+(f+1)+'.'+AFX[k],F); return out; },
+  // once per 128-frame block, before it is made: every value slides to where its lane is at the end of the block
+  auto(P, G, F) {
+    const au = P.au, ctx = G.ctx, sr = ctx.sampleRate, e = F+128, t0 = F/sr, t1 = e/sr, L = e+Math.round(ALEAD*sr), again = !((F>>7)&7);
+    au.tick(F);
+    const go = (p,a,i,v)=>{ if(a[i]===v) return; p.setValueAtTime(a[i],t0); p.linearRampToValueAtTime(v,t1); a[i] = v; };
+    for (let i = 0; i < 14; i++) {
+      const A = G.voices[i]; if (!A.length) continue;
+      if (isDrum(i)) { const p = au.at(APART[i]+'.pan',e); if (p!==undefined) for (const v of A) if (v.end>t0 && v.st<t1 && v.lk.pan==null) go(v.pan.pan,v.pv,0,clamp(MAP.pan(p),-1,1)); continue; }
+      const c = au.at(APART[i]+'.cut',e), q = au.at(APART[i]+'.res',e), l = au.at(APART[i]+'.lvl',e); if (c===undefined && q===undefined && l===undefined) continue;
+      for (const v of A) { if (!(v.end>t0 && v.st<t1)) continue;
+        if (c!==undefined && v.lk.cutoff==null && v.sm.cutoff==null) { const f = MAP.cutoff(c); go(v.fl[0].frequency,v.fv,0,clamp(f,20,20000)); if (v.fl[1]) go(v.fl[1].frequency,v.fv,1,clamp(v.ft==='BPF+'?f*2.5:f,20,20000)); }
+        if (q!==undefined && v.lk.reso==null) { const r = MAP.reso(q); go(v.fl[0].Q,v.qv,0,v.ft==='LPF 24'?r*.75:v.ft==='BPF'?.7+r*.5:v.ft==='BPF+'?.5+r*.3:r); }
+        if (l!==undefined && v.lk.level==null && v.sm.level==null) go(v.lv.gain,v.vv,0,MAP.level(l)); }
+    }
+    for (let f = 0; f < 3; f++) {
+      const an = HWN_CORE.auFx(P,f), was = P.fan[f]; P.fan[f] = an; if (!an && !was) continue;
+      const Q = P.fq[f], s = P.fs[f], a = s.e1, b = s.e2, c = s.mix; let nw = an!==was || again;
+      while (Q.length && (Q[0].t<t1 || !an)) { const m = Q.shift(); P.fb[f] = m.v; P.fl[f] = m.lk; nw = true; if (!an && m.t>=t1) G.fx[f].set(m.v,m.t,G.bpm); }
+      HWN_CORE.over(P,f,P.fb[f],P.fl[f],L,s); if (nw || s.e1!==a || s.e2!==b || s.mix!==c) G.fx[f].set(s,t0,G.bpm);
+    }
+    const tb = au.at('tube',L); if (tb!==undefined || P.man) { P.man = tb!==undefined; const s = P.ms, a = s.tube; s.vol = P.mb.vol; s.tube = P.man?tb:P.mb.tube; if (s.tube!==a || again || !P.man) setMaster(G,s,t0); }
+  },
   // one message from the page into the graph G (also used for an offline bounce, where every message comes in processorOptions)
   apply(P, G, m) {
     const ctx = G.ctx;
     switch (m.c) {
-      case 'drum': ctx.vb = true; ctx.vmin = Infinity; try { trigDrum(G, m.i, m.t, m.snd, m.vel, m.acc, m.bend || 0); } finally { ctx.vb = false; } return;
+      case 'drum': ctx.vb = true; ctx.vmin = Infinity; try { trigDrum(G, m.i, m.t, m.snd, m.vel, m.acc, m.bend || 0, m.lk); } finally { ctx.vb = false; } return;
       case 'syn': { ctx.vb = true; ctx.vmin = Infinity; let v; try { v = trigSynth(G, m.i, m.t, m.dur, m.note, m.snd, m.o || {}); } finally { ctx.vb = false; } if (m.id) P.vid.set(m.id, v); return; }
       case 'rel': { const v = P.vid.get(m.id); if (v) { P.vid.delete(m.id); v.release ? v.release(m.t) : v.kill(m.t); } return; }
       case 'stopSyn': for (let i = 0; i < NPARTS; i++) for (const v of G.voices[i]) if (v.end > m.t && isSynth(i)) v.release ? v.release(m.t) : v.kill(m.t); return;
       case 'panic': for (let i = 0; i < NPARTS; i++) { for (const v of G.voices[i]) v.kill(m.t); G.voices[i].length = 0; } return;
       case 'bend': { const t = ctx.currentTime; for (const v of G.voices[m.i]) if (v.det && v.end > t) v.det.forEach((d, k) => { d.setTargetAtTime(v.detBase[k] + m.s * 100, t, m.tc); }); return; }
-      case 'fxTypes': setFxTypes(G, m.fx); return;
-      case 'fxSet': if (G.fx[m.f]) G.fx[m.f].set(m.v, m.t, m.bpm); return;
+      case 'au': if (P.au) { for (const k in m.B) { P.aB[k] = m.B[k]; P.au.own(k, m.B[k]); } P.au.put(m.L, ctx.F, ctx.sampleRate); } return;
+      case 'fxTypes': if (P.fb) { P.fb = m.fx; P.fl = [0, 0, 0]; if (P.au && P.au.m.size) { setFxTypes(G, m.fx.map((v, f) => HWN_CORE.over(P, f, v, 0, ctx.F, {}))); return; } } setFxTypes(G, m.fx); return;
+      case 'fxSet': if (P.au && P.fan[m.f]) { P.fq[m.f].push({ t: m.t, v: m.v, lk: m.lk | 0 }); return; } if (P.fb) P.fb[m.f] = m.v; if (G.fx[m.f]) G.fx[m.f].set(m.v, m.t, m.bpm); return;
       case 'route': routePart(G, m.i, m.sel); return;
-      case 'master': setMaster(G, m.m, m.t); return;
+      case 'master': if (P.mb) P.mb = m.m; if (P.man) return; setMaster(G, m.m, m.t); return;
       case 'bpm': G.bpm = m.v; return;
       case 'p': { const p = G[m.n] && G[m.n][m.p]; if (p && p[m.m]) p[m.m].apply(p, m.a); return; }
       case 'wave': ctx.extWaves.set(m.key, m.w); return;
@@ -1618,7 +1653,7 @@ if (typeof registerProcessor === 'function') {
       if (op.ext) for (const k in op.ext) ctx.extWaves.set(k, op.ext[k]);
       ctx.F = currentFrame;
       this.vid = new Map(); this.on = [false, false, false, false]; this.loudF = [0, 0, 0, 0];
-      this.G = buildGraph(ctx, { fx: op.fx, master: op.master, live: false });
+      this.G = buildGraph(ctx, { fx: op.fx, master: op.master, live: false }); HWN_CORE.auMake(this, this.G, op);
       if (op.cmds) for (const m of op.cmds) HWN_CORE.apply(this, this.G, m);
       this.rets = [0, 1, 2, 3].map(() => ({ L: null, R: null, z: true }));
       this.port.onmessage = e => { ctx.F = currentFrame; const d = e.data; if (Array.isArray(d)) { for (const m of d) HWN_CORE.apply(this, this.G, m); } else HWN_CORE.apply(this, this.G, d); };
@@ -1631,6 +1666,7 @@ if (typeof registerProcessor === 'function') {
         if (i && i.length) { R.L = i[0]; R.R = i[1] || i[0]; let z = true; for (let j = 0; j < 128; j++) if (R.L[j] !== 0 || R.R[j] !== 0) { z = false; break; } R.z = z; } else R.z = true;
         r.ret = R;
       }
+      if (this.au && (this.au.m.size || this.man || this.fan[0] || this.fan[1] || this.fan[2])) { ctx.F = F; HWN_CORE.auto(this, this.G, F); }
       const d = ctx.render(F), o = outs[0];
       if (!d.z && o && o.length) { o[0].set(d.o[0]); if (o[1]) o[1].set(d.ch > 1 ? d.o[1] : d.o[0]); }
       for (let k = 0; k < 4; k++) {
@@ -1664,7 +1700,7 @@ if (typeof module !== 'undefined') module.exports = { HWN_EMU, HWN_CORE, buildGr
    impulse responses lose their first 128 frames. A room is only fed while something rings through it.
    Without AudioWorklet the old node graph is built instead and G drives it directly.
    ============================================================ */
-const HWN_SRC = document.getElementById('hwn-core').textContent;
+const HWN_SRC = (window.RACK&&RACK.autoSrc||'')+document.getElementById('hwn-core').textContent;
 const HMODS = new WeakMap();
 function hwnModule(ctx){
   if(!ctx.audioWorklet) return Promise.resolve(false);
@@ -1695,7 +1731,7 @@ class RemoteG{
     this.q = []; this.ext = {}; this.sent = new Set(); this.vid = 0; this._bpm = 120; this.lean = !!opt.lean;
     this.fx0 = clone(opt.fx); this.m0 = Object.assign({},opt.master);
     this.fxv = this.fx0.map(f=>Object.assign({},f)); this.routes = new Array(NPARTS).fill(-2);
-    this.fx = [0,1,2].map(f=>({set:(v,t,bpm)=>this.fxSet(f,v,t,bpm)}));
+    this.fx = [0,1,2].map(f=>({set:(v,t,bpm,lk)=>this.fxSet(f,v,t,bpm,lk)}));
     this.voices = Array.from({length:NPARTS},()=>[]);   // the core keeps the real ones; kept so old code that counts voices finds a list
     const pp = (n,p)=>({ [p]: ['setValueAtTime','setTargetAtTime','linearRampToValueAtTime','exponentialRampToValueAtTime','cancelScheduledValues'].reduce((o,m)=>{ o[m] = (...a)=>{ this.post({c:'p',n,p,m,a}); if(n==='washSend'&&m==='setTargetAtTime'&&a[0]>0) this.feed(0,8); return o; }; return o; },{}) });
     this.washSend = Object.assign(pp('washSend','gain'),{connect:()=>this.feed(0,8), disconnect(){}});
@@ -1775,15 +1811,15 @@ class RemoteG{
     if(this.n || this.off) this.ext[k[0]] = w;
     if(this.n || !this.off) this.post({c:'wave', key:k[0], w});
   }
-  drum(part,t,snd,vel,acc,bend){
-    this.post({c:'drum', i:part, t, snd:Object.assign({},snd), vel, acc, bend});
+  drum(part,t,snd,vel,acc,bend,lk){
+    this.post({c:'drum', i:part, t, snd:autoSnd(this,part,t,Object.assign({},snd),lk), vel, acc, bend, lk});
     if(!this.off){ this.feedFor(part); if(window.RACK&&RACK.note) RACK.note(); }
     return {end:t, kill(){}};
   }
   syn(part,t,dur,note,snd,o){
-    this.needWave(snd);
+    snd = autoSnd(this,part,t,Object.assign({},snd),o&&o.lk); this.needWave(snd);
     const id = dur==null ? ++this.vid : 0;
-    this.post({c:'syn', i:part, t, dur, note, snd:Object.assign({},snd), o:Object.assign({},o), id});
+    this.post({c:'syn', i:part, t, dur, note, snd, o:Object.assign({},o), id});
     if(!this.off){ this.feedFor(part); if(window.RACK&&RACK.note) RACK.note(); }
     const self = this;
     return {id, end:dur==null ? t+30 : t+dur, release(at){ if(id) self.post({c:'rel', id, t:at}); }, kill(at){ if(id) self.post({c:'rel', id, t:at}); }};
@@ -1794,10 +1830,10 @@ class RemoteG{
     fx.forEach((f,i)=>{ if(FX_TYPES[f.type]==='REVERB') this.setRoom(i+1,irKey(f)); });
     this.post({c:'fxTypes', fx:clone(fx)});
   }
-  fxSet(f,v,t,bpm){
+  fxSet(f,v,t,bpm,lk){
     this.fxv[f] = Object.assign({},v);
     if(FX_TYPES[v.type]==='REVERB') this.setRoom(f+1,irKey(v));
-    this.post({c:'fxSet', f, v:Object.assign({},v), t, bpm});
+    this.post({c:'fxSet', f, v:Object.assign({},v), t, bpm, lk});
   }
   master(m,t){ this.post({c:'master', m:{tube:m.tube, vol:m.vol}, t}); }
   setLean(on){ on = !!on; if(on===this.lean) return; this.lean = on; this.post({c:'lean', on}); }
@@ -1967,7 +2003,7 @@ class Seq{
     // routing + fx (+ fx motion)
     for(let f=0;f<3;f++){
       const m = p.fxm && p.fxm[f], has = m && Object.keys(m).length;
-      if(has){ const v = Object.assign({}, p.fx[f], m[n]||{}); G.fx[f].set(v,tt,G.bpm); }
+      if(has){ const v = Object.assign({}, p.fx[f], m[n]||{}); const q = m[n]; G.fx[f].set(v,tt,G.bpm,q?(q.e1!=null?1:0)|(q.e2!=null?2:0)|(q.mix!=null?4:0):0); }
     }
     for(let i=0;i<14;i++) routePart(G,i,kit[i].fx|0);
     const fill = !!pf.fill;
@@ -1991,13 +2027,13 @@ class Seq{
       const sub = d/rolls;
       const bend = pf.brake ? -Math.min(24,(this.brake-1)*6) : 0;
       if(isDrum(i)){
-        for(let r=0;r<rolls;r++) trigDrum(G,i,tt+r*sub,snd,vel*(1-r*.18/rolls),accAmt,bend);
+        for(let r=0;r<rolls;r++) trigDrum(G,i,tt+r*sub,snd,vel*(1-r*.18/rolls),accAmt,bend,st.locks);
       } else {
         const gate = (st.gate==null?1:st.gate);
         let smooth = null;
         if(p.smooth){ const nx = tr.steps[(idx+1)%L]; if(nx && nx.locks && (nx.locks.cutoff!=null || nx.locks.level!=null)) smooth = {cutoff:nx.locks.cutoff, level:nx.locks.level, at:tt+d*Math.min(gate,1)}; }
         const note = st.note==null?48:st.note;
-        for(let r=0;r<rolls;r++) trigSynth(G,i,tt+r*sub,(rolls>1?sub*.8:d*gate*.98),note,snd,{vel:vel*(1-r*.15/rolls),acc:accAmt,smooth,bend});
+        for(let r=0;r<rolls;r++) trigSynth(G,i,tt+r*sub,(rolls>1?sub*.8:d*gate*.98),note,snd,{vel:vel*(1-r*.15/rolls),acc:accAmt,smooth,bend,lk:st.locks});
       }
       if(this.onTrig) this.onTrig(i,tt,st);
     }
@@ -2133,8 +2169,16 @@ const h = (tag,cls,html)=>{ const e = document.createElement(tag); if(cls) e.cla
 const signed = x => (x>0?'+':'')+x;
 const pct = v => Math.round(v*100);
 const bipTxt = v => signed(Math.round((v-.5)*200));
-const hzTxt = f => f>=1000 ? (f/1000).toFixed(f>=10000?1:2)+'k' : Math.round(f)+'';
-const msTxt = s => s>=1 ? s.toFixed(2)+'s' : Math.round(s*1000)+'ms';
+const hzTxt = f => f>=1000 ? (f/1000).toFixed(f>=10000?1:2)+' kHz' : Math.round(f)+' Hz';
+const msTxt = s => s>=1 ? s.toFixed(2)+' s' : Math.round(s*1000)+' ms';
+const dbTxt = g => g>1e-4 ? (g>1.0001?'+':'')+(20*Math.log10(g)).toFixed(1)+' dB' : '-∞ dB';
+const lfoTxt = f => f.toFixed(f<10?2:1)+' Hz';
+/* the effect knobs in the units makeFx plays them at (the ones not here are a share: %) */
+const FXU = {
+  REVERB:{e1:v=>msTxt(.4+Math.round(v*12)/12*6.5)}, CHORUS:{e1:v=>lfoTxt(.05*2**(v*7.5)), e2:v=>'±'+(.5+v*8).toFixed(1)+' ms'}, FLANGER:{e1:v=>lfoTxt(.05*2**(v*7.5))},
+  PHASER:{e1:v=>lfoTxt(.04*2**(v*8)), e2:v=>'±'+(2+v*26).toFixed(1)+' st'}, DISTORT:{e1:v=>dbTxt(1+v*v*40), e2:v=>hzTxt(600*2**(v*5))},
+  DECIMATOR:{e1:v=>Math.round(14-v*12)+' bit', e2:v=>hzTxt(500*2**(v*5.2))}, 'RING MOD':{e1:v=>hzTxt(20*2**(v*8)), e2:v=>hzTxt(500*2**(v*5.2))},
+  'AUTO FILTER':{e1:v=>hzTxt(60*2**(v*8)), e2:v=>lfoTxt(.05*2**(v*8)), mix:v=>'±'+(v*36).toFixed(1)+' st'}, COMPRESSOR:{e1:v=>(-4-v*44).toFixed(1)+' dB', e2:v=>msTxt(.03+v*.9)}};
 const BANKS = 'ABCD';
 const patLabel = i => BANKS[Math.floor(i/16)]+String(i%16+1).padStart(2,'0');
 const partName = i => i===ACC ? 'ACCENT' : isDrum(i) ? 'DRUM '+PART_LABEL[i] : 'SYNTH '+PART_LABEL[i];
@@ -2172,6 +2216,23 @@ function applyProject(o){
 }
 function load(){ try{ const raw = localStorage.getItem(STORE); if(raw) applyProject(JSON.parse(raw)); }catch(e){} }
 
+/* ---------- the rack's lanes and mods on this machine's own knobs (see RackAuto in rack-client.js) ----------
+   Hits are scheduled ahead from here: PA answers what a knob is at a hit's own time. What keeps moving while a sound rings (synth
+   cutoff, resonance and level, drum pan, the effects, the valve) the engine plays from the same ops (HWN_CORE.auto).
+   AS = where the rack is holding a knob, for the panel to draw. */
+const AKD = {pit:'pitch',col:'color',dec:'decay',lvl:'level',pan:'pan'}, AKS = {edit:'edit',pit:'pitch',cut:'cutoff',res:'reso',eg:'egInt',dec:'decay',drv:'drive',dep:'modDepth',lvl:'level'};
+const AKR = [AKD,AKS].map(o=>Object.fromEntries(Object.entries(o).map(([a,b])=>[b,a]))), AS = {};
+const akey = (i,key)=>{ const a = i<14 && AKR[isDrum(i)?0:1][key]; return a ? APART[i]+'.'+a : null; };   // this part's knob → its key in the rack
+function handV(k){ if(k==='tube') return S.master.tube; const j = k.indexOf('.'), a = k.slice(0,j), b = k.slice(j+1); if(a.startsWith('fx')) return pat().fx[a[2]-1][b]; const i = APART.indexOf(a); return editKit()[i][(isDrum(i)?AKD:AKS)[b]]; }
+// a lane starts with a hold and an 8 ms ramp to its value: a hit on that very frame takes the value itself, not where the ramp set off
+const autoHit=(L,sr)=>L.map((o,i)=>{const p=L[i-1];return p&&p[0]===o[0]&&p[3]&1&&o[1]!=null&&!(o[3]&1)&&o[1]-p[1]<=.01*sr?[o[0],p[1],o[2],o[3]]:o});
+const PA = window.RACK && window.RackAuto ? new RackAuto(handV,()=>{}) : null;
+const autoTick = ()=>{ if(PA && PA.m.size) PA.tick(AC.currentTime*AC.sampleRate); };
+function autoSnd(g,part,t,snd,lk){ if(!PA || !PA.m.size || g.off || part>13) return snd; const K = isDrum(part)?AKD:AKS; for(const a in K) if(!(lk && lk[K[a]]!=null)){ const v = PA.at(APART[part]+'.'+a,t*AC.sampleRate); if(v!==undefined) snd[K[a]] = v; } return snd; }
+function autoSend(L){ if(!PA || !G) return; const sr = AC.sampleRate, now = AC.currentTime*sr; PA.tick(now); PA.put(autoHit(L,sr),now,sr);
+  const E = L.filter(o=>/\.(cut|res|e1|e2|mix)$|^s\d\.lvl$|\.pan$|^tube$/.test(o[0])); if(!E.length || G.old) return; const B = {}; for(const o of E) B[o[0]] = handV(o[0]); G.post({c:'au', L:E, B}); }
+function handOn(k){ if(!k) return; delete AS[k]; if(PA) PA.own(k,handV(k)); if(window.RACK && RACK.knob) RACK.knob(k); }
+
 /* ---------- audio ---------- */
 function editKit(){ return S.kitLock ? S.lockKit : pat().sounds; }
 function isMuted(i){ if(S.solos.some(Boolean)) return !S.solos[i] && i!==ACC; return S.mutes[i]; }
@@ -2197,7 +2258,7 @@ function ensureAudio(){
   seq.onTrig = (i,t,st)=>{ VQ.push({t, k:'trig', i}); midiNote(i,t,st); };
   seq.onSwitch = (np,t)=>{
     S.pi = np; S.bank = Math.floor(np/16); if(!tLock()) S.bpm = S.patterns[np].bpm;
-    held = null; applyFx(); retime(); VQ.push({t, k:'switch', pi:np});
+    held = null; if(PA) PA.reload(); applyFx(); retime(); VQ.push({t, k:'switch', pi:np});
   };
   setInterval(tick,20);
   AC.resume();
@@ -2206,7 +2267,7 @@ function routeAll(){ if(!G) return; const k = editKit(); for(let i=0;i<14;i++) r
 function retime(){ if(!G) return; G.bpm = S.bpm; const t = AC.currentTime; for(let f=0;f<3;f++) G.fx[f].set(pat().fx[f],t,S.bpm); if(S.perf.echo) G.echo.delayTime.setValueAtTime(.75*60/S.bpm,t); }
 function applyFx(){ if(!G) return; setFxTypes(G,pat().fx); routeAll(); }
 function tick(){
-  if(!AC) return;
+  if(!AC) return; autoTick();
   const horizon = AC.currentTime+(window.RACK ? Math.max(LOOK[S.buffer],.15) : LOOK[S.buffer]);
   if(S.playing){
     seq.run(RKS.stopAt!=null ? Math.min(horizon,RKS.stopAt-.002) : horizon);
@@ -2337,15 +2398,15 @@ function refreshAll(){ for(const K of KNOBS) refreshKnob(K); }
 /* part sound parameters */
 const SP = {
   wave:{l:'WAVE', list:()=>DRUM_WAVE_NAMES},
-  pitch:{l:'PITCH', bip:1, def:.5, fmt:(v,i)=> isDrum(i) ? signed(+MAP.dPitch(v).toFixed(1)) : signed(MAP.sPitch(v))},
+  pitch:{l:'PITCH', bip:1, def:.5, fmt:(v,i)=> isDrum(i) ? signed(+MAP.dPitch(v).toFixed(1))+' st' : signed(MAP.sPitch(v))+' st'},
   color:{l:'COLOR', bip:1, def:.5, fmt:v=> v<.48 ? 'LP '+hzTxt(380*Math.pow(2,v/.48*5.7)) : v>.52 ? 'HP '+hzTxt(20*Math.pow(2,(v-.52)/.48*6.6)) : 'FLAT'},
-  decay:{l:'DECAY', def:.5, fmt:(v,i)=> isDrum(i) ? '×'+MAP.dDecay(v).toFixed(2) : msTxt(MAP.decay(v))},
+  decay:{l:'DECAY', def:.5, fmt:(v,i,s)=>{ if(!isDrum(i)) return msTxt(MAP.decay(v)); const a = DRUM_WAVES[s.wave|0].a; return msTxt((a.dec||Math.max(a.td,a.nd))*MAP.dDecay(v)); }},
   modType:{l:'MOD TYPE', list:()=>MOD_TYPES},
   modDest:{l:'MOD DEST', list:i=> isDrum(i) ? MOD_DEST_DRUM : MOD_DEST_SYN},
   modSync:{l:'BPM SYNC', list:()=>['FREE','SYNC']},
-  modSpeed:{l:'SPEED', def:.5, fmt:(v,i,s)=> s.modSync ? SYNC_DIV[clamp(Math.floor(v*SYNC_DIV.length),0,SYNC_DIV.length-1)][1] : (.08*Math.pow(2,v*9.5)).toFixed(2)+'Hz'},
+  modSpeed:{l:'SPEED', def:.5, fmt:(v,i,s)=> s.modSync ? SYNC_DIV[clamp(Math.floor(v*SYNC_DIV.length),0,SYNC_DIV.length-1)][1] : (.08*Math.pow(2,v*9.5)).toFixed(2)+' Hz'},
   modDepth:{l:'DEPTH', bip:1, def:.5, fmt:bipTxt},
-  level:{l:'LEVEL', def:.75, fmt:pct}, pan:{l:'PAN', bip:1, def:.5, fmt:v=>{ const x = Math.round((v-.5)*128); return x===0?'C':x<0?'L'+(-x):'R'+x; }},
+  level:{l:'LEVEL', def:.75, fmt:v=>dbTxt(MAP.level(v))}, pan:{l:'PAN', bip:1, def:.5, fmt:v=>{ const x = Math.round((v-.5)*128); return x===0?'C':x<0?'L'+(-x):'R'+x; }},
   fx:{l:'FX SELECT', list:()=>['THRU','FX 1','FX 2','FX 3'], nolock:1},
   osc:{l:'OSC TYPE', list:()=>OSC_TYPES},
   edit:{l:(i,s)=>'OSC '+OSC_EDIT[s.osc|0], def:0, fmt:(v,i,s)=> OSC_TYPES[s.osc|0]==='CHORD' ? CHORDS[clamp(Math.floor(v*CHORDS.length),0,CHORDS.length-1)][0] : pct(v)},
@@ -2353,9 +2414,9 @@ const SP = {
   ftype:{l:'FILTER', list:()=>FILTERS},
   cutoff:{l:'CUTOFF', def:.55, fmt:v=>hzTxt(MAP.cutoff(v))},
   reso:{l:'RESONANCE', def:.2, fmt:pct},
-  egInt:{l:'EG INT', bip:1, def:.7, fmt:bipTxt},
+  egInt:{l:'EG INT', bip:1, def:.7, fmt:v=>signed(Math.round(MAP.egInt(v)/100))+' st'},
   ampMode:{l:'AMP EG', list:()=>AMP_MODES},
-  drive:{l:'DRIVE', def:0, fmt:pct},
+  drive:{l:'DRIVE', def:0, fmt:v=>v>.03 ? dbTxt(1+v*4) : 'OFF'},
   amount:{l:'ACCENT', def:.55, fmt:pct},
 };
 const GROUPS_D = [['WAVE',['wave','pitch','color']],['MODULATION',['modType','modDest','modSync','modSpeed','modDepth']],['AMP · OUT',['decay','level','pan','fx']]];
@@ -2364,10 +2425,10 @@ const GROUPS_A = [['ACCENT',['amount']]];
 
 function heldStep(i){ return held!=null ? pat().tracks[i].steps[held] : null; }
 function partSpec(i,key){
-  const d = SP[key];
-  const cur = ()=>{ const st = heldStep(i); const base = editKit()[i]; return st && st.locks && st.locks[key]!=null ? st.locks[key] : base[key]; };
+  const d = SP[key], rk = akey(i,key);
+  const cur = ()=>{ const st = heldStep(i); const base = editKit()[i]; return st && st.locks && st.locks[key]!=null ? st.locks[key] : rk && AS[rk]!=null ? AS[rk] : base[key]; };
   return {
-    key, bip:d.bip, def:d.def,
+    key, rk, bip:d.bip, def:d.def,
     list: d.list ? ()=>d.list(i) : null,
     label: ()=> typeof d.l==='function' ? d.l(i,editKit()[i]) : d.l,
     get: cur,
@@ -2377,7 +2438,7 @@ function partSpec(i,key){
     set: v=>{
       if(!d.nolock && held!=null){ const st = pat().tracks[i].steps[held]; st.locks = st.locks||{}; st.locks[key] = v; stepsDirty = true; renderRibSoon(); }
       else if(!d.nolock && S.rec && S.playing && AC){ const sa = stepAt(AC.currentTime); if(sa){ const ix = trackIdx(i,sa.total), st = pat().tracks[i].steps[ix]; st.locks = st.locks||{}; st.locks[key] = v; motionWritingUntil = performance.now()+600; stepsDirty = true; } }
-      else { editKit()[i][key] = v; if(key==='fx' && G) routePart(G,i,v); }
+      else { editKit()[i][key] = v; if(key==='fx' && G) routePart(G,i,v); handOn(rk); }
       if(key==='osc') refreshAll();
       markDirty();
     }
@@ -2388,25 +2449,28 @@ function partSpec(i,key){
 function fxSpec(f,key){
   const list = key==='type' ? ()=>FX_TYPES : null;
   const lab = ()=>{ const t = FX_TYPES[pat().fx[f].type]; return key==='type' ? 'FX '+(f+1)+' TYPE' : FX_LABELS[t][['e1','e2','mix'].indexOf(key)]; };
-  return { key, list, label:lab, def:key==='type'?null:.5,
-    get:()=>pat().fx[f][key],
+  const rk = key==='type' ? null : 'fx'+(f+1)+'.'+key;
+  return { key, rk, list, label:lab, def:key==='type'?null:.5,
+    get:()=>rk && AS[rk]!=null ? AS[rk] : pat().fx[f][key],
     end:()=>{ if(key==='type') deckDirty = true; },
     fmt:v=>{ if(key==='type') return FX_TYPES[v]; const fx = pat().fx[f], T = FX_TYPES[fx.type];
       if(key==='e1' && fx.sync && FX_TIMED[T]===1) return FX_SYNC[clamp(Math.floor(v*FX_SYNC.length),0,FX_SYNC.length-1)][1];
       if(key==='e2' && fx.sync && FX_TIMED[T]===2) return SYNC_DIV[clamp(Math.floor(v*SYNC_DIV.length),0,SYNC_DIV.length-1)][1];
       if(key==='e1' && FX_TIMED[T]===1) return msTxt(.02+v*v*1.4);
-      return pct(v); },
+      const u = FXU[T]; return u && u[key] ? u[key](v) : pct(v)+'%'; },
     begin: commit,
     set:v=>{
-      const p = pat();
-      if(key!=='type' && S.rec && S.playing && AC){ const sa = stepAt(AC.currentTime); if(sa){ const n = ((sa.n%p.len)+p.len)%p.len; p.fxm[f][n] = Object.assign(p.fxm[f][n]||{}, {[key]:v}); motionWritingUntil = performance.now()+600; } }
+      const p = pat(); let mot = false;
+      if(key!=='type' && S.rec && S.playing && AC){ const sa = stepAt(AC.currentTime); if(sa){ const n = ((sa.n%p.len)+p.len)%p.len; p.fxm[f][n] = Object.assign(p.fxm[f][n]||{}, {[key]:v}); motionWritingUntil = performance.now()+600; mot = true; } }
       else p.fx[f][key] = v;
       if(G){ if(key==='type'){ setFxTypes(G,p.fx); refreshAll(); } else G.fx[f].set(Object.assign({},p.fx[f],{[key]:v}),AC.currentTime,S.bpm); }
+      if(!mot) handOn(rk);
       markDirty();
     }
   };
 }
 function simpleSpec(o){ return Object.assign({bip:0, list:null, begin:commit, locked:()=>false}, o, {label:typeof o.label==='function'?o.label:()=>o.label}); }
+const tubeTxt = v=>dbTxt(1+v*v*5.5);
 function masterSpecs(){
   const p = pat(), tr = ()=>pat().tracks[S.part];
   const TL = [0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,24,32,48,64];
@@ -2422,8 +2486,8 @@ function masterSpecs(){
       simpleSpec({label:'MOTION', list:()=>['TRIG HOLD','SMOOTH'], get:()=>pat().smooth|0, fmt:v=>['TRIG HOLD','SMOOTH'][v], set:v=>{ pat().smooth = v; markDirty(); }}),
     ]],
     ['VALVE FORCE',[
-      simpleSpec({label:'TUBE GAIN', def:.35, begin:null, get:()=>S.master.tube, fmt:pct, set:v=>{ S.master.tube = v; if(G) setMaster(G,S.master,AC.currentTime); markDirty(); }}),
-      simpleSpec({label:'VOLUME', def:.78, begin:null, get:()=>S.master.vol, fmt:pct, set:v=>{ S.master.vol = v; if(G) setMaster(G,S.master,AC.currentTime); markDirty(); }}),
+      simpleSpec({label:'TUBE GAIN', def:.35, begin:null, rk:'tube', get:()=>AS.tube!=null?AS.tube:S.master.tube, fmt:tubeTxt, set:v=>{ S.master.tube = v; if(G) setMaster(G,S.master,AC.currentTime); handOn('tube'); markDirty(); }}),
+      simpleSpec({label:'VOLUME', def:.78, begin:null, get:()=>S.master.vol, fmt:v=>dbTxt(v*v*1.1), set:v=>{ S.master.vol = v; if(G) setMaster(G,S.master,AC.currentTime); markDirty(); }}),
       simpleSpec({label:'ACCENT', def:.55, get:()=>editKit()[ACC].amount, fmt:pct, set:v=>{ editKit()[ACC].amount = v; markDirty(); }}),
     ]]
   ];
@@ -2711,7 +2775,7 @@ function keyDown(k,e){
   if(m==='keys'){
     const i = S.part; if(i===ACC) return;
     const t = AC.currentTime, kit = editKit()[i];
-    if(isDrum(i)){ const semis = k-4, snd = Object.assign({},kit,{pitch:clamp(kit.pitch+semis/24,0,1)}); trigDrum(G,i,t,snd,1,0); flashUntil[i] = performance.now()+90;
+    if(isDrum(i)){ const semis = k-4, snd = Object.assign({},kit,{pitch:clamp(kit.pitch+semis/24,0,1)}); trigDrum(G,i,t,snd,1,0,0,{pitch:1}); flashUntil[i] = performance.now()+90;
       if(S.rec && S.playing) recStep(i,t,{locks:{pitch:snd.pitch}});
       else if(S.rec){ writeEntry(i,{locks:{pitch:snd.pitch}}); }
       return; }
@@ -2893,7 +2957,7 @@ function arpNote(t,dur){
   offs.forEach((o,k)=>{
     const note = nOf(deg+o);
     if(isSynth(part)) trigSynth(G,part,t,dur*.62,note,kit,{vel:.9,poly:k>0});
-    else if(isDrum(part)) trigDrum(G,part,t,Object.assign({},kit,{pitch:clamp(kit.pitch+(note-base-12)/24,0,1)}),.9,0);
+    else if(isDrum(part)) trigDrum(G,part,t,Object.assign({},kit,{pitch:clamp(kit.pitch+(note-base-12)/24,0,1)}),.9,0,0,{pitch:1});
     if(k===0 && S.rec && S.playing && CLOCK && dur >= CLOCK.dur*.99){
       const sa = stepAt(t); if(sa){ const ix = trackIdx(part,sa.total), st = pat().tracks[part].steps[ix]; st.on = 1; if(isSynth(part)){ st.note = note; st.gate = Math.min(1,dur/CLOCK.dur*.62); } else st.locks = Object.assign(st.locks||{},{pitch:clamp(kit.pitch+(note-base-12)/24,0,1)}); stepsDirty = true; markDirty(); }
     }
@@ -2917,7 +2981,7 @@ function renderEdit(r){
   if(isSynth(i)){
     const n = st.note==null?48:st.note, rr = row('NOTE');
     rr.append(chip('−12',false,()=>set('note',clamp(n-12,12,108))),chip('−',false,()=>set('note',clamp(n-1,12,108))),h('span','val',noteName(n)),chip('+',false,()=>set('note',clamp(n+1,12,108))),chip('+12',false,()=>set('note',clamp(n+12,12,108))),
-      chip('PLAY',false,()=>{ ensureAudio(); trigSynth(G,i,AC.currentTime,.25,n,Object.assign({},editKit()[i],st.locks||{}),{vel:1}); }));
+      chip('PLAY',false,()=>{ ensureAudio(); trigSynth(G,i,AC.currentTime,.25,n,Object.assign({},editKit()[i],st.locks||{}),{vel:1,lk:st.locks}); }));
     const gr = row('GATE'); const g = st.gate==null?1:st.gate;
     GATES.forEach(x=>gr.appendChild(chip(x===16?'TIE':x===.25?'¼':x===.5?'½':x===.75?'¾':x===1.5?'1½':String(x),g===x,()=>set('gate',x),'num')));
   }
@@ -3159,7 +3223,16 @@ if(window.RACK){
   // Before the worklet is up (or with the old graph as fallback) the old figures apply.
   const latency = ()=> G ? G.latency() : ((RACK.lean&&RACK.lean()) ? 0 : HWN_LAT);
   if(RACK.onLean) RACK.onLean(on=>{ if(G) G.setLean(on); });
+  /* the knobs automation lanes and mod nodes can play: five a drum, nine a synth, three an effect unit, and the valve */
+  const KN = [], KT = {}, kn = (k,name,grp,fmt)=>{ const x = {k,name,grp,fmt,get:()=>clamp(handV(k),0,1)}; KN.push(x); KT[k] = x; };
+  for(let i=0;i<14;i++){ const K = isDrum(i)?AKD:AKS; for(const a in K){ const d = SP[K[a]]; kn(APART[i]+'.'+a, K[a]==='edit'?'Osc edit':K[a]==='modDepth'?'Mod depth':d.l[0]+d.l.slice(1).toLowerCase(), (isDrum(i)?'Drum ':'Synth ')+PART_LABEL[i], v=>String(d.fmt(v,i,editKit()[i]))); } }
+  for(let f=0;f<3;f++) ['e1','e2','mix'].forEach((a,j)=>kn('fx'+(f+1)+'.'+a, ['Edit 1','Edit 2','Mix'][j], 'Effect '+(f+1), v=>String(fxSpec(f,a).fmt(v))));
+  kn('tube','Tube gain','Valve Force',tubeTxt);
   RACK.register({
+    knobs:KN, autoSend,
+    // the look-ahead of tick(), a late timer, and how far past its grid a step's hits can reach (swing, rolls)
+    get autoAhead(){ return Math.max(LOOK[S.buffer],.15)+.03+(S.playing ? Math.min(1,60/S.bpm*BEATS[pat().beat|0][1]) : 0); },
+    autoShow(k,n){ if(n==null) delete AS[k]; else AS[k] = n; for(const K of KNOBS) if(K.spec.rk===k) refreshKnob(K); },
     prepare(){ ensureAudio(); return Promise.resolve(); },
     playing: ()=> !!S.playing,
     latency,
