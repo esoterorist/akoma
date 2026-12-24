@@ -339,6 +339,7 @@ function create(sr){
      the rings) is faded out in 6 ms and wiped, then the effects come back on whatever is still coming in. Holds stay on. */
   let fl=0,fg=1,fw=false;const FL_DN=Math.round(.006*sr),FL_ALL=Math.round(.03*sr);
   function wipeAll(){for(const s of slots){for(const k in s.inst){const p=s.inst[k];p.clr();p.cold=true}s.quiet=1e9}}
+  let au=null;const held=k=>!!au&&au.m.size>0&&au.m.has(k);   // held(k): the rack is playing this knob
   function motion(dt){
     if(!mo.on||mo.mode===0)return;const s=slots[mo.slot];
     if(mo.mode===1){mo.px+=mo.vx*dt;mo.py+=mo.vy*dt;
@@ -352,7 +353,7 @@ function create(sr){
       else if(mo.shape===2){mo.px=ph}
       else{const st=Math.floor(pos/(mo.len/8));if(st!==mo.ph){mo.ph=st;mo.px=.06+.88*rnd();mo.py=.06+.88*rnd()}}}
     else if(mo.mode===3&&mo.tab){let ph=(pos-mo.tp)/mo.tl;ph-=Math.floor(ph);const i=Math.min(255,Math.floor(ph*256));mo.px=mo.tab.x[i];mo.py=mo.tab.y[i];mo.gate=mo.tab.t[i]>0}
-    s.x=mo.px;s.y=mo.py}
+    if(!held(AKX[mo.slot]))s.x=mo.px;if(!held(AKY[mo.slot]))s.y=mo.py}
   /* ---------------- voice ---------------- */
   let seed=22222;const rnd=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)/4294967296};
   const V={on:1,pitch:45,mL:.6,dL:.7,nz:.55,div:[1,.5,0,.3,0,0],cut:.45,res:.7,long:1,l1r:.3,l1d:.2,l2r:.45,l2d:.3,drone:0,
@@ -396,16 +397,25 @@ function create(sr){
     vs.f.fix();vs.ga.fix();vs.gb.fix();
     vs.ea=ea;vs.eb=eb;vs.sa=sa;vs.sb=sb;vs.pa=pa;vs.pb=pb;vs.oa=oa;vs.ob=ob;vs.nph=nph;vs.om=om;
     if(!playing&&!vs.gate&&sa<1e-4&&sb<1e-4&&ea<1e-4&&eb<1e-4&&om===0)vs.idle=true}
+  /* knobs the rack plays (see RackAuto in rack-client.js): "A.x" "A.y" "A.d" "A.hold" = a slot's position, depth and Hold, "v.cut" = a voice knob,
+     "v.n4" = the noise divider ÷4, "in" and "rel". While the rack plays a slot's X or Y, the slot's own motion leaves that one alone */
+  const AKX=['A.x','B.x','C.x'],AKY=['A.y','B.y','C.y'],AKD=['A.d','B.d','C.d'],AKH=['A.hold','B.hold','C.hold'],AKN=['v.n1','v.n2','v.n4','v.n8','v.n16','v.n32'],AK=new Map();
+  for(let i=0;i<3;i++){const s=slots[i];AK.set(AKX[i],[()=>s.x,v=>{s.x=v}]);AK.set(AKY[i],[()=>s.y,v=>{s.y=v}]);AK.set(AKD[i],[()=>s.depth,v=>{s.depth=v}]);AK.set(AKH[i],[()=>s.hold?1:0,v=>{s.hold=!!v}])}
+  for(const k in V)if(k!=='div')AK.set('v.'+k,[()=>V[k],v=>{V[k]=v}]);
+  AKN.forEach((k,j)=>AK.set(k,[()=>V.div[j],v=>{V.div[j]=v}]));AK.set('in',[()=>inG,v=>{inG=v}]);AK.set('rel',[()=>relT,v=>{relT=v}]);
+  au=e.au=typeof RackAuto==='function'?new RackAuto(k=>{const a=AK.get(k);return a&&a[0]()},(k,v)=>AK.get(k)[1](v)):null;
+  const own=(k,v)=>!!au&&au.own(k,v);
   /* ---------------- messages ---------------- */
   const F=t=>Math.round(t*sr)+lu;
   function applyRk(m){if(m.off){rk=false;tq.length=0;return}rk=true;spf=m.spf;tq.length=0;if(m.q)for(const s of m.q)tq.push({f:Math.round(s.f)+lu,spf:s.spf})}
   e.msg=m=>{switch(m.t){
     case'all':Object.assign(V,m.V);V.div=m.V.div.slice();for(let i=0;i<3;i++){const s=slots[i],c=m.slots[i];s.hold=!!c.hold;s.depth=c.depth;s.x=c.x;s.y=c.y;setProg(s,c.prog)}
-      relT=m.rel;padFx=m.padFx;padSyn=m.padSyn;inG=m.inG;outG=m.outG;mo.fr=m.fr;mo.shape=m.shape;mo.len=m.olen;if(!rk)spf=sr*60/m.bpm/4;if(m.sc)sc=m.sc;break;
-    case'v':if(m.k==='div')V.div[m.i]=m.v;else V[m.k]=m.v;if(m.k==='drone'||m.k==='on')vs.idle=false;break;
-    case'g':if(m.k==='rel')relT=m.v;else if(m.k==='inG')inG=m.v;else if(m.k==='outG')outG=m.v;else if(m.k==='padFx')padFx=m.v;else if(m.k==='padSyn'){padSyn=m.v;if(!m.v)vs.gate=0}else if(m.k==='fr')mo.fr=m.v;else if(m.k==='shape')mo.shape=m.v;else if(m.k==='olen')mo.len=m.v;break;
-    case'slot':{const s=slots[m.i];if(m.prog!=null)setProg(s,m.prog);if(m.hold!=null)s.hold=m.hold;if(m.depth!=null)s.depth=m.depth;break}
-    case'pad':{const s=slots[m.i];if(m.x!=null){s.x=m.x;s.y=m.y;if(mo.mode===1&&mo.slot===m.i&&m.d!==0){mo.px=m.x;mo.py=m.y}if(mo.mode===2&&mo.slot===m.i)mo.py=m.y}
+      relT=m.rel;padFx=m.padFx;padSyn=m.padSyn;inG=m.inG;outG=m.outG;mo.fr=m.fr;mo.shape=m.shape;mo.len=m.olen;if(!rk)spf=sr*60/m.bpm/4;if(m.sc)sc=m.sc;if(au&&au.m.size){au.reload();au.tick(e.frame)}break;
+    case'au':if(au)au.put(m.L,e.frame,sr);break;/* a machine others play through gets these as heard, line-up included: they are this engine's own frames */
+    case'v':if(own(m.k==='div'?AKN[m.i]:'v.'+m.k,m.v))break;if(m.k==='div')V.div[m.i]=m.v;else V[m.k]=m.v;if(m.k==='drone'||m.k==='on')vs.idle=false;break;
+    case'g':if(own(m.k==='inG'?'in':m.k,m.v))break;if(m.k==='rel')relT=m.v;else if(m.k==='inG')inG=m.v;else if(m.k==='outG')outG=m.v;else if(m.k==='padFx')padFx=m.v;else if(m.k==='padSyn'){padSyn=m.v;if(!m.v)vs.gate=0}else if(m.k==='fr')mo.fr=m.v;else if(m.k==='shape')mo.shape=m.v;else if(m.k==='olen')mo.len=m.v;break;
+    case'slot':{const s=slots[m.i];if(m.prog!=null)setProg(s,m.prog);if(m.hold!=null&&!own(AKH[m.i],m.hold?1:0))s.hold=m.hold;if(m.depth!=null&&!own(AKD[m.i],m.depth))s.depth=m.depth;break}
+    case'pad':{const s=slots[m.i];if(m.x!=null){if(!own(AKX[m.i],m.x))s.x=m.x;if(!own(AKY[m.i],m.y))s.y=m.y;if(mo.mode===1&&mo.slot===m.i&&m.d!==0){mo.px=m.x;mo.py=m.y}if(mo.mode===2&&mo.slot===m.i)mo.py=m.y}
       if(m.d===1){s.touch=true;if(mo.mode===1&&mo.slot===m.i){mo.on=true;mo.vx=mo.vy=0}}else if(m.d===0)s.touch=false;
       if(padSyn){if(m.x!=null){vs.py=m.y;const n=sc.ivs.length,nt=deg(V.pitch,Math.round((m.x-.5)*2*n));vs.noteA=nt;vs.noteB=nt}
         if(m.d===1){vs.gate=1;vs.gv=1;ping(2,1)}else if(m.d===0)vs.gate=0}
@@ -434,7 +444,7 @@ function create(sr){
   let vis=false,rep=0,pkO=0,pkI=0,inQuiet=0;
   e.process=(iL,iR,oL,oR,n)=>{
     let frame=e.frame;
-    for(let i0=0;i0<n;i0+=CH){const i1=Math.min(n,i0+CH),cn=i1-i0;
+    for(let i0=0;i0<n;i0+=CH){const i1=Math.min(n,i0+CH),cn=i1-i0,aut=!!au&&au.m.size>0;if(aut)au.tick(frame+i0);
       events(frame+i0);
       const p0=pos;pos+=cn/spf;C.pos=p0;C.spf=spf;
       if(playing&&V.on)clock(p0,pos);
@@ -451,7 +461,7 @@ function create(sr){
       fg=f1;const df=(f1-f0)/cn;
       for(let si=0;si<3;si++){const s=slots[si],pr=s.cur;if(!pr)continue;
         const mv=mo.on&&mo.mode>0&&mo.slot===si,eng=(s.touch&&padFx)||s.hold||(mv&&(mo.mode!==3||mo.gate||s.hold));
-        s.xs+=(s.x-s.xs)*.06;s.ys+=(s.y-s.ys)*.06;
+        s.xs+=(s.x-s.xs)*(aut&&au.m.has(AKX[si])?.25:.06);s.ys+=(s.y-s.ys)*(aut&&au.m.has(AKY[si])?.25:.06);   // a played X or Y already moves smoothly: follow it closely
         const g0=s.g,g1=eng?Math.min(1,g0+cn/(.004*sr)):Math.max(0,g0-cn/(Math.max(.004,relT)*sr));s.g=g1;
         if(fl>0&&f0===0&&f1===0)continue;   /* mid-flush, wet side fully down: no program runs, so nothing reads or refills a ring while it is being wiped */
         if(g0===0&&g1===0){
@@ -512,7 +522,7 @@ function status(t){$('#status').textContent=t||''}
 const scNow=()=>U.rackKey||{root:S.root,ivs:SCALES[S.scale]};
 
 /* ---------- audio ---------- */
-const WSRC=SWS_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+SWS_ENGINE.toString()+`
 const E=SWS_ENGINE();
 class SWSProc extends AudioWorkletProcessor{constructor(){super();this.e=E.create(sampleRate);this.e.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>this.e.msg(ev.data)}
   process(i,o){this.e.frame=currentFrame;const c=o[0],a=i[0];if(c&&c[0])this.e.process(a&&a[0]||null,a&&(a[1]||a[0])||null,c[0],c[1]||c[0],c[0].length);return true}}
@@ -546,6 +556,36 @@ function fd(host,label,get,set,fmt,o){o=o||{};const r=h('input',{type:'range',mi
   const show=()=>{out.textContent=fmt(+r.value)};r.value=get();show();r.oninput=()=>{set(+r.value);show();saveSoon()};if(o.dbl!=null)r.ondblclick=()=>{r.value=o.dbl;r.oninput()};
   const w=h('label',{class:'fd',title:o.title},h('span',null,label),r,out);w._sync=()=>{r.value=get();show()};host.append(w);return w}
 const pct=v=>Math.round(v*100)+'%';
+/* AS: where the rack is holding a knob (automation), for the panel to draw; hand(k) = a hand moved that knob (the engine has it already) */
+const AS={},kv=(k,own)=>k in AS?AS[k]:own,KW={};
+function hand(k,tap){delete AS[k];if(RACKED&&RACK.knob)RACK.knob(k,tap)}
+const hzT=f=>f<100?f.toFixed(f<10?2:1)+' Hz':f<1000?Math.round(f)+' Hz':(f/1000).toFixed(f<10000?2:1)+' kHz',secT=s=>s<.0995?(s*1000).toFixed(s<.01?2:1)+' ms':s<1?Math.round(s*1000)+' ms':s.toFixed(1)+' s',dbT=g=>g<.001?'−∞ dB':(20*Math.log10(g)).toFixed(1)+' dB',SRT=()=>A.ctx?A.ctx.sampleRate:48000;
+/* the -3 dB point of n one-pole low passes in a row with coefficient c, where there is one */
+const lpT=(c,n)=>{const a=1-c,w=(1+a*a-c*c*Math.pow(2,1/n))/(2*a);return w<-1?'open':hzT(Math.acos(w)*SRT()/6.283185307)};
+/* what X and Y come to in each program, worked out the way the engine does it (x, y 0..1) */
+const D16={32:'2 bars',16:'1 bar',8:'1/2',6:'3/8',4:'1/4',3:'3/16',2:'1/8',[4/3]:'1/8T',1:'1/16',[2/3]:'1/16T',.5:'1/32',.25:'1/64'},dvT=(a,x)=>D16[a[clamp(Math.floor(x*a.length),0,a.length-1)]];
+const strN=x=>{const s=scNow(),n=s.ivs.length,d=Math.round(x*n*3),o=Math.floor(d/n);return s.root+36+12*o+s.ivs[d-o*n]};
+const AXT={
+  FILTER:[x=>x<.45?'LP '+hzT(70*Math.pow(260,x/.45)):x>.55?'HP '+hzT(18*Math.pow(380,(x-.55)/.45)):'Open',(x,y)=>'Q '+(.7+y*y*13).toFixed(1)],
+  TALK:[x=>{const p=clamp(x,0,.9999)*4,j=Math.floor(p),t=Math.round((p-j)*100);return'AEIOU'[j]+(t?' → '+'AEIOU'[j+1]+' '+t+'%':'')},(x,y)=>'×'+Math.pow(2,(y-.5)*1.6).toFixed(2)],
+  STRING:[x=>nn(strN(x)),(x,y)=>{const f=440*Math.pow(2,(strN(x)-69)/12),d=.25+.6*y,w=6.283185307*f/SRT(),g=(.86+.138*Math.sqrt(y))*d/Math.sqrt(1+(1-d)*(1-d)-2*(1-d)*Math.cos(w));return secT(-3/(Math.log10(g)*f))}],
+  RING:[x=>hzT(18*Math.pow(300,x)),(x,y)=>pct(y)],
+  ECHO:[x=>dvT([.5,2/3,1,4/3,2,3,4,6,8],x),(x,y)=>pct(y*1.08)],
+  VERB:[x=>secT(.35*Math.pow(60,x)),(x,y)=>lpT(.08+.8*y*y,1)],
+  FLANGE:[x=>secT(.00012*Math.pow(110,x)),(x,y)=>pct(y*.94)],
+  SWARM:[x=>'±'+secT(.0002+.006*x*x),(x,y)=>pct(y)],
+  CRUSH:[x=>hzT(SRT()*Math.pow(2,-x*7.6)),(x,y)=>(16-y*13.6).toFixed(1)+' bit'],
+  FOLD:[x=>dbT(1+x*x*22),(x,y)=>pct(y)],
+  TAPE:[x=>pct(x),(x,y)=>lpT(clamp(6.283185307*17000*Math.pow(.035,y)/SRT(),0,.99),2)],
+  SHIFT:[x=>secT(.018+.16*x),(x,y)=>{const s=Math.round(y*24-12);return(s>0?'+':s<0?'−':'')+Math.abs(s)+' st'}],
+  GATE:[x=>dvT([4,2,4/3,1,2/3,.5],x),(x,y)=>pct(.92-.84*y)+' open'],
+  SPIN:[x=>dvT([16,8,4,2,1],x),(x,y)=>pct(y)],
+  REPEAT:[x=>dvT([4,2,1,.5,.25],x),(x,y)=>y<.15?'Reverse':y<.4?'Half':y<.75?'Normal':'Double'],
+  BRAKE:[x=>dvT([1,2,4,8,16,32],x),(x,y)=>y>.55?'Rewind ×'+((y-.55)*3.2).toFixed(2):'Stop']};
+const axT=(i,a,x,y)=>{const p=S.slots[i].prog;return p<0?pct(a?y:x):AXT[PROGS[p]][a](x,y)};
+/* the captions under and beside the pad: what the axis does and where it is */
+function axes(x,y){const c=S.slots[S.sel],nm=c.prog<0?null:PROGS[c.prog],syn=S.padMode==='syn',X=syn?'Note, in key':nm?INFO[nm][0]+' · '+axT(S.sel,0,x,y):'pick a program',Y=syn?'Brightness':nm?INFO[nm][1]+' · '+axT(S.sel,1,x,y):'—';
+  if($('#axX').textContent!==X)$('#axX').textContent=X;if($('#axY').textContent!==Y)$('#axY').textContent=Y}
 function seg(host,items,get,set){const bs=items.map(([v,l,t])=>h('button',{class:'btn sm',type:'button',title:t,onclick:()=>{set(v);sync();saveSoon()}},l));const sync=()=>bs.forEach((b,i)=>b.setAttribute('aria-pressed',items[i][0]===get()));host.append(...bs);sync();host._sync=sync;return host}
 const SY=[];   // everything that redraws from S
 
@@ -554,10 +594,9 @@ const slotEls=[];
 function buildSlots(){const host=$('#slots');for(let i=0;i<3;i++){const b=h('button',{class:'slot',type:'button','aria-pressed':'false',onclick:()=>selSlot(i)},h('i',null,'SLOT '+'ABC'[i]),h('b'),h('u'));slotEls.push(b);host.append(b)}}
 function selSlot(i){if(U.touch&&i!==U.tSlot){send({t:'pad',i:U.tSlot,d:0});U.tSlot=i;send({t:'pad',i,x:U.px,y:U.py,d:1});S.slots[i].x=U.px;S.slots[i].y=U.py}   /* finger still on the pad: the touch moves to the new slot instead of sticking on the old one */
   S.sel=i;if(S.mot)send({t:'mo',mode:S.mot,slot:i,on:U.moOn&&S.mot>=2});U.trail.length=0;renderSlots();saveSoon()}
-function renderSlots(){slotEls.forEach((b,i)=>{const c=S.slots[i];b.setAttribute('aria-pressed',i===S.sel);b.children[1].textContent=c.prog<0?'—':PROGS[c.prog];b.classList.toggle('held',!!c.hold)});
-  const c=S.slots[S.sel],nm=c.prog<0?null:PROGS[c.prog],syn=S.padMode==='syn';
-  $('#axX').textContent=syn?'Note, in key':nm?INFO[nm][0]:'pick a program';$('#axY').textContent=syn?'Brightness':nm?INFO[nm][1]:'—';
-  $('#bHold').setAttribute('aria-pressed',!!c.hold);$('#pgTxt').textContent='into slot '+'ABC'[S.sel];
+function renderSlots(){slotEls.forEach((b,i)=>{const c=S.slots[i];b.setAttribute('aria-pressed',i===S.sel);b.children[1].textContent=c.prog<0?'—':PROGS[c.prog];b.classList.toggle('held',!!kv('ABC'[i]+'.hold',c.hold))});
+  const c=S.slots[S.sel],nm=c.prog<0?null:PROGS[c.prog];axes(c.x,c.y);
+  $('#bHold').setAttribute('aria-pressed',!!kv('ABC'[S.sel]+'.hold',c.hold));$('#pgTxt').textContent='into slot '+'ABC'[S.sel];
   [...$('#progs').children].forEach((b,j)=>{b.setAttribute('aria-pressed',j===c.prog);b.classList.toggle('used',S.slots.some((s,k)=>k!==S.sel&&s.prog===j))});
   $('#pgHint').textContent=nm?nm+' · '+INFO[nm][2]+'. The signal runs A → B → C; each slot keeps its own program and position.':'Pick a program for this slot, then touch the pad.';
   if(dW)dW._sync()}
@@ -570,7 +609,7 @@ function tokens(){const cs=getComputedStyle(document.documentElement);for(const 
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',tokens)}catch(e){}
 const pts=[];
 function padXY(ev){const r=pad.getBoundingClientRect();return[clamp((ev.clientX-r.left)/r.width,0,1),clamp(1-(ev.clientY-r.top)/r.height,0,1)]}
-function padSet(x,y,d){const c=S.slots[S.sel];c.x=x;c.y=y;U.px=x;U.py=y;const m={t:'pad',i:S.sel,x,y};if(d!=null)m.d=d;send(m);
+function padSet(x,y,d){const c=S.slots[S.sel];c.x=x;c.y=y;U.px=x;U.py=y;const m={t:'pad',i:S.sel,x,y};if(d!=null)m.d=d;send(m);if(S.padMode!=='syn'){const s='ABC'[S.sel];hand(s+'.x');hand(s+'.y')}
   const L=U.loop;if(L&&L.st==='rec'){const k=clamp(Math.floor((performance.now()-L.t0)/L.dur*256),0,255);L.x[k]=x;L.y[k]=y;L.t[k]=1;L.last=k}}
 pad.addEventListener('pointerdown',ev=>{ev.preventDefault();ensureAudio();if(U.touch)return;   /* one finger plays the pad; a second one is ignored */
   try{pad.setPointerCapture(ev.pointerId)}catch(e){}
@@ -605,21 +644,23 @@ function togglePlay(){if(RACKED&&RACK.linked()){ensureAudio();RACK.toggle();retu
   ensureAudio().then(ok=>{if(!ok)return;if(U.playing){send({t:'stop'});U.playing=false}else{send({t:'play',p:0});U.playing=true}renderPlay()})}
 
 /* ---------- voice ---------- */
-const VF=[];
-function vset(k,v){S.V[k]=v;send({t:'v',k,v})}
+const VF=[];let VK=[];   // VK: the voice's sliders as [name, key, readout]
+function vset(k,v,tap){S.V[k]=v;send({t:'v',k,v});hand('v.'+k,tap)}   // only the panel's own controls call this
 function buildVoice(){
   const bars=$('#bars');for(let j=0;j<6;j++){const fill=h('i'),b=h('div',{class:'bar',role:'slider','aria-label':'Divider ÷'+(1<<j),tabindex:0},fill,h('span',null,'÷'+(1<<j)));
-    const put=ev=>{const r=b.getBoundingClientRect(),v=clamp(1-(ev.clientY-r.top)/r.height,0,1);S.V.div[j]=v<.04?0:v;send({t:'v',k:'div',i:j,v:S.V.div[j]});fill.style.height=(S.V.div[j]*100)+'%';saveSoon()};
+    const put=ev=>{const r=b.getBoundingClientRect(),v=clamp(1-(ev.clientY-r.top)/r.height,0,1);S.V.div[j]=v<.04?0:v;send({t:'v',k:'div',i:j,v:S.V.div[j]});hand('v.n'+(1<<j));b._sync();saveSoon()};
     b.addEventListener('pointerdown',ev=>{ev.preventDefault();b.setPointerCapture(ev.pointerId);put(ev);b.onpointermove=put});b.addEventListener('pointerup',()=>{b.onpointermove=null});b.addEventListener('pointercancel',()=>{b.onpointermove=null});
-    b._sync=()=>{fill.style.height=(S.V.div[j]*100)+'%'};b._sync();VF.push(b);bars.append(b)}
+    b._sync=()=>{const v=kv('v.n'+(1<<j),S.V.div[j]);fill.style.height=(v*100)+'%';b.title='Divider ÷'+(1<<j)+' · '+dbT(v);b.setAttribute('aria-valuenow',Math.round(v*100));b.setAttribute('aria-valuetext',dbT(v))};b._sync();VF.push(b);KW['v.n'+(1<<j)]=b;bars.append(b)}
   const hz=v=>{const f=.05*Math.pow(800,v);return f<10?f.toFixed(1)+' Hz':Math.round(f)+' Hz'};
-  const M=[['Noise','nz',pct,'Pitch of the noise clock, above the note'],['Cutoff','cut',pct],['Ring','res',pct,'How long the filter rings'],['LFO 1','l1r',hz,'Square wave on the noise pitch'],['→ noise','l1d',pct],['LFO 2','l2r',hz,'Square wave on the filter'],['→ filter','l2d',pct],['Level','mL',pct]];
-  for(const[l,k,f,t]of M)VF.push(fd($('#monos'),l,()=>S.V[k],v=>vset(k,v),f,{title:t}));
-  seg($('#segLS'),[[1,'Long','The filter sings on its own'],[0,'Short','A short ping']],()=>S.V.long,v=>vset('long',v));VF.push($('#segLS'));
-  const Dn=[['Spread','spread',v=>'×'+(1+v*v*3).toFixed(2),'Pulse B above pulse A'],['Cross','cross',pct,'Each pulse bends the other'],['Feed','feed',pct,'Monos bends pulse A'],['Decay','decay',v=>{const s=.012*Math.pow(160,v);return s<1?Math.round(s*1000)+' ms':s.toFixed(1)+' s'}],['Gate res','lres',pct],['Tone','tone',pct],['Chaos','chaos',pct,'How far the register moves the notes, and how many pings it skips'],['Drift','drift',pct,'0 = the 16-step phrase repeats forever; up = it mutates'],['Level','dL',pct]];
-  for(const[l,k,f,t]of Dn)VF.push(fd($('#duos'),l,()=>S.V[k],v=>vset(k,v),f,{title:t}));
+  const octT=v=>{const o=v*8-1;return(o<0?'−':'+')+Math.abs(o).toFixed(1)+' oct'};
+  const M=[['Noise','nz',octT,'Pitch of the noise clock, above the note'],['Cutoff','cut',v=>hzT(40*Math.pow(300,v))],['Ring','res',v=>'Q '+(1/(kv('v.long',S.V.long)?.45*Math.pow(.009,v):1.5*Math.pow(.07,v))).toFixed(1),'How long the filter rings'],['LFO 1','l1r',hz,'Square wave on the noise pitch'],['→ noise','l1d',v=>'±'+(v*2).toFixed(1)+' oct'],['LFO 2','l2r',hz,'Square wave on the filter'],['→ filter','l2d',v=>'±'+(v*3).toFixed(1)+' oct'],['Level','mL',dbT]];
+  for(const[l,k,f,t]of M)VF.push(KW['v.'+k]=fd($('#monos'),l,()=>kv('v.'+k,S.V[k]),v=>vset(k,v),f,{title:t}));
+  seg($('#segLS'),[[1,'Long','The filter sings on its own'],[0,'Short','A short ping']],()=>kv('v.long',S.V.long),v=>{vset('long',v,true);KW['v.res']._sync()});VF.push(KW['v.long']=$('#segLS'));
+  const Dn=[['Spread','spread',v=>'×'+(1+v*v*3).toFixed(2),'Pulse B above pulse A'],['Cross','cross',pct,'Each pulse bends the other'],['Feed','feed',pct,'Monos bends pulse A'],['Decay','decay',v=>{const s=.012*Math.pow(160,v);return s<1?Math.round(s*1000)+' ms':s.toFixed(1)+' s'}],['Gate res','lres',pct],['Tone','tone',v=>hzT(70+v*v*11000)],['Chaos','chaos',pct,'How far the register moves the notes, and how many pings it skips'],['Drift','drift',pct,'0 = the 16-step phrase repeats forever; up = it mutates'],['Level','dL',dbT]];
+  for(const[l,k,f,t]of Dn)VF.push(KW['v.'+k]=fd($('#duos'),l,()=>kv('v.'+k,S.V[k]),v=>vset(k,v),f,{title:t}));
+  VK=[...M,...Dn];
   for(const[id,k]of[['#sA','aDiv'],['#sB','bDiv']]){const s=$(id);DIVS.forEach(([v,l],i)=>s.append(h('option',{value:i},l)));const sync=()=>{let b=0;DIVS.forEach(([v],i)=>{if(Math.abs(v-S.V[k])<.01)b=i});s.value=b};sync();s.onchange=()=>{vset(k,DIVS[+s.value][0]);saveSoon()};s._sync=sync;VF.push(s)}
-  VF.push(fd($('#fPitch'),'Pitch',()=>S.V.pitch,v=>vset('pitch',Math.round(v)),v=>nn(Math.round(v)),{min:24,max:84,step:1}));
+  VF.push(KW['v.pitch']=fd($('#fPitch'),'Pitch',()=>kv('v.pitch',S.V.pitch),v=>vset('pitch',Math.round(v)),v=>nn(Math.round(v)),{min:24,max:84,step:1}));
   const sr=$('#sRoot'),ss=$('#sScale');NN.forEach((n,i)=>sr.append(h('option',{value:i},n)));Object.keys(SCALES).forEach(n=>ss.append(h('option',{value:n},n)));
   sr.value=S.root;ss.value=S.scale;sr.onchange=()=>{S.root=+sr.value;send({t:'sc',sc:scNow()});saveSoon()};ss.onchange=()=>{S.scale=ss.value;send({t:'sc',sc:scNow()});saveSoon()};
   $('#bVoice').onclick=()=>{vset('on',S.V.on?0:1);renderVoice();saveSoon()};
@@ -634,13 +675,14 @@ function renderVoice(){$('#bVoice').setAttribute('aria-pressed',!!S.V.on);$('#bV
 let fN=0,regSeen=-1;
 function frame(){requestAnimationFrame(frame);if(RACKED&&RACK.visible&&!RACK.visible())return;if(++fN&1)return;
   const v=U.vu,c=S.slots[S.sel],g=pad.getContext('2d'),W=pad.width,H=pad.height;
-  let x=c.x,y=c.y,eng=U.touch||c.hold;
+  const sl='ABC'[S.sel],ax=sl+'.x' in AS,ay=sl+'.y' in AS;let x=c.x,y=c.y,eng=U.touch||kv(sl+'.hold',c.hold);
   if(v){if(v.mo&&v.ms===S.sel&&!(U.touch&&v.mo!==2)){x=v.x;y=v.y;eng=true}
     $('#mOut').style.transform='scaleX('+clamp(Math.sqrt(v.o),0,1)+')';
     slotEls.forEach((b,i)=>{b.children[2].style.width=(v.g[i]*100)+'%'});
     $('#ledA').style.background=v.ea>.08?TK.sig:'transparent';$('#ledB').style.background=v.eb>.08?TK.sig:'transparent';
     if(v.reg!==regSeen){regSeen=v.reg;const rs=$('#reg').children;for(let i=0;i<16;i++)rs[i].className=v.reg>>(15-i)&1?'o':''}
     if(!U.touch&&v.mo&&v.ms===S.sel){U.px=x;U.py=y}}
+  if(ax)x=AS[sl+'.x'];if(ay)y=AS[sl+'.y'];axes(x,y);
   g.fillStyle=TK.cell;g.fillRect(0,0,W,H);
   g.strokeStyle=TK.mute;g.globalAlpha=.25;g.lineWidth=1;g.beginPath();for(let i=1;i<8;i++){const p=i*W/8;g.moveTo(p,0);g.lineTo(p,H);g.moveTo(0,p);g.lineTo(W,p)}g.stroke();g.globalAlpha=1;
   const nm=S.padMode==='syn'?'VOICE':c.prog<0?'':PROGS[c.prog];
@@ -659,12 +701,12 @@ function frame(){requestAnimationFrame(frame);if(RACKED&&RACK.visible&&!RACK.vis
 buildSlots();buildProgs();buildVoice();
 seg($('#padMode'),[['fx','Effects','The pad plays the selected slot'],['syn','Voice','The pad plays the voice: X = note, Y = brightness'],['both','Both','Both at once']],()=>S.padMode,v=>{S.padMode=v;send({t:'g',k:'padFx',v:v!=='syn'});send({t:'g',k:'padSyn',v:v!=='fx'});renderSlots()});
 seg($('#moMode'),[[0,'Touch'],[1,'Throw'],[2,'Orbit'],[3,'Loop']],()=>S.mot,v=>setMot(v));
-dW=fd($('#fDepth'),'Depth',()=>S.slots[S.sel].depth,v=>{S.slots[S.sel].depth=v;send({t:'slot',i:S.sel,depth:v})},pct,{title:'How much of this slot’s effect you hear',dbl:1});
-fd($('#fRel'),'Release',()=>S.rel,v=>{S.rel=v;send({t:'g',k:'rel',v})},v=>v<1?Math.round(v*1000)+' ms':v.toFixed(1)+' s',{min:.004,max:3,step:.004,title:'How slowly an effect lets go when you lift your finger',dbl:.12});
-fd($('#fIn'),'Input',()=>S.inG,v=>{S.inG=v;send({t:'g',k:'inG',v})},pct,{max:2,step:.01,title:'Level of whatever is plugged in',dbl:1});
-fd($('#fOut'),'Output',()=>S.outG,v=>{S.outG=v;send({t:'g',k:'outG',v})},pct,{max:1.5,step:.01,dbl:.8});
+dW=fd($('#fDepth'),'Depth',()=>kv('ABC'[S.sel]+'.d',S.slots[S.sel].depth),v=>{S.slots[S.sel].depth=v;send({t:'slot',i:S.sel,depth:v});hand('ABC'[S.sel]+'.d')},pct,{title:'How much of this slot’s effect you hear',dbl:1});
+KW.rel=fd($('#fRel'),'Release',()=>kv('rel',S.rel),v=>{S.rel=v;send({t:'g',k:'rel',v});hand('rel')},v=>v<1?Math.round(v*1000)+' ms':v.toFixed(1)+' s',{min:.004,max:3,step:.004,title:'How slowly an effect lets go when you lift your finger',dbl:.12});
+KW.in=fd($('#fIn'),'Input',()=>kv('in',S.inG),v=>{S.inG=v;send({t:'g',k:'inG',v});hand('in')},dbT,{max:2,step:.01,title:'Level of whatever is plugged in',dbl:1});
+fd($('#fOut'),'Output',()=>S.outG,v=>{S.outG=v;send({t:'g',k:'outG',v})},dbT,{max:1.5,step:.01,dbl:.8});
 fd($('#fFr'),'Friction',()=>S.fr,v=>{S.fr=v;send({t:'g',k:'fr',v})},v=>v===0?'none':v.toFixed(1),{max:4,step:.1,title:'0 = it never stops'});
-$('#bHold').onclick=()=>{const c=S.slots[S.sel];if(c.prog<0)return;c.hold=!c.hold;send({t:'slot',i:S.sel,hold:c.hold});renderSlots()};
+$('#bHold').onclick=()=>{const c=S.slots[S.sel];if(c.prog<0)return;c.hold=!c.hold;send({t:'slot',i:S.sel,hold:c.hold});hand('ABC'[S.sel]+'.hold',true);renderSlots()};
 $('#bClear').onclick=()=>{const c=S.slots[S.sel];c.prog=-1;c.hold=false;send({t:'slot',i:S.sel,prog:-1,hold:false});renderSlots();saveSoon()};
 $('#bRun').onclick=()=>{ensureAudio();U.moOn=!U.moOn;send({t:'mo',mode:2,slot:S.sel,on:U.moOn});renderMo()};
 $('#bRec').onclick=()=>{ensureAudio();if(U.loop){if(U.loop.tm)clearTimeout(U.loop.tm);U.loop=null;U.moOn=false;send({t:'mo',mode:3,slot:S.sel,on:false})}else{const n=()=>new Float32Array(256);const L={st:'armed',x:n(),y:n(),t:n()};L.x.fill(NaN);L.y.fill(NaN);L.t.fill(-1);U.loop=L}renderMo()};
@@ -681,7 +723,21 @@ if(window.RACK){
   const rkMsg=t0=>{const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,spf:x.spp*sr}))}};
   const lu=()=>(RACK.lineUp?RACK.lineUp():0);
   let plugN=0;
+  /* the knobs automation lanes and mod nodes can play: each slot's X, Y, Depth and Hold (an effect is only heard while it is held, touched or
+     moved by its motion, so a lane on Hold is how a song brings one in), the voice, Input and Release. Not here: the programs (a new one is
+     built when it is picked), Voice on, Drone and the α and β clocks (they stop notes), Friction, and Output (the rack fader) */
+  const KN=[],kn=(k,name,grp,get,fmt,lo=0,hi=1)=>KN.push({k,name,grp,fmt:n=>fmt(lo+n*(hi-lo)),get:()=>clamp((get()-lo)/(hi-lo),0,1),to:n=>lo+n*(hi-lo)});
+  [0,1,2].forEach(i=>{const s='ABC'[i],g='Slot '+s;kn(s+'.x','X',g,()=>S.slots[i].x,v=>axT(i,0,v,S.slots[i].y));kn(s+'.y','Y',g,()=>S.slots[i].y,v=>axT(i,1,S.slots[i].x,v));kn(s+'.d','Depth',g,()=>S.slots[i].depth,pct);
+    KN.push({k:s+'.hold',name:'Hold',grp:g,step:2,fmt:n=>n<.5?'Off':'Held',get:()=>S.slots[i].hold?1:0,to:n=>n<.5?0:1})});
+  VK.forEach(([l,k,f],q)=>kn('v.'+k,l,q<8?'Monos':'Duos',()=>S.V[k],f));for(let j=0;j<6;j++)kn('v.n'+(1<<j),'Noise ÷'+(1<<j),'Monos',()=>S.V.div[j],dbT);
+  KN.push({k:'v.long',name:'Ring length',grp:'Monos',step:2,fmt:n=>n<.5?'Short':'Long',get:()=>S.V.long?1:0,to:n=>n<.5?0:1},{k:'v.pitch',name:'Pitch',grp:'Voice',step:61,fmt:n=>nn(24+Math.round(n*60)),get:()=>clamp((S.V.pitch-24)/60,0,1),to:n=>24+Math.round(n*60)});
+  kn('in','Input','Effects',()=>S.inG,dbT,0,2);kn('rel','Release','Effects',()=>S.rel,v=>v<1?Math.round(v*1000)+' ms':v.toFixed(1)+' s',.004,3);
+  const KT={};for(const x of KN)KT[x.k]=x;
   RACK.register({
+    knobs:KN,autoSend(L){send({t:'au',L})},
+    autoShow(k,n){if(n==null)delete AS[k];else AS[k]=KT[k].to(n);/* the pad reads X and Y itself, every frame */
+      if(k[1]!=='.'||k[0]==='v'){if(KW[k])KW[k]._sync();if(k==='v.long')KW['v.res']._sync();return}
+      const i='ABC'.indexOf(k[0]);if(k.endsWith('.d')){if(i===S.sel)dW._sync()}else if(k.endsWith('.hold')){slotEls[i].classList.toggle('held',!!kv(k,S.slots[i].hold));if(i===S.sel)$('#bHold').setAttribute('aria-pressed',!!kv(k,S.slots[i].hold))}},
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S.bpm,
