@@ -68,7 +68,7 @@ button,input,label{font:inherit;color:inherit}
 .segrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .lbl{font:500 9px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);min-width:64px}
 
-.fd{display:grid;grid-template-columns:92px minmax(0,1fr) 74px;align-items:center;gap:10px;min-height:30px}
+.fd{display:grid;grid-template-columns:92px minmax(0,1fr) 86px;align-items:center;gap:10px;min-height:30px}
 .fd label{font:500 9px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);cursor:default;user-select:none;-webkit-user-select:none}
 .fd output{font:500 11px/1 var(--mono);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fd.dis{opacity:.35;pointer-events:none}
@@ -208,7 +208,7 @@ input[type=number]{width:76px}
 .lhead span.rec{color:var(--warn)}
 .lbtns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .lbtns .btn{min-height:28px;padding:0 4px;font-size:9px;letter-spacing:.06em}
-.lane .fd{grid-template-columns:40px minmax(0,1fr) 46px}
+.lane .fd{grid-template-columns:40px minmax(0,1fr) 62px}
 .meterrow{display:grid;gap:6px;padding:10px}
 .meter{height:10px;border:1px solid var(--ink);position:relative;overflow:hidden}
 #mfill{position:absolute;inset:0 auto 0 0;width:0;background:var(--ink)}
@@ -242,7 +242,7 @@ input[type=number]{width:76px}
 #toast.on{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (max-width:520px){
-  .fd{grid-template-columns:74px minmax(0,1fr) 62px;gap:8px}
+  .fd{grid-template-columns:74px minmax(0,1fr) 86px;gap:8px}
   .lane{grid-template-columns:76px minmax(0,1fr)}.lane canvas{width:76px;height:76px}
 }
 </style>
@@ -648,6 +648,7 @@ Comp.prototype.run = function (L, R, n) {
 
 /* ---------- the core ---------- */
 const NT = 8, NL = 2;
+const CK = ['filt', 'res', 'pan', 'vol', 'dly', 'rvb'], ASTEP = 16, lpHz = v => 20000 * Math.pow(80 / 20000, -v), hpHz = v => 20 * Math.pow(6000 / 20, v);   // as on the page
 const HOLD = 5;        // seconds a bus keeps running after its input goes quiet (longest delay line is 4 s)
 function Core(sr) {
   this.sr = sr; this.f = 0; this.P = new Map(); this.bufs = new Map(); this.V = []; this.xd = false; this.bare = false; this.maxV = -1;
@@ -679,6 +680,12 @@ function Core(sr) {
   this.D.hp.set(260, 1, sr); this.D.lp.set(2600, 1, sr);
   // master
   this.comp = new Comp(sr, -12, 2.2, 10, .012, .2); this.lim = new Comp(sr, -1.5, 20, 0, .002, .09); this.mHot = 0;
+  // knobs the rack plays while a sound rings (see RackAuto in rack-client.js): "t1.filt" .res .pan .vol .dly .rvb per track, "djf" on both buses.
+  // The page says where the hand (or a step's lock) has each one, and what a trig brings; the timelines above run on underneath
+  this.aB = {}; this.au = typeof RackAuto === 'function' ? new RackAuto(k => this.aB[k], () => {}) : null; this.aX = 0; this.zX = new Float64Array(4); this.zXi = 0;
+  this.T.forEach((T, i) => { T.k = CK.map(k => 't' + (i + 1) + '.' + k); T.an = 0; T.lkq = []; T.lk = 0; T.hf = 0; T.hr = .7; T.z = new Float64Array(8); T.zi = 0; T.S = [T.lpf, T.lpq, T.hpf, T.hpq, T.pan, T.vol, T.sd, T.sr]; });
+  for (const X of this.X) X.S = [X.lpf, X.lpq, X.hpf, X.hpq];
+  this.zA = 1 - Math.exp(-ASTEP / (.0015 * sr)); this.zL = Math.round(.0015 * sr) + (ASTEP >> 1);
   // scratch
   const b = () => new Float64Array(BLK);
   this.bL = b(); this.bR = b(); this.lL = b(); this.lR = b(); this.dL = b(); this.dR = b(); this.rL = b(); this.rR = b(); this.tL = b(); this.tR = b(); this.env = b();
@@ -694,8 +701,50 @@ Core.prototype.msg = function (m) {
     case 'free': this.bufs.delete(m.id); return;
     case 'v': this.voice(m); return;
     case 'vs': { const v = this.V.find(x => x.id === m.vid); if (v) v.stopF = Math.min(v.stopF, Math.ceil(m.t * this.sr)); return; }
+    case 'au': if (this.au) { for (const k in m.B) { this.aB[k] = m.B[k]; this.au.own(k, m.B[k]); } for (const T of this.T) if (!T.an) { T.hf = this.bs(T.k[0], T.hf); T.hr = this.bs(T.k[1], T.hr); } this.au.put(m.L, this.f, this.sr); this.auSet(); } return;
+    case 'lk': { const T = this.T[m.ti], q = T.lkq; if (!T.an) return; const f = Math.round(m.t * this.sr); let i = q.length; while (i > 0 && q[i - 1].f > f) i--; q.splice(i, 0, { f, b: m.b, fl: m.fl, rs: m.rs }); return; }
     case 'sup': this.xd = !!m.xd; if (!!m.bare !== this.bare) { this.bare = !!m.bare; this.comp.settle(); this.lim.settle(); } return;
   }
+};
+Core.prototype.bs = function (k, d) { const v = this.aB[k]; return v === undefined ? d : v; };
+// which of a track's ringing knobs a lane or mod holds (bits in CK's order)
+Core.prototype.auSet = function () {
+  const m = this.au.m;
+  for (const T of this.T) { let b = 0; for (let k = 0; k < 6; k++) if (m.has(T.k[k])) b |= 1 << k; if (b && !T.an) T.zi = Math.max(T.zi, 1); T.an = b; if (!b) { T.zi = T.lk = 0; T.lkq.length = 0; } }
+  const x = m.has('djf') ? 1 : 0; if (x && !this.aX) this.zXi = 0; this.aX = x;
+};
+/* lay the automated knobs over what the timelines gave this block: 16 frames at a time, smoothed over 1.5 ms and read that much
+   ahead, so a ramp is on time. A step's own lock keeps its knob until the track's next trig (T.lk, same bits) */
+Core.prototype.over = function (T, f0, n) {
+  const au = this.au, z = T.z, A = this.zA, an = T.an, q = T.lkq, K = T.k, S = T.S, u = OVS;
+  for (let i = an & 3 ? 0 : 4; i < 8; i++) if (i < 4 || an & OVB[i]) { const s = S[i]; if (s.k) { s.a.fill(s.c, 0, n); s.k = false; } }
+  for (let s = 0; s < n; s += ASTEP) {
+    const f = f0 + s, fl = f + this.zL, e = Math.min(n, s + ASTEP);
+    while (q.length && q[0].f <= f) { const x = q.shift(); if (x.b != null) T.lk = x.b; T.hf = x.fl; T.hr = x.rs; }
+    const on = an & ~T.lk;
+    if (an & 3) { const v = on & 1 ? au.at(K[0], fl) : T.hf, r = on & 2 ? au.at(K[1], fl) : T.hr; u[0] = v < -.01 ? lpHz(v) : 22000; u[1] = v < -.01 ? r : .7; u[2] = v > .01 ? hpHz(v) : 10; u[3] = v > .01 ? r : .7; }
+    if (an & 4) u[4] = on & 4 ? au.at(K[2], fl) : S[4].a[s];
+    if (an & 8) { if (on & 8) { const v = au.at(K[3], fl); u[5] = v <= -40 ? 0 : db2l(v); } else u[5] = S[5].a[s]; }
+    if (an & 16) u[6] = on & 16 ? au.at(K[4], fl) : S[6].a[s];
+    if (an & 32) u[7] = on & 32 ? au.at(K[5], fl) : S[7].a[s];
+    if (T.zi) { for (let i = 0; i < 8; i++) z[i] = T.zi === 2 ? u[i] : S[i].k ? S[i].c : S[i].a[s]; T.zi = 0; }
+    for (let i = an & 3 ? 0 : 4; i < 8; i++) if (i < 4 || an & OVB[i]) {
+      const a = S[i].a, z0 = z[i], z1 = z[i] = z0 + (u[i] - z0) * A;
+      if (i < 5) a.fill(z1, s, e); else { const d = (z1 - z0) / ASTEP; for (let j = s; j < e; j++) a[j] = z0 + d * (j - s + 1); }   // gains slide, filters and pan step
+    } else z[i] = S[i].k ? S[i].c : S[i].a[s];
+    if (!(an & 3)) for (let i = 0; i < 4; i++) z[i] = S[i].k ? S[i].c : S[i].a[s];
+  }
+};
+const OVS = new Float64Array(8), OVB = [1, 1, 1, 1, 4, 8, 16, 32];
+Core.prototype.overDJ = function (X, f0, n, last) {
+  const S = X.S, z = this.zX, A = this.zA, z0 = OVS; for (let i = 0; i < 4; i++) z0[i] = z[i];
+  for (const s of S) if (s.k) { s.a.fill(s.c, 0, n); s.k = false; }
+  if (!this.zXi) for (let i = 0; i < 4; i++) z[i] = S[i].a[0];
+  for (let s = 0; s < n; s += ASTEP) { const v = this.au.at('djf', f0 + s + this.zL), e = Math.min(n, s + ASTEP);
+    if (this.zXi === 2 && !s) { z[0] = v < -.01 ? lpHz(v) : 22000; z[1] = v < -.01 ? 3.2 : .7; z[2] = v > .01 ? hpHz(v) : 10; z[3] = v > .01 ? 3.2 : .7; }
+    z[0] += ((v < -.01 ? lpHz(v) : 22000) - z[0]) * A; z[1] += ((v < -.01 ? 3.2 : .7) - z[1]) * A; z[2] += ((v > .01 ? hpHz(v) : 10) - z[2]) * A; z[3] += ((v > .01 ? 3.2 : .7) - z[3]) * A;
+    for (let i = 0; i < 4; i++) S[i].a.fill(z[i], s, e); }
+  if (last) this.zXi = 1; else for (let i = 0; i < 4; i++) z[i] = z0[i];   // both buses move together
 };
 /* voice: { vid, bus (0–7 track, 8–9 loop lane), buf, rate, t, off, len, stop } — AudioBufferSourceNode.start(t, off, len) */
 Core.prototype.voice = function (m) {
@@ -748,17 +797,19 @@ Core.prototype.process = function (ins, outs, n) {
   const bL = this.bL, bR = this.bR, lL = this.lL, lR = this.lR, dL = this.dL, dR = this.dR, rL = this.rL, rR = this.rR, tL = this.tL, tR = this.tR;
   bL.fill(0, 0, n); bR.fill(0, 0, n); lL.fill(0, 0, n); lR.fill(0, 0, n); dL.fill(0, 0, n); dR.fill(0, 0, n); rL.fill(0, 0, n); rR.fill(0, 0, n); tL.fill(0, 0, n); tR.fill(0, 0, n);
   let bAny = false, lAny = false, dAny = false, rAny = false, tAny = false;
+  if (this.au && this.au.m.size) { this.au.tick(f0); this.auSet(); }
   const live = this.renderVoices(f0, n);
   // ---- tracks: HP → LP → pan → vol → mute → beats bus, sends, tap
   for (let i = 0; i < NT; i++) {
     const T = this.T[i];
     if (live[i]) T.hot = Math.round(.25 * sr);
     else if (T.hot > 0) { T.hot -= n; T.L.fill(0, 0, n); if (T.st) T.R.fill(0, 0, n); }
-    else { if (T.hot > -1e9) { T.hot = -2e9; T.hp.reset(); T.lp.reset(); } continue; }
+    else { if (T.hot > -1e9) { T.hot = -2e9; T.hp.reset(); T.lp.reset(); } if (T.an) { T.zi = 2; while (T.lkq.length && T.lkq[0].f <= f0) { const x = T.lkq.shift(); if (x.b != null) T.lk = x.b; T.hf = x.fl; T.hr = x.rs; } } continue; }
     const L = T.L, R = T.st ? T.R : null;
     T.hpf.run(f0, n, sr); T.hpq.run(f0, n, sr); T.lpf.run(f0, n, sr); T.lpq.run(f0, n, sr);
+    if (T.an) { T.pan.run(f0, n, sr); T.vol.run(f0, n, sr); T.sd.run(f0, n, sr); T.sr.run(f0, n, sr); this.over(T, f0, n); }
     bqRun(T.hp, T.hpf, T.hpq, L, R, n, sr); bqRun(T.lp, T.lpf, T.lpq, L, R, n, sr);
-    const pan = T.pan.run(f0, n, sr), vol = T.vol.run(f0, n, sr), mu = T.mute.run(f0, n, sr), sd = T.sd.run(f0, n, sr), sw = T.sr.run(f0, n, sr), tp = T.tap.run(f0, n, sr);
+    const ov = T.an, pan = ov ? T.pan : T.pan.run(f0, n, sr), vol = ov ? T.vol : T.vol.run(f0, n, sr), mu = T.mute.run(f0, n, sr), sd = ov ? T.sd : T.sd.run(f0, n, sr), sw = ov ? T.sr : T.sr.run(f0, n, sr), tp = T.tap.run(f0, n, sr);
     const sdz = sd.k && sd.c === 0, swz = sw.k && sw.c === 0, tpz = tp.k && tp.c === 0;
     let pc = NaN, gc = 0, gs = 0;   // pan law gains, recomputed only when the pan moves
     for (let j = 0; j < n; j++) {
@@ -835,6 +886,7 @@ Core.prototype.process = function (ins, outs, n) {
       Ln.w = w;
       // DJ filter
       X.hpf.run(f0, n, sr); X.hpq.run(f0, n, sr); X.lpf.run(f0, n, sr); X.lpq.run(f0, n, sr);
+      if (this.aX) this.overDJ(X, f0, n, bi === 1 || !(lAny || this.X[1].hot > 0));
       bqRun(X.hp, X.hpf, X.hpq, pL, pR, n, sr); bqRun(X.lp, X.lpf, X.lpq, pL, pR, n, sr);
       // Crush (6 bits, hold 8): post = lp·cDry + crush(lp)·cWet
       const cw = X.cw.run(f0, n, sr), cd = X.cd.run(f0, n, sr), q = 32;
@@ -876,6 +928,7 @@ Core.prototype.process = function (ins, outs, n) {
     for (let j = 0; j < n; j++) { mL[j] += oL[j]; mR[j] += oR[j]; }
     if (bi === 0 && O[1]) { O[1][0].set(oL.subarray(0, n)); O[1][1].set(oR.subarray(0, n)); }
   }
+  if (this.aX && this.X[0].hot <= 0 && this.X[1].hot <= 0) this.zXi = 2;
   // ---- master: ×0.92 → glue → limiter (bare: straight through, the rack's Master takes over)
   const o0 = O[0];
   if (mAny) this.mHot = Math.round(1.5 * sr);
@@ -939,7 +992,8 @@ const SCENEK=['vol','pan','pitch','fine','filt','res','dec','start','dly','rvb']
 const lpHz=v=>20000*Math.pow(80/20000,-v);
 const hpHz=v=>20*Math.pow(6000/20,v);
 const decS=v=>0.012*Math.pow(4/0.012,(v-1)/98);
-const fmtHz=f=>f>=1000?(f/1000).toFixed(f>=10000?0:1)+'k':Math.round(f)+'';
+const fmtHz=f=>f>=1000?(f/1000).toFixed(f>=10000?1:2)+' kHz':Math.round(f)+' Hz';
+const fmtDb=g=>g>1e-4?(g>1.0001?'+':g<0.9999?'−':'')+Math.abs(20*Math.log10(g)).toFixed(1)+' dB':'−∞ dB';
 const PS={
   vol:{l:'Volume',min:-40,max:6,step:0.5,def:-3,fmt:v=>v<=-40?'−∞':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1)+' dB'},
   pan:{l:'Pan',min:-1,max:1,step:0.01,def:0,fmt:v=>Math.abs(v)<0.01?'C':(v<0?'L':'R')+Math.round(Math.abs(v)*100)},
@@ -951,8 +1005,8 @@ const PS={
   dec:{l:'Decay',min:1,max:100,step:1,def:100,fmt:v=>v>=100?'Full':(decS(v)>=1?decS(v).toFixed(2)+' s':Math.round(decS(v)*1000)+' ms')},
   filt:{l:'Filter',min:-1,max:1,step:0.01,def:0,fmt:v=>v<-0.01?'LP '+fmtHz(lpHz(v)):v>0.01?'HP '+fmtHz(hpHz(v)):'Open'},
   res:{l:'Resonance',min:0.5,max:14,step:0.1,def:0.7,fmt:v=>'Q '+v.toFixed(1)},
-  dly:{l:'Delay',min:0,max:1,step:0.01,def:0,fmt:v=>Math.round(v*100)+'%'},
-  rvb:{l:'Reverb',min:0,max:1,step:0.01,def:0,fmt:v=>Math.round(v*100)+'%'},
+  dly:{l:'Delay',min:0,max:1,step:0.01,def:0,fmt:fmtDb},
+  rvb:{l:'Reverb',min:0,max:1,step:0.01,def:0,fmt:fmtDb},
 };
 const PDEF=()=>({vol:-3,pan:0,pitch:0,fine:0,start:0,end:1,att:0,dec:100,filt:0,res:0.7,dly:0,rvb:0,rev:false,mono:true,slices:1,sync:0});
 
@@ -1056,7 +1110,7 @@ function buildFX(ctx,ir){
    The page talks to it through stand-ins that take the same AudioParam calls as the nodes they replace, so the
    sequencer, perform and scene code is unchanged. Room and Wash stay ConvolverNodes, fed only while they are needed.
    Without AudioWorklet the old node graph is built instead (buildOld). */
-const NKN_SRC=document.getElementById('nkn-core').textContent;
+const NKN_SRC=(window.RACK&&RACK.autoSrc||'')+document.getElementById('nkn-core').textContent;
 const NE={node:null,q:[],tx:[],sched:false,vid:0,sent:new Set(),rvOn:false,rvUntil:0,irLen:2.6};
 function nePost(m,tx){ NE.q.push(m); if(tx) for(const x of tx) NE.tx.push(x); if(!NE.sched){ NE.sched=true; queueMicrotask(neFlush); } }
 function neFlush(){ NE.sched=false; if(!NE.node||!NE.q.length) return; const q=NE.q, tx=NE.tx; NE.q=[]; NE.tx=[]; NE.node.port.postMessage(q.length===1?q[0]:{c:'batch',m:q},tx); }
@@ -1087,7 +1141,7 @@ function mkVoice(buf,rate,bus){
 }
 // the room only gets input while a reverb send rings (a convolver costs a lot even fed with silence)
 function feedRev(t){ if(G.old||G.shared||!NE.node) return; NE.rvUntil=Math.max(NE.rvUntil,t+6+NE.irLen); if(!NE.rvOn){ NE.rvOn=true; NE.node.connect(G.cv,3); } }
-function neIdle(){ if(G.old) return; if(NE.rvOn&&(G.shared||S.ctx.currentTime>NE.rvUntil)){ NE.rvOn=false; try{ NE.node.disconnect(G.cv,3); }catch(e){} } neGC(); }
+function neIdle(){ autoTick(); if(G.old) return; if(NE.rvOn&&(G.shared||S.ctx.currentTime>NE.rvUntil)){ NE.rvOn=false; try{ NE.node.disconnect(G.cv,3); }catch(e){} } neGC(); }
 // The convolver loop (engine → convolver → engine) brings a reverb back one render block late, so the engine's convolvers
 // get the same impulse response with its first 128 frames (the start of its fade-in) taken off: the tail lands where it did
 function loopIR(ctx,ir){ const k=128, n=ir.length-k, b=ctx.createBuffer(ir.numberOfChannels,n,ir.sampleRate);
@@ -1192,13 +1246,30 @@ function buildOld(ctx){
     return N; });
   G.lane=S.lanes.map(()=>{ const n=g(0.9); n.connect(G.loops); return n; });
 }
+/* ============================================================ the rack's lanes and mods on this machine's own knobs (see RackAuto in rack-client.js)
+   Trigs are scheduled ahead from here, so PA answers what pitch, fine, start, end, attack and decay are at a trig's own time. Filter,
+   resonance, pan, volume and sends keep moving while a sample rings: the engine plays those from the same ops, and only needs to know
+   what the hand or a step's lock has them at (autoLk). AS = where the rack is holding a knob, for the panel to draw. */
+const AUK=['vol','pan','pitch','fine','start','end','att','dec','filt','res','dly','rvb'], CONT=['filt','res','pan','vol','dly','rvb'], AS={}, AFD={};
+const handV=k=>k==='djf'?S.djf:S.tracks[k[1]-1].p[k.slice(3)], isCont=k=>k==='djf'||CONT.includes(k.slice(3));
+// a lane starts with a hold and an 8 ms ramp to its value: a hit on that very frame takes the value itself, not where the ramp set off
+const autoHit=(L,sr)=>L.map((o,i)=>{const p=L[i-1];return p&&p[0]===o[0]&&p[3]&1&&o[1]!=null&&!(o[3]&1)&&o[1]-p[1]<=.01*sr?[o[0],p[1],o[2],o[3]]:o});
+const PA=window.RACK&&window.RackAuto?new RackAuto(handV,()=>{}):null;
+const autoTick=()=>{ if(PA&&PA.m.size&&S.ctx) PA.tick(S.ctx.currentTime*S.ctx.sampleRate); };
+const autoAt=(ti,k,t)=>{ if(!PA||!PA.m.size||!G.old&&CONT.includes(k)) return; return PA.at('t'+(ti+1)+'.'+k,t*S.ctx.sampleRate); };
+function autoLk(ti,t,L){ if(!PA||!PA.m.size||G.old) return; const p=S.tracks[ti].p; let b=null; if(L){ b=0; CONT.forEach((k,i)=>{ if(k in L) b|=1<<i; }); } nePost({c:'lk',ti,t,b,fl:L&&'filt' in L?L.filt:p.filt,rs:p.res}); }
+function autoSend(L){ if(!PA||!S.ctx) return; const sr=S.ctx.sampleRate, now=S.ctx.currentTime*sr; PA.tick(now); PA.put(autoHit(L,sr),now,sr); if(G.old) return;
+  const E=L.filter(o=>isCont(o[0])); if(!E.length) return; const B={}; for(const o of E) if(!(o[0] in B)){ B[o[0]]=handV(o[0]); if(o[0]!=='djf') for(const x of ['filt','res']) B[o[0].slice(0,3)+x]=S.tracks[o[0][1]-1].p[x]; }
+  nePost({c:'au',L:E,B}); }
+function handOn(k){ delete AS[k]; if(PA) PA.own(k,handV(k)); if(window.RACK&&RACK.knob) RACK.knob(k); }
+
 document.addEventListener('pointerdown',()=>ensureCtx(),{capture:true});
 document.addEventListener('keydown',e=>{ if(!e.metaKey&&!e.ctrlKey) ensureCtx(); },{capture:true});
 
 function applyTrack(i,instant){ if(!G.tr) return; const p=S.tracks[i].p, N=G.tr[i], t=S.ctx.currentTime, tc=instant?0.001:0.012;
   setT(N.lp.frequency,p.filt<-0.01?lpHz(p.filt):22000,t,tc); setT(N.hp.frequency,p.filt>0.01?hpHz(p.filt):10,t,tc);
   setT(N.lp.Q,p.filt<-0.01?p.res:0.7,t,tc); setT(N.hp.Q,p.filt>0.01?p.res:0.7,t,tc);
-  if(N.pan) setT(N.pan.pan,p.pan,t,tc); setT(N.vol.gain,p.vol<=-40?0:db2g(p.vol),t,tc); setT(N.sd.gain,p.dly,t,tc); setT(N.sr.gain,p.rvb,t,tc); if(p.rvb>0&&!G.old) feedRev(t); }
+  if(N.pan) setT(N.pan.pan,p.pan,t,tc); setT(N.vol.gain,p.vol<=-40?0:db2g(p.vol),t,tc); setT(N.sd.gain,p.dly,t,tc); setT(N.sr.gain,p.rvb,t,tc); if(p.rvb>0&&!G.old) feedRev(t); autoLk(i,t,null); }
 function updateMutes(){ const solo=S.tracks.some(t=>t.solo); S.tracks.forEach((tk,i)=>{ tk._aud=!tk.mute&&(!solo||tk.solo); if(G.tr) setT(G.tr[i].mute.gain,tk._aud?1:0,S.ctx.currentTime,0.006); }); }
 function updateTap(){ if(G.tr) G.tr.forEach((N,i)=>setT(N.tap.gain,i===S.sel?1:0,S.ctx.currentTime,0.003)); }
 function updateTempoNodes(){ if(!G.dl) return; const t=S.ctx.currentTime, d=0.75*60/S.bpm; setT(G.dl.delayTime,d,t,0.05); G.fx.forEach(X=>setT(X.td.delayTime,d,t,0.05)); }
@@ -1207,7 +1278,8 @@ function applyLane(i){ if(!G.lane) return; const L=S.lanes[i]; setT(G.lane[i].ga
 /* ============================================================ voices */
 function trigger(ti,t,o){
   const tk=S.tracks[ti]; if(!tk.buf||!S.ctx) return;
-  const ctx=S.ctx, p=tk.p, L=o.lk||{}, g=k=>(k in L)?L[k]:p[k], N=G.tr[ti];
+  const ctx=S.ctx, L=o.lk||{}, au=PA&&PA.m.size>0; let p=tk.p; if(au){ /* the lanes' values for this trig's own time; a step's locks stay in charge */ autoTick(); p=Object.assign({},p); for(const k of AUK){ const v=autoAt(ti,k,t); if(v!==undefined) p[k]=v; } autoLk(ti,t,L); }
+  const g=k=>(k in L)?L[k]:p[k], N=G.tr[ti];
   // per-track nodes follow the step (parameter locks land on the trig)
   const filt=g('filt');
   setT(N.lp.frequency,filt<-0.01?lpHz(filt):22000,t,0.002); setT(N.hp.frequency,filt>0.01?hpHz(filt):10,t,0.002);
@@ -1233,7 +1305,7 @@ function trigger(ti,t,o){
   else { if(end-fe>t+att) eg.setValueAtTime(gain,end-fe); eg.linearRampToValueAtTime(0,end); }
   src.start(t,off,len); src.stop(end+0.02);
   const v={src,env,end,t}; LIVE.add(v); if(LIVE.size>48){ const now=ctx.currentTime; LIVE.forEach(x=>{ if(x.end<now-0.5) LIVE.delete(x); }); }
-  if(g('rvb')>0) feedRev(t);
+  if(g('rvb')>0||au&&PA.m.has('t'+(ti+1)+'.rvb')) feedRev(t);
   if(p.mono){ const pv=VO[ti]; if(pv&&pv.end>t&&pv!==v) choke(pv,t); VO[ti]=v; }
   T.ev.push({t,kind:'trig',ti,a:p.rev?1-b:a,b:p.rev?1-a:b,d:dur});
 }
@@ -1255,7 +1327,7 @@ function play(at,since){ if(at==null&&window.RACK&&RACK.linked()){ ensureCtx(); 
   T.running=true; T.cue=null; T.master={n:0,next:t}; T.patStart=0; T.barT.clear(); resetTracks(t); T.ev.length=0; T.ph.fill(-1);
   if(since>0){ T.patStart=-since; T.trs.forEach((x,i)=>{ const sc=tpat(i).scale; x.n=Math.ceil(since*sc-1e-6); x.next=RKADV(t,x.n/sc-since); }); }   // a song started midway: every track stands where it would have
   S.lanes.forEach(L=>{ if(L.pend) L.pend=null; L.anchor=0; L._last=null; });
-  startTimer(); tick(); refreshTransport(); }
+  startTimer(); if(PA&&at!=null) Promise.resolve().then(()=>0).then(()=>0).then(tick); else tick(); refreshTransport(); }   // started by the rack: its lanes arrive as its call returns, so the first trigs are scheduled right after that
 function stop(){ if(T._st){ clearTimeout(T._st); T._st=0; } if(!T.running) return; T.stopAt=null; T.running=false; stopTimer(); silence(); const t=S.ctx.currentTime;
   S.lanes.forEach(L=>{ L.pend=null; if(L._src) L._src.forEach(s=>{ try{ s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(0,t,0.01); s.src.stop(t+0.08); }catch(e){} }); L._src=[]; });
   if(S.take){ if(S.take.state==='arm') S.take=null; else if(S.take.state!=='done') stopStream(t); }
@@ -1507,11 +1579,12 @@ const REFRESH=[];
 function mkFader(host,o){ const row=document.createElement('div'); row.className='fd'; const id='f-'+o.id;
   row.innerHTML=`<label for="${id}">${o.label}</label><input type="range" id="${id}" min="${o.min}" max="${o.max}" step="${o.step}"><output for="${id}"></output>`;
   host.appendChild(row); const inp=row.querySelector('input'), out=row.querySelector('output'), lab=row.querySelector('label');
-  const paint=v=>{ const mn=+inp.min, mx=+inp.max; inp.style.setProperty('--p',(mx>mn?(v-mn)/(mx-mn)*100:0)+'%'); out.textContent=o.fmt?o.fmt(v):String(v); };
-  inp.addEventListener('input',()=>{ const v=parseFloat(inp.value); o.set(v); paint(v); if(o.state) o.state(row); if(o.after) o.after(); });
+  const paint=v=>{ const mn=+inp.min, mx=+inp.max; inp.style.setProperty('--p',(mx>mn?(v-mn)/(mx-mn)*100:0)+'%'); out.textContent=o.fmt?o.fmt(v):String(v); }, val=()=>{ const k=o.k&&o.k(); return k in AS?AS[k]:o.get(); }, hand=()=>{ if(o.k) handOn(o.k()); };
+  inp.addEventListener('input',()=>{ const v=parseFloat(inp.value); o.set(v); hand(); paint(v); if(o.state) o.state(row); if(o.after) o.after(); });
   inp.addEventListener('change',()=>save());
-  lab.addEventListener('dblclick',()=>{ if(o.reset) o.reset(); else if(o.def!==undefined){ o.set(o.def); if(o.after) o.after(); } refreshAll(); save(); });
-  REFRESH.push(()=>{ if(o.range){ const [a,b]=o.range(); inp.min=a; inp.max=b; } inp.value=o.get(); paint(+inp.value); if(o.state) o.state(row); });
+  lab.addEventListener('dblclick',()=>{ if(o.reset) o.reset(); else if(o.def!==undefined){ o.set(o.def); hand(); if(o.after) o.after(); } refreshAll(); save(); });
+  REFRESH.push(()=>{ if(o.range){ const [a,b]=o.range(); inp.min=a; inp.max=b; } inp.value=val(); paint(+inp.value); if(o.state) o.state(row); });
+  if(o.k) row._draw=()=>{ const v=val(); inp.value=v; paint(v); };
   return row; }
 function mkSeg(host,o){ const wrap=document.createElement('div'); wrap.className='segrow'; if(o.label) wrap.innerHTML=`<span class="lbl">${o.label}</span>`;
   const seg=document.createElement('div'); seg.className='seg'; seg.setAttribute('role','group'); seg.setAttribute('aria-label',o.aria||o.label||'');
@@ -1661,7 +1734,7 @@ function buildLanes(){ const host=$('#lanes'); host.innerHTML='';
       <button class="btn" type="button" data-a="trk">→ Track</button><button class="btn" type="button" data-a="save">Save</button><button class="btn" type="button" data-a="clr">Clear</button></div><div class="lvol"></div></div>`;
     host.appendChild(el); ringEls.push(el.querySelector('canvas'));
     el.querySelectorAll('.lbtns button').forEach(b=>b.addEventListener('click',()=>laneAction(li,b.dataset.a)));
-    mkFader(el.querySelector('.lvol'),{id:'lv'+li,label:'Level',min:0,max:1.2,step:0.01,def:0.9,get:()=>S.lanes[li].vol,set:v=>{ S.lanes[li].vol=v; applyLane(li); },fmt:v=>Math.round(v*100)+'%'}); }); }
+    mkFader(el.querySelector('.lvol'),{id:'lv'+li,label:'Level',min:0,max:1.2,step:0.01,def:0.9,get:()=>S.lanes[li].vol,set:v=>{ S.lanes[li].vol=v; applyLane(li); },fmt:fmtDb}); }); }
 function drawLaneUI(){ S.lanes.forEach((L,li)=>{ const el=$(`.lane[data-l="${li}"]`), p=L.pend, st=el.querySelector('.lst');
     let s='Empty · capture or record'; let rec=false;
     if(p){ rec=true; if(p.kind==='cap') s='Capturing'; else if(p.state==='arm') s=p.kind==='dub'?'Dub waits for the loop top':`Armed · ${p.bars} bar${p.bars>1?'s':''} from the next bar`; else if(p.state==='rec') s=`${p.kind==='dub'?'Overdubbing':'Recording'} ${p.bars} bar${p.bars>1?'s':''}`; else s='Printing'; }
@@ -1711,7 +1784,7 @@ function buildControls(){
   const segs=$('#tk-segs');
   mkSeg(segs,{label:'Slices',items:SLICES.map(n=>[n,String(n)]),get:()=>trk().p.slices,set:v=>{ trk().p.slices=v; dirty.wave=dirty.pads=dirty.grid=true; }});
   mkSeg(segs,{label:'Sync',items:SYNCS,get:()=>trk().p.sync,set:v=>{ trk().p.sync=v; dirty.wave=dirty.grid=true; }});
-  const tf=(k,host)=>mkFader(host,{id:'tk-'+k,label:PS[k].l,min:PS[k].min,max:PS[k].max,step:PS[k].step,def:PS[k].def,fmt:PS[k].fmt,get:()=>trk().p[k],set:v=>{ trk().p[k]=v; applyTrack(S.sel); if(k==='start'||k==='end') dirty.wave=true; }});
+  const tf=(k,host)=>AFD[k]=mkFader(host,{id:'tk-'+k,k:()=>'t'+(S.sel+1)+'.'+k,label:PS[k].l,min:PS[k].min,max:PS[k].max,step:PS[k].step,def:PS[k].def,fmt:PS[k].fmt,get:()=>trk().p[k],set:v=>{ trk().p[k]=v; applyTrack(S.sel); if(k==='start'||k==='end') dirty.wave=true; }});
   ['vol','pan','pitch','fine','start','end'].forEach(k=>tf(k,$('#tk-f1'))); ['att','dec','filt','res','dly','rvb'].forEach(k=>tf(k,$('#tk-f2')));
 
   // step tab
@@ -1770,7 +1843,7 @@ function buildControls(){
   const xf=$('#xf'); xf.addEventListener('input',()=>{ S.xf=parseFloat(xf.value); xf.style.setProperty('--p',S.xf*100+'%'); if(!(S.scenes.A&&S.scenes.B)){ $('#perf-info').textContent='Set A and B first'; } applyXF(); });
   xf.addEventListener('change',save); REFRESH.push(()=>{ xf.value=S.xf; xf.style.setProperty('--p',S.xf*100+'%'); $('#sc-a').setAttribute('aria-pressed',String(!!S.scenes.A)); $('#sc-b').setAttribute('aria-pressed',String(!!S.scenes.B)); });
   $('#sc-a').addEventListener('click',()=>setScene('A')); $('#sc-b').addEventListener('click',()=>setScene('B'));
-  mkFader($('#dj-host'),{id:'dj',label:'DJ filter',min:-1,max:1,step:0.01,def:0,get:()=>S.djf,set:v=>{ ensureCtx(); setDJ(Math.abs(v)<0.03?0:v); },fmt:PS.filt.fmt});
+  AFD.djf=mkFader($('#dj-host'),{id:'dj',k:()=>'djf',label:'DJ filter',min:-1,max:1,step:0.01,def:0,get:()=>S.djf,set:v=>{ ensureCtx(); setDJ(Math.abs(v)<0.03?0:v); },fmt:PS.filt.fmt});
   const fp=$('#fxpads'); [['rep','Repeat','Z'],['dly','Delay','X'],['wash','Wash','C'],['crush','Crush','V']].forEach(([k,t,key])=>{ const b=document.createElement('button'); b.type='button'; b.className='fxp'; b.dataset.k=k; b.setAttribute('aria-pressed','false'); b.innerHTML=`<b>${t}</b><span>${key}</span>`;
     b.addEventListener('pointerdown',e=>{ e.preventDefault(); if(S.latch) fxSet(k,!FXON[k]); else { fxSet(k,true); try{ b.setPointerCapture(e.pointerId); }catch(_){} } });
     ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>{ if(!S.latch) fxSet(k,false); }));
@@ -1991,7 +2064,17 @@ restore().then(ok=>{ if(ok){ restoring=false; setStatus('Session restored'); toa
 
 <script>
 /* rack link: the rack owns the clock and tempo, this machine follows */
-if(window.RACK)RACK.register({
+if(window.RACK){
+/* the knobs automation lanes and mod nodes can play: a track's twelve, and the DJ filter */
+const KN=[],KT={};
+for(let i=0;i<NT;i++) for(const k of AUK){ const {l,min,max,fmt}=PS[k]; KN.push({k:'t'+(i+1)+'.'+k,name:l,grp:'Track '+(i+1),fmt:n=>fmt(min+n*(max-min)),get:()=>clamp((S.tracks[i].p[k]-min)/(max-min),0,1),to:n=>min+n*(max-min)}); }
+KN.push({k:'djf',name:'DJ filter',grp:'Perform',fmt:n=>PS.filt.fmt(Math.abs(n*2-1)<0.03?0:n*2-1),get:()=>(S.djf+1)/2,to:n=>{ const v=n*2-1; return Math.abs(v)<0.03?0:v; }});
+for(const x of KN) KT[x.k]=x;
+RACK.register({
+  knobs:KN, autoSend,
+  // LOOK, a late timer, and how far past its grid a step can reach (swing, rolls) or before it (micro-timing): one step of the slowest track in use
+  get autoAhead(){ if(!T.running) return LOOK+0.03; let r=1, neg=0; for(let i=0;i<NT;i++){ const tr=tpat(i); if(!tr.steps.some(s=>s.on)) continue; r=Math.max(r,1/tr.scale); if(tr.steps.some(s=>s.micro<0)) neg=Math.max(neg,1/tr.scale); } return Math.min(1.5,LOOK+0.03+(r+neg)*stepDur()); },
+  autoShow(k,n){ if(n==null) delete AS[k]; else AS[k]=KT[k].to(n); const f=k==='djf'?AFD.djf:+k[1]===S.sel+1?AFD[k.slice(3)]:null; if(f) f._draw(); },
   prepare(){ ensureCtx(); return G.ready||Promise.resolve(); },
   latency:()=>(S.ctx&&G.core&&NE.node)?(G.bare?0:2*Math.floor(0.006*S.ctx.sampleRate)):NaN,
   playing:()=>!!T.running,
@@ -2006,6 +2089,6 @@ if(window.RACK)RACK.register({
   noteIn(k,n,v,t){ if(k!=='on') return; const ctx=ensureCtx(), vel=Math.max(.05,Math.min(1,(v||100)/127)), tt=Math.max(t,ctx.currentTime+0.002);
     if(n>=36&&n<=43){ if(S.tracks[n-36].buf) trigger(n-36,tt,{vel,lk:null,slice:0,stepIdx:0}); return; }
     if(n>=48){ const ti=S.sel, tk=S.tracks[ti]; if(tk.buf&&n-48<tk.p.slices) trigger(ti,tt,{vel,lk:null,slice:n-48,stepIdx:0}); } }
-});
+})}
 </script>
 </body></html>
