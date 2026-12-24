@@ -206,8 +206,8 @@ function MMD_ENGINE(){
     const V=[mkV(),mkV()];
     let seed=(Math.random()*4294967296)>>>0;
     const white=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return(seed>>>0)/2147483648-1};
-    function derive(){
-      for(let l=0;l<2;l++){const p=P.v[l],v=V[l];
+    function derive(){dv(0);dv(1)}
+    function dv(l){const p=P.v[l],v=V[l];
         v.w=WV[p.wave]??0;v.m=p.mod==='off'?0:p.mod==='lfo'?2:p.mod==='both'?3:1;v.ls=LS[p.lSh]??0;
         const sT=Math.max(.001,+p.swT||.3);v.swK=Math.exp(-6.9/(sT*sr));v.swL=1/(sT*sr);v.swExp=p.swC!=='lin';
         v.nK=Math.exp(-6.9/(Math.max(.002,+p.nDec||.15)*sr));v.aI=1/(Math.max(.0005,+p.att||.001)*sr);v.dK=Math.exp(-6.9/(Math.max(.005,+p.dec||.4)*sr));
@@ -217,8 +217,10 @@ function MMD_ENGINE(){
         v.fx=!(v.ft===0&&p.cut>=.999&&v.fEnv<=0);v.g=Math.tan(Math.PI*Math.min(v.cutHz,sr*.45)/sr);
         const d=clamp(+p.drv||0,0,1);v.dg=1+d*d*14;v.dn=d>0?1/TH(Math.min(v.dg,3)):1;
         const a=(clamp(+p.pan||0,-1,1)+1)*Math.PI/4,lv=clamp(+p.lvl,0,1.5);v.pl=Math.cos(a)*Math.SQRT2*lv*.5;v.pr=Math.sin(a)*Math.SQRT2*lv*.5;
-        v.xm=clamp(+p.xm||0,0,1);v.ring=clamp(+p.ring||0,0,1)}}
+        v.xm=clamp(+p.xm||0,0,1);v.ring=clamp(+p.ring||0,0,1)}
     derive();
+    /* knobs the rack plays (see RackAuto in rack-client.js): "a.cut", "b.tune"; a voice is worked out again only when one of its own moved */
+    let auD=0;const put=(k,v)=>{const l=k[0]==='b'?1:0;P.v[l][k.slice(2)]=v;auD|=1<<l},au=typeof RackAuto==='function'?new RackAuto(k=>P.v[k[0]==='b'?1:0][k.slice(2)],put):null;
     function trig(l,vel,tr,kr){if(P.mute[l]&&kr==null&&tr!=null&&tr.seq)return;
       const p=P.v[l],v=V[l],s=clamp(+p.sens,0,1);
       v.vel=1-s*(1-clamp(vel,0,1));v.tr=tr&&tr.t?tr.t:0;v.kr=kr||1;
@@ -271,7 +273,10 @@ function MMD_ENGINE(){
       const ls=sp==='A'?[0]:sp==='B'?[1]:sp==='both'?[0,1]:[n<60?0:1];
       for(const l of ls){const kr=P.v[l].key?Math.pow(2,(n-(l?60:48))/12):1;push({f:m.at!=null?F(m.at):0,k:'nin',l,v:(m.v||100)/127,kr})}}
     E.msg=m=>{switch(m.t){
-      case'p':{const mu=P.mute;Object.assign(P,m.P);if(!Array.isArray(P.mute))P.mute=mu||[0,0];derive();break}
+      case'p':{const mu=P.mute;Object.assign(P,m.P);if(!Array.isArray(P.mute))P.mute=mu||[0,0];
+        if(au)for(const[k,a]of au.m){const v=m.P.v&&m.P.v[k[0]==='b'?1:0];if(v&&k.slice(2)in v)au.own(k,v[k.slice(2)]);put(k,a.c)}   // what the hand left there waits under the automation
+        auD=0;derive();break}
+      case'au':if(au)au.put(m.L,E.frame,sr);break;   // the engine counts in the context's own frames
       case'trig':trig(clamp(m.l|0,0,1),m.v==null?1:+m.v,null,null);break;
       case'nin':noteIn(m);break;
       case'sq':{const c=Q?Q.cur:null;Q=m.Q;if(c!=null&&run&&m.keep)Q.cur=c;break}
@@ -317,8 +322,9 @@ function MMD_ENGINE(){
     E.process=(L,R,n)=>{const fr0=E.frame;seqAhead(fr0);
       let i=0;
       while(i<n){
+        const on=au&&au.m.size;if(on){au.tick(fr0+i);if(auD){if(auD&1)dv(0);if(auD&2)dv(1);auD=0}}   // 16 samples at a time, and right at each hit
         while(evq.length&&evq[0].f<=fr0+i)doEv(evq.shift(),fr0+i);
-        const end=evq.length?Math.min(n,Math.max(i+1,evq[0].f-fr0)):n;
+        let end=evq.length?Math.min(n,Math.max(i+1,evq[0].f-fr0)):n;if(on)end=Math.min(end,(i|15)+1);
         render(L,R,i,end,fr0);i=end}
       E.frame+=n;
       if(E.emit&&vis){rep+=n;if(rep>=sr/30){rep=0;E.emit({t:'vu',pk:peak,e:[V[0].env,V[1].env],sc:Array.from(sc),sci});peak*=.5}}};
@@ -346,8 +352,9 @@ const el=(t,a,...k)=>{const e=document.createElement(t);if(a)for(const n in a){i
 const ENG=MMD_ENGINE();
 const NN=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 const hzNote=h=>{const m=69+12*Math.log2(h/440),r=Math.round(m);return NN[((r%12)+12)%12]+(Math.floor(r/12)-1)};
-const fmtS=s=>s<1?Math.round(s*1000)+' ms':s.toFixed(2)+' s';
-const fmtHz=h=>h>=1000?(h/1000).toFixed(h>=10000?1:2)+' k':h>=100?Math.round(h)+'':h.toFixed(1);
+const fmtS=s=>s<.0095?(s*1000).toFixed(1)+' ms':s<1?Math.round(s*1000)+' ms':s.toFixed(2)+' s';
+const fmtHz=h=>h>=1000?(h/1000).toFixed(h>=10000?1:2)+' kHz':h>=100?Math.round(h)+' Hz':h.toFixed(1)+' Hz';
+const db=g=>g<1e-3?'−∞ dB':(g=20*Math.log10(g),(g>.05?'+':g<-.05?'−':'')+Math.abs(g).toFixed(1)+' dB');
 
 /* ---------- kits (both voices) ---------- */
 const V0=ENG.DEFV;
@@ -411,7 +418,7 @@ const pat=()=>S.sq.pats[S.sq.cur];
 const isEmpty=p=>!p.st.some(r=>r.some(s=>s.on));
 
 /* ---------- audio ---------- */
-const WSRC=MMD_ENGINE.toString()+`
+const WSRC=(window.RACK&&RACK.autoSrc||'')+MMD_ENGINE.toString()+`
 const E=MMD_ENGINE().create(sampleRate);
 class MMDProc extends AudioWorkletProcessor{constructor(){super();E.emit=m=>this.port.postMessage(m);this.port.onmessage=ev=>E.msg(ev.data)}
   process(i,o){const c=o[0];if(!c||!c[0])return true;E.frame=currentFrame;E.process(c[0],c[1]||c[0],c[0].length);return true}}
@@ -447,7 +454,7 @@ function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);Object.a
 const lg=(a,b)=>({to:x=>a*Math.pow(b/a,x),from:v=>Math.log(v/a)/Math.log(b/a)}),ln=(a,b)=>({to:x=>a+(b-a)*x,from:v=>(v-a)/(b-a)});
 const KN={
   tune:['Tune',lg(20,4000),v=>fmtHz(v)+' · '+hzNote(v)],
-  swp:['Sweep',ln(-48,48),v=>(v>0?'+':'')+Math.round(v)+' st',1],
+  swp:['Sweep',ln(-48,48),v=>(v>=.5?'+':'')+Math.round(v)+' st',1],
   swT:['Time',lg(.003,4),fmtS],
   lHz:['Speed',lg(.1,120),v=>(v<10?v.toFixed(2):v.toFixed(1))+' Hz'],
   lDep:['Depth',ln(0,24),v=>v.toFixed(1)+' st'],
@@ -458,11 +465,11 @@ const KN={
   dec:['Decay',lg(.01,6),fmtS],
   cut:['Cutoff',ln(0,1),v=>v>=.999?'open':fmtHz(20*Math.pow(1000,v))],
   res:['Reso',ln(0,1),v=>Math.round(v*100)+'%'],
-  fEnv:['F env',ln(-1,1),v=>(v>0?'+':'')+Math.round(v*100)+'%'],
-  drv:['Drive',ln(0,1),v=>Math.round(v*100)+'%'],
+  fEnv:['F env',ln(-1,1),v=>(v>0?'+':'')+(v*4.16/Math.LN2).toFixed(1)+' oct'],
+  drv:['Drive',ln(0,1),v=>v<=0?'off':db(1+v*v*14)],
   xm:['X-mod',ln(0,1),v=>Math.round(v*100)+'%'],
   ring:['Ring',ln(0,1),v=>Math.round(v*100)+'%'],
-  lvl:['Level',ln(0,1),v=>Math.round(v*100)+'%'],
+  lvl:['Level',ln(0,1),db],
   pan:['Pan',ln(-1,1),v=>Math.abs(v)<.01?'C':(v<0?'L ':'R ')+Math.round(Math.abs(v)*100)],
   sens:['Sense',ln(0,1),v=>Math.round(v*100)+'%'],
 };
@@ -474,17 +481,20 @@ const SEGS={
   ft:[['lp','LP'],['bp','BP'],['hp','HP']],
 };
 const CT=[];
+/* the knobs to the rack: "a.cut", "b.tune". AS: where the rack is holding a knob (automation, 0..1), for the panel to draw. KS: draws one knob or switch.
+   moved(): a hand on a knob, never a kit, a roll or an undo */
+const AS={},KS={},kk=(l,k)=>(l?'b.':'a.')+k,moved=(k,tap)=>{delete AS[k];if(RACKED&&RACK.knob)RACK.knob(k,tap)};
 function changed(){S.name='';pSend();saveSoon();syncAll()}
 function knob(l,k){const [lab,mp,fmt,step]=KN[k];const inp=el('input',{type:'range',min:0,max:1000,step:1,'aria-label':(l?'B ':'A ')+lab});const out=el('output');
-  const set=()=>{const v=P.v[l][k];inp.value=Math.round(clamp(mp.from(v),0,1)*1000);out.textContent=fmt(v)};
+  const q=kk(l,k),set=KS[q]=()=>{const v=q in AS?mp.to(AS[q]):P.v[l][k];inp.value=Math.round(clamp(mp.from(v),0,1)*1000);out.textContent=fmt(v)};
   let snapd=false;
-  inp.oninput=()=>{if(!snapd){snap();snapd=true}let v=mp.to(inp.value/1000);if(step)v=Math.round(v/step)*step;P.v[l][k]=+v.toPrecision(5);out.textContent=fmt(P.v[l][k]);S.name='';pSend();saveSoon();drawPad(l);$('#kName').textContent=''};
+  inp.oninput=()=>{if(!snapd){snap();snapd=true}let v=mp.to(inp.value/1000);if(step)v=Math.round(v/step)*step;P.v[l][k]=+v.toPrecision(5);out.textContent=fmt(P.v[l][k]);S.name='';pSend();moved(q);saveSoon();drawPad(l);$('#kName').textContent=''};
   inp.onchange=()=>{snapd=false};
-  inp.ondblclick=()=>{snap();P.v[l][k]=V0[k];changed()};
-  CT.push(set);return el('label',{class:'fd'},lab,inp,out)}
-function seg(l,k,cls){const box=el('div',{class:'seg',role:'group','aria-label':k});
-  const bs=SEGS[k].map(([v,t])=>{const b=el('button',{class:'btn',type:'button'},t);b.onclick=()=>{snap();P.v[l][k]=v;changed()};return[b,v]});
-  bs.forEach(([b])=>box.append(b));CT.push(()=>bs.forEach(([b,v])=>b.setAttribute('aria-pressed',P.v[l][k]===v)));return box}
+  inp.ondblclick=()=>{snap();P.v[l][k]=V0[k];delete AS[q];changed();moved(q,true)};
+  CT.push(set);return el('label',{class:'fd',style:k==='tune'?'grid-template-columns:58px minmax(0,1fr) 92px':null},lab,inp,out)}
+function seg(l,k,cls){const box=el('div',{class:'seg',role:'group','aria-label':k}),q=kk(l,k);
+  const bs=SEGS[k].map(([v,t])=>{const b=el('button',{class:'btn',type:'button'},t);b.onclick=()=>{snap();P.v[l][k]=v;delete AS[q];changed();moved(q,true)};return[b,v]});
+  bs.forEach(([b])=>box.append(b));CT.push(KS[q]=()=>{const c=q in AS?SEGS[k][Math.round(AS[q]*(bs.length-1))][0]:P.v[l][k];bs.forEach(([b,v])=>b.setAttribute('aria-pressed',c===v))});return box}
 function tog(l,k,lab,title){const b=el('button',{class:'btn sm',type:'button',title},lab);b.onclick=()=>{snap();P.v[l][k]=P.v[l][k]?0:1;changed()};CT.push(()=>b.setAttribute('aria-pressed',!!P.v[l][k]));return b}
 const PADS=[];
 function buildVoice(l){const L=l?'B':'A';
@@ -529,7 +539,7 @@ function drawPad(l){const {cv,pr}=PADS[l],p=P.v[l];const r=cv.getBoundingClientR
   const lo=Math.min(-12,...ss)-2,hi=Math.max(12,...ss)+2,y=s=>H*.06+(H*.88)*(1-(s-lo)/(hi-lo));
   c.strokeStyle=ink;c.lineWidth=1.5*dpr;c.beginPath();ss.forEach((s,i)=>{i?c.lineTo(W*i/N,y(s)):c.moveTo(0,y(s))});c.stroke();
   c.strokeStyle=sig;c.setLineDash([3*dpr,3*dpr]);c.beginPath();c.moveTo(0,y(0));c.lineTo(W,y(0));c.stroke();c.setLineDash([]);
-  pr.textContent=fmtHz(p.tune)+' Hz · '+hzNote(p.tune)+'\n'+fmtS(T)}
+  pr.textContent=fmtHz(p.tune)+' · '+hzNote(p.tune)+'\n'+fmtS(T)}
 const ro=new ResizeObserver(()=>{drawPad(0);drawPad(1)});ro.observe(PADS[0].pad);ro.observe(PADS[1].pad);
 PADS.forEach(x=>x.pr.style.whiteSpace='pre');
 
@@ -538,7 +548,7 @@ function segG(id,items,get,set){const box=$(id);const bs=items.map(([v,t,ti])=>{
   CT.push(()=>bs.forEach(([b,v])=>b.setAttribute('aria-pressed',get()===v)))}
 segG('#segSplit',[['split','Split','Below C4 play A, C4 and up play B'],['A','A'],['B','B'],['both','Both']],()=>P.split,v=>{P.split=v;changed()});
 $('#bLink').onclick=()=>{snap();P.link=P.link?0:1;changed()};
-const vol=$('#vol');vol.oninput=()=>{P.vol=+vol.value;$('#oVol').textContent=Math.round(P.vol*100)+'%';pSend();saveSoon()};
+const vol=$('#vol');vol.oninput=()=>{P.vol=+vol.value;$('#oVol').textContent=db(P.vol);pSend();saveSoon()};
 const chaos=$('#chaos');chaos.oninput=()=>{S.chaos=+chaos.value;$('#oCh').textContent=Math.round(S.chaos*100)+'%';saveSoon()};
 segG('#segSty',STYLES.map((s,i)=>[i,s]),()=>S.sty,v=>{S.sty=v;saveSoon();syncAll()});
 const kitBox=$('#kits');KITS.forEach(k=>{const b=el('button',{class:'btn',type:'button',title:k[1]},k[0]);
@@ -629,7 +639,7 @@ $('#bPlay').onclick=togglePlay;
 addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input'))return;if(e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.key===' '){e.preventDefault();togglePlay()}else if(e.key==='z'||e.key==='Z')hitPad(0,1);else if(e.key==='x'||e.key==='X')hitPad(1,1)});
 
-function syncAll(){CT.forEach(f=>f());vol.value=P.vol;$('#oVol').textContent=Math.round(P.vol*100)+'%';chaos.value=S.chaos;$('#oCh').textContent=Math.round(S.chaos*100)+'%';
+function syncAll(){CT.forEach(f=>f());vol.value=P.vol;$('#oVol').textContent=db(P.vol);chaos.value=S.chaos;$('#oCh').textContent=Math.round(S.chaos*100)+'%';
   bpmI.value=S.bpm;$('#bLink').setAttribute('aria-pressed',!!P.link);$('#kName').textContent=S.name||'';
   $('#edHint').textContent=(EDS.find(x=>x[0]===U.ed)||EDS[0])[2]+'. Lanes have their own length, so A and B can drift against each other.';
   drawPad(0);drawPad(1);renderSeq();render()}
@@ -658,7 +668,13 @@ syncAll();requestAnimationFrame(frame);
 /* rack link: the rack owns the clock and the notes; this page owns the sound */
 if(window.RACK){
   const rkMsg=t0=>{const sr=A.ctx.sampleRate,g=RACK.segs(t0);return{spf:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,spf:x.spp*sr}))}};
+  /* the knobs automation lanes and mod nodes can play: every fader and switch of both voices */
+  const KL=[],SN={wave:'Wave',mod:'Mod',swC:'Sweep curve',lSh:'LFO shape',ft:'Filter type'};
+  for(let l=0;l<2;l++){const grp=l?'B':'A';
+    for(const k in SN){const it=SEGS[k],n1=it.length-1;KL.push({k:kk(l,k),name:SN[k],grp,step:it.length,fmt:n=>it[Math.round(n*n1)][1],get:()=>Math.max(0,it.findIndex(x=>x[0]===P.v[l][k]))/n1,to:n=>it[Math.round(clamp(n,0,1)*n1)][0]})}
+    for(const k in KN){const[name,mp,fmt]=KN[k];KL.push({k:kk(l,k),name,grp,fmt:n=>fmt(mp.to(n)),get:()=>clamp(mp.from(P.v[l][k]),0,1),to:mp.to})}}
   RACK.register({
+    knobs:KL,autoSend(L){send({t:'au',L})},autoShow(k,n){if(n==null)delete AS[k];else AS[k]=n;if(KS[k])KS[k]()},
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     tempo(){if(A.ctx&&RACK.linked())send(Object.assign({t:'rk'},rkMsg(A.ctx.currentTime)))},
