@@ -229,7 +229,7 @@
       if (count) seq._sendStart = true;           // Start goes out right before pos 0
       else HX.midi.start(t0 - 0.001);
     }
-    startEngine(-count, t0);                        // pos -count happens at t0
+    startEngine(opts.since > 0 ? opts.since : -count, t0);   // pos -count happens at t0 (since: a song started midway, the pattern is already that far in)
   };
 
   function silenceAfter(t) {

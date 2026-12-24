@@ -29,10 +29,10 @@
         used: P.map(p => p.tracks.some(T => T.steps.some((s, k) => k < p.len && s && !s.trigless))) };
     },
     cue(i, t) { seq.cueAt(i, t); },
-    start(t0, p, pat) {
+    start(t0, p, pat, since) {
       HX.audio.ensure();
       if (seq.playing || seq.paused) seq.stop();
-      seq.start({ fromTop: true, rack: true, at: t0, pat: pat != null ? pat : null });
+      seq.start({ fromTop: true, rack: true, at: t0, pat: pat != null ? pat : null, since });
     },
     stop(at) {
       if (!seq.playing) return;

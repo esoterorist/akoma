@@ -989,10 +989,14 @@ function evalCond(c,cyc,fill,pre,first,nei){if(!c)return true;
   const [a,b]=c.split(':').map(Number);return cyc%b===a-1}
 class Clock{
   constructor(getS,o){this.S=getS;this.o=o||{};this.gp=this.o.gp||(i=>this.S().patterns[i]);this.fill=false;this.repeat=null;this.brakeT=null;this.queued=null;this.cue=null}
-  start(t0,pat){const S=this.S();this.song=!!this.o.song;this.pat=pat;this.chainPos=0;this.chainRep=0;
+  /* since = 16ths the pattern has already run when a song starts midway */
+  start(t0,pat,since){const S=this.S();this.song=!!this.o.song;this.pat=pat;this.chainPos=0;this.chainRep=0;
     if(this.song&&S.chain.length)this.pat=S.chain[0].pat;
     this.mCount=0;this.mTotal=0;this.mGrid=t0;this.loops=0;this.gcycle=0;this.lastAcc=false;this.queued=null;this.cue=null;
-    this.tr=Array.from({length:NT},()=>({count:0,grid:t0,pre:true,skip:-1,cyc:0,seen:false}))}
+    this.tr=Array.from({length:NT},()=>({count:0,grid:t0,pre:true,skip:-1,cyc:0,seen:false}));
+    if(since>0){const p=this.gp(this.pat);this.mCount=since%p.len;this.loops=this.gcycle=Math.floor(since/p.len);const run=p.reset==='bar'?this.mCount:since;
+      this.tr.forEach((tr,i)=>{const sp=p.tracks[i].speed||1,len=clamp(p.tracks[i].len|0,1,MAXS);tr.count=Math.ceil(run*sp-1e-6);tr.grid=this.adv(t0,tr.count/sp-run);
+        tr.seen=since>0;tr.cyc=Math.max(0,Math.ceil(tr.count/len)-1+(p.reset==='bar'?this.loops*Math.ceil(p.len*sp/len-1e-6):0))})}}
   fac(t){return this.brakeT==null?1:Math.max(.2,1-(t-this.brakeT)/1.5)}
   sd(t){return 60/(this.S().bpm*this.fac(t))/4}
   adv(T,n){return(this.o.live&&window.RACK&&RACK.linked()&&this.brakeT==null)?RACK.adv(T,n):T+n*this.sd(T)}
@@ -1593,7 +1597,7 @@ if(window.RACK)RACK.register({
   tempo:v=>setBpm(v),
   patterns:()=>({n:S.patterns.length,cur:A.playing&&A.clock?A.clock.pat:S.cur,label:i=>String(i+1),name:i=>S.names[i]||'',used:S.patterns.map(p=>p.tracks.some(t=>t.steps.some(Boolean)))}),
   cue(i,t){i=clamp(i|0,0,S.patterns.length-1);if(!A.playing||!A.clock){S.cur=i;U.step=null;U.page=0;renderAll();return}A.clock.cue={pat:i,t};A.clock.queued=null},
-  async start(t0,p,pat){if(!await ensureAudio())return;A.stopAt=null;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.step=null;U.page=0;renderAll()}A.clock.o.song=arr?false:S.songMode;A.clock.start(t0,S.cur);
+  async start(t0,p,pat,since){if(!await ensureAudio())return;A.stopAt=null;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.step=null;U.page=0;renderAll()}A.clock.o.song=arr?false:S.songMode;A.clock.start(t0,S.cur,since);
     if(S.songMode&&S.chain.length&&S.cur!==A.clock.pat){S.cur=A.clock.pat;U.step=null;renderAll()}
     A.playing=true;A.uq=[];tick();renderTransport()},
   stop(at){if(!A.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){A.stopAt=at;return}stop()}

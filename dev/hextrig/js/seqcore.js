@@ -298,6 +298,7 @@ window.HX = window.HX || {};
         song: { idx: songIdx || 0, active: !!(P.song && P.song.on && P.song.entries.length) }, skip: {}, halted: false, tracks: [],
       };
       for (let i = 0; i < HX.CONST.TRACKS; i++) st.tracks.push(newTrack(i, 0, patI, 0));
+      if (startPos > 0) for (const tr of st.tracks) tr.n = Math.ceil(startPos / tr.slen - EPS);
       snaps = [];
     };
 

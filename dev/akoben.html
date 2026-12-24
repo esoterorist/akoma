@@ -418,7 +418,7 @@ class Engine{
       case'bpm':S.bpm=m.v;this.upd();if(this.ev)this.ev.push({p:q.pos16,k:'tempo',bpm:m.v});break;
       case'chain':S.chain=m.chain;break;
       case'seed':S.seed=m.v;break;
-      case'play':this.play(!!m.song,m.pat);q.stopF=null;if(m.at!=null&&this.cf!=null)q.nextTick=Math.max(this.frame+1,m.at*this.sr-this.cf);if(m.spf&&this.cf!=null){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
+      case'play':this.play(!!m.song,m.pat);if(m.since>0)this.from(m.since|0);q.stopF=null;if(m.at!=null&&this.cf!=null)q.nextTick=Math.max(this.frame+1,m.at*this.sr-this.cf);if(m.spf&&this.cf!=null){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
       case'stop':if(m.at!=null&&this.cf!=null&&q.playing)q.stopF=m.at*this.sr-this.cf;else this.stop();break;
       case'rsw':this.rsw=clamp(+m.v||0,0,.5);break;/* rack swing: 0 = the pattern's own */
       case'rk':if(this.cf==null)break;if(m.off){q.rk=null;q.rkS=0}else{q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}break;
@@ -435,6 +435,8 @@ class Engine{
       case'take':this.takeMsg(!!m.on);break;
     }}
   /* ---------- transport ---------- */
+  /* a song started midway: stand where the pattern would be after n 16ths */
+  from(n){const q=this.q,p=this.pat();q.cnt=n%p.len;q.cyc=Math.floor(n/p.len);q.lc=n;q.base=p.reset==='free'?0:n-q.cnt}
   play(song,pat){const q=this.q,S=this.S;if(pat!=null)q.cur=pat;
     q.playing=true;q.song=song&&S.chain.length>0;q.cpos=0;q.crep=0;if(q.song)q.cur=S.chain[0].pat;
     q.cnt=0;q.lc=0;q.base=0;q.tot=0;q.cyc=0;q.pre=true;q.queued=-1;q.cueF=null;q.pos16=0;q.hist=[];
@@ -1393,8 +1395,8 @@ if(window.RACK){
     cue(i,t){i=clamp(i|0,0,S.patterns.length-1);if(!U.playing){if(i!==S.cur){S.cur=i;U.page=0;renderAll()}send({t:'cur',i});return}send({t:'cue',i,at:t})},
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
-    async start(t0,p,pat){if(!await ensureAudio())return;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.page=0;renderAll()}
-      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+    async start(t0,p,pat,since){if(!await ensureAudio())return;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.page=0;renderAll()}
+      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;for(const n of[...U.keysDown])noteUp(n);renderTransport()}
   });

@@ -399,7 +399,7 @@ class Eng{
     q.playing=true;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);this.emit({t:'patsw',i:q.cur})}
   /* start on the rack's bar: if the audio thread only woke after that moment, join on the grid a few steps in instead of starting late */
   startAt(m){const q=this.q;q.nextTick=m.at*this.sr-this.cf;if(m.spf){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}
-    const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick;if(late>0){const k=Math.ceil(late/sl),p=this.S.pats[q.cur];q.nextTick+=k*sl;q.tot=k;q.cnt=k%(p?p.len:16)}}
+    const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick;const k=late>0?Math.ceil(late/sl):0,p=this.S.pats[q.cur];q.nextTick+=k*sl;q.tot=k;q.cnt=(k+(m.since|0))%(p?p.len:16)/* m.since = 16ths the pattern has already run when a song starts midway */}
   stop(){const q=this.q;q.playing=false;this.pend=null;this.evq=this.evq.filter(e=>e.x&&e.k!=='tick');this.srcOff(1);this.srcOff(4);this.ov={};this.dirty=true;
     if(this.nout&&this.cf!=null)this.emit({t:'nout',k:'off',n:null,v:0,f:this.frame+this.cf});q.aTick=this.frame+8;q.aCnt=0;this.kmQ=[];this.emit({t:'pos',pl:false})}
   genStep(){const q=this.q,S=this.S,G=this.G;
@@ -853,8 +853,8 @@ if(window.RACK){
     cue(i,t){i=clamp(i|0,0,NPAT-1);if(!U.playing){if(i!==S.cur){S.cur=i;U.sel=0;U.page=0;renderSeq()}send({t:'cur',i});return}send({t:'cue',i,at:t})},
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
-    async start(t0,p,pat){if(!await ensureAudio())return;if(pat!=null&&pat!==S.cur){S.cur=clamp(pat|0,0,NPAT-1);U.sel=0;U.page=0;renderSeq()}
-      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',pat:S.cur,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+    async start(t0,p,pat,since){if(!await ensureAudio())return;if(pat!=null&&pat!==S.cur){S.cur=clamp(pat|0,0,NPAT-1);U.sel=0;U.page=0;renderSeq()}
+      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;renderTransport()}
   });

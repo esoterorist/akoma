@@ -400,8 +400,8 @@ const ADV=t=>linked()?RACK.adv(t,1):t+stepDur();
 let tW=null; try{ tW=new Worker(URL.createObjectURL(new Blob(['let id=null;onmessage=e=>{clearInterval(id);if(e.data>0)id=setInterval(()=>postMessage(0),e.data)}'],{type:'text/javascript'}))); tW.onmessage=()=>sched(); }catch(e){ tW=null; }
 function tOn(){ if(tW) tW.postMessage(20); else timer=setInterval(sched,20); }
 function tOff(){ if(tW) tW.postMessage(0); if(timer){ clearInterval(timer); timer=null; } }
-function play(at){ if(at==null&&linked()){ audio(); RACK.toggle(); return; } const a=audio(); if(S.playing){ if(at!=null) return; stop(); return; }
-  S.playing=true; pos=0; rpt=null; cue=null; stopAt=null; nextT=at!=null?at:a.ctx.currentTime+.06; tOn(); sched(); renderTransport(); }
+function play(at,since){ if(at==null&&linked()){ audio(); RACK.toggle(); return; } const a=audio(); if(S.playing){ if(at!=null) return; stop(); return; }
+  S.playing=true; pos=(since|0)%(P().len*8); rpt=null; cue=null; stopAt=null; nextT=at!=null?at:a.ctx.currentTime+.06; tOn(); sched(); renderTransport(); }
 function stop(){ S.playing=false; tOff(); cue=null; stopAt=null; pending=[]; S.ph=-1; if(S.next!=null){ S.pat=S.next; S.next=null; }
   if(A){ const t=A.ctx.currentTime; A.fut.forEach(f=>{ if(f.t>t) try{ f.v.s.stop(0); }catch(e){} }); A.fut=[]; }
   renderTransport(); renderSeq(); renderPats(); }
@@ -897,7 +897,7 @@ if(window.RACK)RACK.register({
   tempo:v=>setBpm(v),
   patterns:()=>({n:4,cur:S.pat,label:i=>'ABCD'[i],used:S.pats.map(p=>p.tr.some(r=>r.some(x=>x)))}),
   cue(i,t){ i=Math.max(0,Math.min(3,i|0)); if(!S.playing){ S.pat=i; S.next=null; S.view=0; saveSoon(); renderPats(); renderSeq(); return; } S.next=null; cue={pat:i,t}; renderPats(); },
-  start(t0,p,pat){ audio(); if(S.playing){ S.playing=false; tOff(); } if(pat!=null){ S.pat=Math.max(0,Math.min(3,pat|0)); S.next=null; S.view=0; renderPats(); } play(t0); },
+  start(t0,p,pat,since){ audio(); if(S.playing){ S.playing=false; tOff(); } if(pat!=null){ S.pat=Math.max(0,Math.min(3,pat|0)); S.next=null; S.view=0; renderPats(); } play(t0,since); },
   stop(at){ if(!S.playing) return; if(at!=null&&A&&at>A.ctx.currentTime+.02){ stopAt=at; return; } stop(); },
   // note wires: pads are notes 36–51 (pad 1 = 36), out as the sequencer plays them; in, a pad note hits its pad and any
   // other note plays the selected pad pitched (60 = as sampled)

@@ -1937,7 +1937,10 @@ function condOK(c,cycle,fill,pre,first){
 }
 class Seq{
   constructor(G,opts){ this.G = G; this.o = opts||{}; this.pre = new Array(NPARTS).fill(true); this.firstLoop = true; this.onStep = null; this.onTrig = null; this.onSwitch = null; }
-  start(t0,pi){ this.cue = null; this.pi = pi; this.n = 0; this.next = t0; this.total = 0; this.halfAnchor = 0; this.songPos = 0; this.songRep = 0; this.firstLoop = true; this.lastFx = [{},{},{}]; this.rptAnchor = 0; }
+  // since = 16ths the pattern has already run when a song starts midway
+  start(t0,pi,since){ this.cue = null; this.pi = pi; this.n = 0; this.next = t0; this.total = 0; this.halfAnchor = 0; this.songPos = 0; this.songRep = 0; this.firstLoop = true; this.lastFx = [{},{},{}]; this.rptAnchor = 0;
+    if(since>0){ const p = this.o.patterns()[pi], b = BEATS[p.beat|0][1]*4, k = Math.ceil(since/b - 1e-6);
+      this.total = k; this.n = k%p.len; this.firstLoop = k < p.len; if(k*b-since > 1e-6) this.next = RACK.adv(t0, k*b-since); } }
   stepDur(p){ return 60/this.bpm()*BEATS[p.beat|0][1]; }
   bpm(){ return this.o.bpm ? this.o.bpm() : S.bpm; }
   run(horizon){ let guard = 0; while(this.next < horizon && guard++ < 64){ this.step(this.next); this.advance(); } }
@@ -2211,7 +2214,7 @@ function tick(){
   }
   arpRun(horizon);
 }
-function play(at){
+function play(at,since){
   ensureAudio();
   if(rackOn() && !RKS.self){ if(!S.playing) RACK.toggle(); return; }
   if(S.playing) return;
@@ -2219,7 +2222,7 @@ function play(at){
   if(!tLock()) S.bpm = pat().bpm;
   applyFx(); G.bpm = S.bpm;
   RKS.stopAt = null;
-  const t0 = at!=null ? at : AC.currentTime+.06; seq.start(t0,S.pi); seq.songPos = 0; seq.songRep = 0;
+  const t0 = at!=null ? at : AC.currentTime+.06; seq.start(t0,S.pi,since); seq.songPos = 0; seq.songRep = 0;
   S.playing = true; S.queued = -1; midiStart(t0);
   try{ navigator.wakeLock && navigator.wakeLock.request('screen').then(w=>wakeLock=w).catch(()=>{}); }catch(e){}
   refreshTransport(); stepsDirty = true;
@@ -3168,8 +3171,8 @@ if(window.RACK){
     cue(i,t){ i = Math.max(0,Math.min(63,i|0)); pat(i);
       if(!S.playing || !seq){ S.pi = i; S.bank = Math.floor(i/16); S.queued = -1; applyFx(); retime(); deckDirty = true; stepsDirty = true; markDirty(); return; }
       S.queued = -1; seq.cue = {pi:i, t}; deckDirty = true; },
-    start(t0,p,pi){ ensureAudio(); RKS.self = true; RKS.arr = pi!=null;
-      try{ if(S.playing) stop(); if(pi!=null){ pi = Math.max(0,Math.min(63,pi|0)); pat(pi); S.pi = pi; S.bank = Math.floor(pi/16); } play(t0); }finally{ RKS.self = false; } },
+    start(t0,p,pi,since){ ensureAudio(); RKS.self = true; RKS.arr = pi!=null;
+      try{ if(S.playing) stop(); if(pi!=null){ pi = Math.max(0,Math.min(63,pi|0)); pat(pi); S.pi = pi; S.bank = Math.floor(pi/16); } play(t0,since); }finally{ RKS.self = false; } },
     stop(at){ if(!S.playing) return;
       if(at!=null && AC && at > AC.currentTime+.02){ RKS.stopAt = at; return; }
       RKS.self = true; try{ stop(); }finally{ RKS.self = false; } },

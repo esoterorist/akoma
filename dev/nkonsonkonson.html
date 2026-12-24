@@ -1250,9 +1250,10 @@ const swingOff=d=>(S.swing/50-1)*d;
 function condOK(c,loop,ts){ switch(c){ case 'FILL': return S.fill; case '!FILL': return !S.fill; case 'PRE': return ts.pre; case '!PRE': return !ts.pre; case '1ST': return loop===0; case '!1ST': return loop>0; }
   const k=c.indexOf(':'); const x=+c.slice(0,k), y=+c.slice(k+1); return loop%y===x-1; }
 function resetTracks(t){ T.gen++; T.trs=S.tracks.map(()=>({n:0,next:t,pre:false})); }
-function play(at){ if(at==null&&window.RACK&&RACK.linked()){ ensureCtx(); RACK.toggle(); return; } const ctx=ensureCtx(); if(T.running) return; const t=at!=null?at:ctx.currentTime+0.08; T.stopAt=null;
+function play(at,since){ if(at==null&&window.RACK&&RACK.linked()){ ensureCtx(); RACK.toggle(); return; } const ctx=ensureCtx(); if(T.running) return; const t=at!=null?at:ctx.currentTime+0.08; T.stopAt=null;
   if(S.queued!=null){ S.pat=S.queued; S.queued=null; }
   T.running=true; T.cue=null; T.master={n:0,next:t}; T.patStart=0; T.barT.clear(); resetTracks(t); T.ev.length=0; T.ph.fill(-1);
+  if(since>0){ T.patStart=-since; T.trs.forEach((x,i)=>{ const sc=tpat(i).scale; x.n=Math.ceil(since*sc-1e-6); x.next=RKADV(t,x.n/sc-since); }); }   // a song started midway: every track stands where it would have
   S.lanes.forEach(L=>{ if(L.pend) L.pend=null; L.anchor=0; L._last=null; });
   startTimer(); tick(); refreshTransport(); }
 function stop(){ if(T._st){ clearTimeout(T._st); T._st=0; } if(!T.running) return; T.stopAt=null; T.running=false; stopTimer(); silence(); const t=S.ctx.currentTime;
@@ -1998,7 +1999,7 @@ if(window.RACK)RACK.register({
   tempo:v=>setBpm(v),
   patterns:()=>({n:8,cur:S.pat,label:i=>PATN[i],used:Array.from({length:8},(_,i)=>patHas(i))}),
   cue(i,t){ i=Math.max(0,Math.min(7,i|0)); if(!T.running){ S.pat=i; S.queued=null; S.step=null; dirty.grid=true; refreshAll(); return; } S.queued=null; T.cue={pat:i,t}; refreshAll(); },
-  start(t0,p,pat){ ensureCtx(); if(T.running){ T.running=false; stopTimer(); } T.arr=pat!=null; if(pat!=null){ S.pat=Math.max(0,Math.min(7,pat|0)); S.queued=null; S.step=null; dirty.grid=true; } play(t0); },
+  start(t0,p,pat,since){ ensureCtx(); if(T.running){ T.running=false; stopTimer(); } T.arr=pat!=null; if(pat!=null){ S.pat=Math.max(0,Math.min(7,pat|0)); S.queued=null; S.step=null; dirty.grid=true; } play(t0,since); },
   stop(at){ if(!T.running) return; if(at!=null&&at>S.ctx.currentTime+.02){ if(T._st){ clearTimeout(T._st); T._st=0; } T.stopAt=at; return; } stop(); },
   // note wires: 36–43 hit tracks 1–8; 48 and up play slice (note − 48) of the selected track
   noteListen(on){ rkN=!!on; },

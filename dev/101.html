@@ -278,7 +278,7 @@ class Core{
   rkMsg(d){ if(d.off){ this.rk=null; return; }
     if(d.a||!this.rk) this.rk={gF:null,go:0,f:d.f,n0:d.n|0,n:0,gS:d.s,q:[]};   // n0 = the rack 16th at frame f, n = the one at gF, go = when it sounds (gF + swing)
     if(d.q) this.rk.q=d.q.slice();
-    if(d.st!=null){ this.rk.gF=d.st; this.rk.n=d.sn|0; this.rkGo(); this.lastN=null; this.si=-1; this.ai=-1; this.anx=null; this.ann(d.st,this.rk.gS,this.rk.go); }
+    if(d.st!=null){ this.rk.gF=d.st; this.rk.n=d.sn|0; this.rkGo(); this.lastN=null; this.si=(d.si|0)%(this.steps.length||1)-1; this.ai=-1; this.anx=null; this.ann(d.st,this.rk.gS,this.rk.go); }
   }
   rkGo(){ const r=this.rk; r.go=r.gF+((r.n&1)?this.swg*r.gS:0); }
   usePat(i){ if(!this.pats[i]) i=0; this.pc=i; this.fl=this.pats[i]; this.steps=this.fl.s; }
@@ -1138,11 +1138,11 @@ caseVis(); allVis(); drawSeq(); patVis(); btnVis(); bounceVis(); renderTakes(); 
 <script>
 /* rack link: the arpeggiator and sequencer step on the rack's 16ths; bar recordings start on its bar lines */
 if(window.RACK){
-  const rkSync=st=>{ if(!ctx||!ready) return; const sr=ctx.sampleRate;
+  const rkSync=(st,since)=>{ if(!ctx||!ready) return; const sr=ctx.sampleRate;
     if(!RACK.linked()){ send({t:'rk',off:1}); return; }
     const g=RACK.segs(st!=null?Math.min(st,ctx.currentTime):ctx.currentTime);
     const m={t:'rk',a:1,f:g[0].t*sr,n:Math.round(g[0].p),s:g[0].spp*sr,q:g.slice(1).map(x=>({f:x.t*sr,n:Math.round(x.p),s:x.spp*sr}))};
-    if(st!=null){ m.st=st*sr; m.sn=Math.round(RACK.posAt(st)); } send(m); };
+    if(st!=null){ m.st=st*sr; m.sn=Math.round(RACK.posAt(st)); m.si=since|0; } send(m); };
   window.RK101={rec(){ if(!RACK.linked()||!ctx) return {}; const o={bpm:RACK.bpm()};
     if(RACK.playing()) o.at=Math.round(RACK.nextGrid(ctx.currentTime+0.05,16)*ctx.sampleRate); return o; }};
   const hasSteps=()=>pats.some(hasNotes); let nOut=false;
@@ -1164,7 +1164,7 @@ if(window.RACK){
     keyMap(tab,t){ send(ctx&&t!=null&&t>ctx.currentTime?{t:'km',tab,f:t*ctx.sampleRate}:{t:'km',tab}); },
     // rack swing (0 = off, else up to .5 of a 16th); the 101 has none of its own
     swing(v){ send({t:'swing',v}); },
-    start(t0,p,pat){ clearTimeout(ui.stopT); if(P.mode!==2||!hasSteps()) return; wake(); if(pat!=null){ send({t:'mode',m:0}); send({t:'cue',i:clamp(pat|0,0,NPAT-1)}); showPat(clamp(pat|0,0,NPAT-1)); } ui.rec=false; ui.play=true; syncMode(); rkSync(t0); btnVis(); },
+    start(t0,p,pat,since){ clearTimeout(ui.stopT); if(P.mode!==2||!hasSteps()) return; wake(); if(pat!=null){ send({t:'mode',m:0}); send({t:'cue',i:clamp(pat|0,0,NPAT-1)}); showPat(clamp(pat|0,0,NPAT-1)); } ui.rec=false; ui.play=true; syncMode(); rkSync(t0,since); btnVis(); },
     stop(at){ if(!ui.play) return; const go=()=>{ ui.play=false; syncMode(); btnVis(); };
       clearTimeout(ui.stopT); if(at!=null&&ctx&&at>ctx.currentTime+.05) ui.stopT=setTimeout(go,Math.max(0,(at-ctx.currentTime-.03)*1000)); else go(); }
   });
