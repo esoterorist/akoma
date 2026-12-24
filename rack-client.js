@@ -19,6 +19,7 @@
   try { if (window.parent !== window && window.parent.RACK_HOST) H = window.parent.RACK_HOST; } catch (e) { H = null; }
   if (!H) return;
   var W = window;
+  if (H.realm) H.realm(W);   // the hidden rack of a render: this page runs on the audio's clock and saves nothing (render.js)
 
   // a copy of a machine (the same page placed again: ?rack=<base>_<n>) is named by that id, and keeps what it saves under its
   // own keys: localStorage keys get 'ant.cp.<id>:' in front, IndexedDB databases get '@<id>' after their name. So each copy

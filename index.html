@@ -774,6 +774,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 <section class="phv" id="ph" hidden aria-label="Phone rack"></section>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="render.js"></script>
 <script src="stem.js"></script>
 <script src="link.js" defer></script>
 <script>
@@ -1374,8 +1375,9 @@ async function copyIdb(from, id) {
   }
   a.close(); b.close();
 }
-Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
+Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, renderTake, RND, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
+if (window.AK_RENDER) H.realm = window.AK_RENDER.realm;   // this page is a render's hidden copy (render.js)
 H.linked = id => !!(D[id] && D[id].c.sync);
 H.outDelay = () => M.lat || 0;   // seconds every machine's sound is held back to line up with the slowest
 H.visible = id => !!st.open && id === st.open;   // only the machine in the dock draws every frame
@@ -1610,7 +1612,7 @@ setInterval(() => {
   const t = performance.now(); let pick = null;
   // Lean: closed machines redraw every 2 s. Super lean: every 6 s, only so that what their frame loops drain (event queues,
   // pattern and view bookkeeping) does not pile up while they are closed
-  const every = st.sup ? 6000 : st.lean ? 2000 : 500;
+  const every = st.sup || H.realm ? 6000 : st.lean ? 2000 : 500;
   for (const d of DL) if (d.loaded && !H.visible(d.id) && d.raf.size && t - d.rafT >= every && (!pick || d.rafT < pick.rafT)) pick = d;
   if (pick) { pick.rafT = t; runRaf(pick, t); }
 }, 80);
@@ -4634,6 +4636,39 @@ function tapOff() {
 }
 
 const rec = { state: 'idle', takes: [], n: 0 };
+/* ---------- Render: a take without playing it ----------
+   A hidden copy of the rack plays the saved session on an offline clock and hands back the take (see render.js). */
+const RND = { f: null, t: '', no: 0 };
+function renderEnd(msg) { if (RND.f) { const f = RND.f; RND.f = null; try { f.src = 'about:blank'; } catch (e) {} f.remove(); } window.AK_RENDER_HOST = null; RND.t = ''; if (msg) toast(msg); render(); }
+function renderTake() {
+  if (RND.f) { renderEnd('Render cancelled.'); return; }
+  const song = arrOn() && st.recLen === 'song', bars = song ? st.arr.secs.slice(st.arr.sel).reduce((a, x) => a + x.bars, 0) + (st.arr.loop === 'song' ? 0 : st.arr.tail) : +st.recLen || 0;
+  if (!bars) { toast('Pick a Length first: a number of bars, or the song (Song mode in the Arranger).'); return; }
+  if (!recFed()) { toast('Wire Output into Rec (or through the Master) to render.'); return; }
+  if (!(window.OfflineAudioContext && OfflineAudioContext.prototype.suspend)) { toast('This browser cannot render offline. Chrome, Edge and Safari can; Rec works everywhere.'); return; }
+  if (rec.state !== 'idle') { toast('A take is being recorded. Render when it is done.'); return; }
+  if (H.playing) stop();
+  ensureCtx();
+  let slow = st.bpm;   // the slowest the song gets, so there is room for all of it
+  if (song) for (const x of st.arr.secs) for (const q of (x.au && x.au.tempo) || []) slow = Math.min(slow, clamp(AUS('tempo').den(q[1]), 40, 240));
+  const secs = bars * 240 / slow + 12, no = ++RND.no;
+  if (secs > 3600) { toast('A render can be up to an hour long.'); return; }
+  for (const d of DL) if (d.loaded) flushMachine(d);
+  save(); saveNow();
+  const here = fn => (...a) => { if (RND.f && no === RND.no) fn(...a); };
+  window.AK_RENDER_HOST = {
+    sr: H.ctx.sampleRate, secs,
+    progress: here((bar, tot, x) => { RND.t = 'Bar ' + Math.floor(bar + 1) + ' / ' + tot + (x > 0 ? ' · ' + x.toFixed(1) + '× real time' : ''); render(); }),
+    fail: here(m => renderEnd('The render stopped: ' + m + '.')),
+    done: here(tk => {
+      rec.n++; const T = Object.assign({}, tk, { n: rec.n, name: 'Render ' + rec.n, file: tk.file.replace(/^akoma-(song|take)-\d+/, 'akoma-render-' + String(rec.n).padStart(2, '0')), blob: new Blob([tk.blob], { type: tk.blob.type }), saved: false });
+      rec.takes.unshift(T); renderEnd('Render ' + rec.n + ' ready: ' + plural(T.bars, 'bar') + (T.lu ? ' at ' + luNum(T.lu.i) + ' LUFS' : '') + '.');
+    }),
+  };
+  RND.t = 'Loading the machines…';
+  const f = RND.f = el('iframe', { src: location.pathname + '?render=1', title: 'Render', 'aria-hidden': 'true', tabindex: '-1', allow: 'autoplay', style: 'position:fixed;left:-3000px;top:0;width:1280px;height:800px;border:0;visibility:hidden' });
+  document.body.append(f); render();
+}
 function recButton() {
   ensureCtx();
   switch (rec.state) {
@@ -4928,10 +4963,11 @@ function buildRec() {
   x.len.firstChild.hidden = !arrOn();
   x.files = el('div', { class: 'seg', role: 'group', 'aria-label': 'What to record' });
   [[true, 'Mix + stems'], [false, 'Mix only']].forEach(([v, l]) => { const bt = el('button', { type: 'button' }, l); bt._v = v; bt.onclick = () => { st.stems = v; save(); render(); }; x.files.append(bt); });
+  x.rnd = el('button', { class: 'btn sm', type: 'button', title: 'Makes the same take without playing it, faster than real time and free of dropouts. The song plays once in order, without follow actions. Uses the Length and Files set here; tap again to cancel.' }, 'Render'); x.rnd.onclick = renderTake;
   x.takes = el('div', { class: 'takes x' });
   const body = el('div', { class: 'nb' }, el('div', { class: 'two' }, x.state, x.btn),
     el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Length'), x.len),
-    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Files'), x.files), x.takes);
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Files'), x.files), el('div', { class: 'msrow x' }, x.rnd), x.takes);
   return shell('rec', 'Rec', '24-bit · bars', body, [port('rec', 'in', 'aud', 'Audio in: wire Output here')]);
 }
 function buildBus(id) {
@@ -6802,7 +6838,7 @@ async function replaceSession(snap) {
 // Takes live in this page's memory only: opening another session reloads the page and they go with it
 const lostTakes = () => rec.takes.filter(t => !t.saved);
 function takesWarn(again) {
-  const l = lostTakes(), on = rec.state === 'rec' || rec.state === 'ending';
+  const l = lostTakes(), on = rec.state === 'rec' || rec.state === 'ending' || !!RND.f;
   if (!l.length && !on) return [];
   const o = [{ text: (l.length ? '⚠ ' + (l.length === 1 ? l[0].name + ' has not been downloaded and goes' : plural(l.length, 'take') + ' have not been downloaded and go') + ' with this page.' : '') + (on ? (l.length ? ' ' : '⚠ ') + 'A take is still being recorded: it is lost too.' : '') }];
   if (l.length) o.push({ label: l.length === 1 ? 'Download the take first' : 'Download the ' + l.length + ' takes first', meta: 'Then this menu comes back', on: async () => { for (const t of l) await saveTake(t); again(); } });
@@ -8871,7 +8907,9 @@ function renderRec() {
       sub = s === 'ending' ? 'Ends on the bar line, tails kept.' : songRec ? 'Song take: ends with the song' + (st.arr && st.arr.loop === 'off' && st.arr.tail ? ' and its ' + st.arr.tail + '-bar tail.' : '.') + ' Rec again ends it on the next bar.' : 'Rec again ends on the next bar.';
     }
   }
+  if (RND.f && s === 'idle') { main = 'Rendering'; sub = RND.t; }
   txt(x.state.firstChild, main); txt(x.state.lastChild, sub);
+  txt(x.rnd, RND.f ? 'Cancel render' : 'Render');
   for (const b of x.len.children) att(b, 'aria-pressed', b._v === st.recLen);
   if (x.len.firstChild.hidden === arrOn()) { x.len.firstChild.hidden = !arrOn(); if (NODES.rec) NODES.rec.h = NODES.rec.el.offsetHeight; }
   for (const b of x.files.children) att(b, 'aria-pressed', b._v === st.stems);
@@ -10001,8 +10039,10 @@ for (const d of DL) if (st.nodes[d.id]) { d.c.sync = hasWire('clock', d.id); if 
 buildWires(); updatePorts();
 applyCam();
 renderTempo(); renderSlow(0);
-if (phWant()) setPhone(true);
+if (phWant() && !window.AK_RENDER) setPhone(true);
 requestAnimationFrame(frame);
+if (window.AK_RENDER) window.AK_RENDER.run({ H, D, M, st, rec, ensureCtx, prep, play, recButton, clips: () => CLP.loaded, said: () => $('#toast').textContent,
+  total: () => { const e = rec.endP != null ? rec.endP : songEndEst(); return e != null ? Math.round((e - rec.p0) / 16) : 0; } });
 })();
 </script>
 
