@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="mframadan"></script>
-<title>Mframadan</title>
+<title>FRA-64 · granular texture</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -251,8 +251,8 @@ select option{background:var(--surface);color:var(--ink)}
     <div class="brand">
       <svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="miter" stroke-linecap="square">
         <path d="M6 6h28v28H6z"/><path d="M20 11l9 9-9 9-9-9z"/><path d="M6 6l7 7M34 6l-7 7M6 34l7-7M34 34l-7-7"/></g></svg>
-      <h1>Mframadan</h1>
-      <span class="sub">MFR—64 · Granular texture machine</span>
+      <h1 title="Mframadan (“wind-resistant house”)">FRA-64</h1>
+      <span class="sub">Granular texture</span>
     </div>
     <div class="topr">
       <div class="chips">
@@ -344,7 +344,7 @@ select option{background:var(--surface);color:var(--ink)}
   </div>
 
   <p class="hint keys"><b>Keys</b> A W S E D F T G Y H U J K play the selected cloud · , . octave · 1–4 play a cloud (⇧ hold it) · Space play · R rec · Q fill (hold) · Z X C V B N M , . / perform · ← → step · ↑ ↓ cloud · ⌫ clear step · ⏎ tie · ⌘Z undo</p>
-  <footer class="foot"><span>Sibling of Sankofa · Nkonsonkonson · Dwennimmen · Akoben · Ananse Ntontan</span><span>Created by Iman Anvari</span></footer>
+  <footer class="foot"><span>Sibling of KON-08 · DWE-09 · AKB-03 · ANA-12</span><span>Created by Iman Anvari</span></footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -1548,7 +1548,7 @@ async function offer(name,data){if(!A.dl){status('Saving files works when this p
   catch(e){const c=e&&e.code;status(c==='declined'?'Save cancelled.':c==='rate_limited'?'A save is already waiting for you. Try again in a moment.':'Could not save: '+(e&&e.message||c||'unknown error'),c!=='declined');return false}}
 function xbar(f){$('#xbar').style.width=Math.round(clamp(f,0,1)*100)+'%'}
 function readme(o){const r=S.reels.map((x,i)=>'  Reel '+(i+1)+': '+(x.kind==='mat'?MATN[x.mat]+' (variation '+x.seed+', '+NOTE[S.P.g.root]+' '+MODES[S.P.g.mode]+')':x.kind==='grab'?x.name+' (grabbed from the Live ring)':x.name+' (your file)'));
-  return['MFRAMADAN MFR—64 · export','',
+  return['FRA-64 · export','',
   'What is here',o.files.map(f=>'  '+f).join('\n'),'',
   `Tempo ${o.bpm} BPM · ${o.bars} bars · ${o.rate} Hz · ${o.bits}-bit · tail: ${o.tail}`,'','Reels',...r,'',
   'mix.wav is the whole machine: four clouds, tape echo, hall, drive, glue and the master clip.',
@@ -1556,7 +1556,7 @@ function readme(o){const r=S.reels.map((x,i)=>'  Reel '+(i+1)+': '+(x.kind==='ma
   'Clouds reading the Live ring play what the ring held when you pressed Export, frozen.','',
   'MIDI: 96 PPQ. One track per cloud on channels 1–4. A note is 60 + the cloud’s pitch + the step note, and lasts as long as the gate.',
   'Grains themselves are not notes; use the MIDI to drive another sound from the same rhythm.','',
-  'The .mframadan.json file loads back with Load project. Your own audio files and grabs are not inside it: tick Reels to get them as WAV.'].join('\n')}
+  'The .fra-64.json file loads back with Load project. Your own audio files and grabs are not inside it: tick Reels to get them as WAV.'].join('\n')}
 async function packAndSave(base,jobs,J,extra){const X=S.x,files=[],names=[];let ev=null,b16=0;const tot=jobs.length;let k=0;
   for(const j of jobs){status('Rendering '+j.label+'…');const r=await renderJob(Object.assign({},J,{o:j.o,log:j.log}),f=>xbar((k+f)/(tot+1)));
     if(j.log){ev=r.ev;b16=r.base16}if(j.save){files.push({name:base+'/'+j.file,data:wavBytes([r.L,r.R],J.sr,+X.bits)});names.push(j.file)}k++}
@@ -1572,27 +1572,27 @@ async function exportPattern(){if(A.busy)return;const X=S.x;
   A.busy=true;updDl();
   try{const sr=+X.rate,song=X.len==='song'&&S.chain.length>0,steps=regionSteps(),frames=Math.round(steps*sr*60/S.bpm/4);
     const live=S.P.c.some(c=>c.reel===4&&!c.mute)?await snapLive():null;
-    const name=song?'song':(S.names[S.cur]||'p'+pad2(S.cur+1));const base='mframadan-'+slug(name)+'-'+String(S.bpm).replace('.','_')+'bpm';
+    const name=song?'song':(S.names[S.cur]||'p'+pad2(S.cur+1));const base='fra-64-'+slug(name)+'-'+String(S.bpm).replace('.','_')+'bpm';
     const J={S:engS(),P:S.P,reels:RD.slice(),live,sr,frames,song,pat:S.cur,tail:X.tail==='loop'?'cut':X.tail,pre:X.tail==='loop'?frames:0,bpm:S.bpm,bars:Math.round(steps/16*100)/100,
       tailLabel:{cut:'cut on the bar',ring:'rings out',loop:'seamless loop (tails wrapped)'}[X.tail]};
-    const extra=[];if(X.proj)extra.push({name:base+'.mframadan.json',data:projectJson()});
+    const extra=[];if(X.proj)extra.push({name:base+'.fra-64.json',data:projectJson()});
     if(X.reels)RD.forEach((d,i)=>{if(d)extra.push({name:'reels/reel-'+(i+1)+'-'+slug(d.name)+'.wav',data:wavBytes([d.L,d.R],d.sr,+X.bits)})});
     await packAndSave(base,jobs,J,extra)}
   catch(e){status('Export failed: '+(e&&e.message||e),true)}
   finally{A.busy=false;updDl()}}
 async function exportTake(){if(A.busy||!U.take)return;A.busy=true;updDl();
-  try{const t=U.take,X=S.x,spx=t.sr*15/t.bpm,bars=Math.round(t.len/(spx*16)*10)/10;const base='mframadan-take-'+String(bars).replace('.','_')+'bars-'+String(t.bpm).replace('.','_')+'bpm';
+  try{const t=U.take,X=S.x,spx=t.sr*15/t.bpm,bars=Math.round(t.len/(spx*16)*10)/10;const base='fra-64-take-'+String(bars).replace('.','_')+'bars-'+String(t.bpm).replace('.','_')+'bpm';
     const files=[{name:base+'/take.wav',data:wavBytes([t.L,t.R],t.sr,+X.bits)}];
     const ev=t.log.map(([f,on,c,n,v])=>on?{p:f/spx,k:'on',c,n,v}:{p:f/spx,k:'off',c});
     if(ev.length)files.push({name:base+'/take.mid',data:midiBytes(ev,0,t.bpm,base)});
-    if(X.proj)files.push({name:base+'/'+base+'.mframadan.json',data:projectJson()});
-    files.push({name:base+'/readme.txt',data:['MFRAMADAN MFR—64 · take','',`${t.bpm} BPM · ${bars} bars · ${t.sr} Hz · ${X.bits}-bit`,'',
+    if(X.proj)files.push({name:base+'/'+base+'.fra-64.json',data:projectJson()});
+    files.push({name:base+'/readme.txt',data:['FRA-64 · take','',`${t.bpm} BPM · ${bars} bars · ${t.sr} Hz · ${X.bits}-bit`,'',
       'take.wav is exactly what came out of the machine, starting on a bar line and ending on one, release tails included.',
       'take.mid holds every gate that opened (sequence, keys and MIDI in), one track per cloud on channels 1–4, 96 PPQ.'].join('\n')});
     status('Packing take…');await sleep0();await offer(base+'.zip',zipBlob(files))}
   catch(e){status('Take export failed: '+(e&&e.message||e),true)}
   finally{A.busy=false;updDl()}}
-async function saveProject(){await offer('mframadan-project.json',projectJson())}
+async function saveProject(){await offer('fra-64-project.json',projectJson())}
 function loadProject(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const j=JSON.parse(r.result);const s=j.state||j;if(!Array.isArray(s.patterns))throw new Error('no patterns in that file');
       const keep=S.reels;S=mergeState(s);S.reels=S.reels.map((x,i)=>x.kind==='mat'?x:(keep[i].kind!=='mat'&&keep[i].name===x.name?keep[i]:x.fb));

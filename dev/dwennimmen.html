@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="dwennimmen"></script>
-<title>Dwennimmen</title>
+<title>DWE-09 · 909 drums</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -190,8 +190,8 @@ select option{background:var(--surface);color:var(--ink)}
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square"><path d="M20 8v24"/><path d="M20 12c-4-6-15-5-15 4 0 6 8 7 9 2 1-3-2-5-4-3"/><path d="M20 12c4-6 15-5 15 4 0 6-8 7-9 2-1-3 2-5 4-3"/><path d="M20 28c-4 6-15 5-15-4 0-6 8-7 9-2 1 3-2 5-4 3"/><path d="M20 28c4 6 15 5 15-4 0-6-8-7-9-2-1 3 2 5 4 3"/></g></svg>
-      <h1>Dwennimmen</h1>
-      <div class="sub">DWN—09<br>modded rhythm machine · 11 voices</div>
+      <h1 title="Dwennimmen (“ram’s horns”)">DWE-09</h1>
+      <div class="sub">909 drums<br>modded rhythm machine · 11 voices</div>
     </div>
     <div class="topr">
       <div class="chips"><span class="chip" id="cBpm">128 BPM</span><span class="chip" id="cPat">P01</span><span class="chip" id="cPos">1.1</span><span class="chip" id="cMode">Pattern</span></div>
@@ -1553,7 +1553,7 @@ async function doExport(){if(A.busy)return;const X=U.exp;if(!(X.master||X.stems|
     let steps=0;if(song)for(const e of S0.chain)steps+=S0.patterns[e.pat].len*e.reps;else steps=S0.patterns[S0.cur].len*X.loops;
     const dur=steps*15/S0.bpm,clk=new Clock(()=>S0,{song});clk.start(0,S0.cur);const evs=[];clk.run(dur-1e-6,e=>{if(e.type==='hit')evs.push(e)});
     const tail=X.tail==='cut'?0:Math.max(2.5,1+pct(S0.fx.revSize)*4.5),used=[...new Set(evs.map(e=>e.ti))].sort((a,b)=>a-b);
-    const label=song?'Song':('P'+pad2(S0.cur+1)+(S0.names[S0.cur]?'_'+safe(S0.names[S0.cur]):'')),base='DWN09_'+label+'_'+S0.bpm+'bpm';
+    const label=song?'Song':('P'+pad2(S0.cur+1)+(S0.names[S0.cur]?'_'+safe(S0.names[S0.cur]):'')),base='DWE-09_'+label+'_'+S0.bpm+'bpm';
     const jobs=(X.master?1:0)+(X.stems?used.length:0)+(X.kit?NT:0)+1;let done=0;const step=()=>progress(++done/jobs);
     const files=[];let note='';
     if(X.master){status('Rendering the mix…');const b=await renderEvents(S0,evs,dur+tail,X.sr,{});const ch=shape(b,dur,X.tail);const pk=peakDb(ch);
@@ -1562,7 +1562,7 @@ async function doExport(){if(A.busy)return;const X=U.exp;if(!(X.master||X.stems|
       files.push({name:'stems/'+base+'_'+pad2(i+1)+'_'+V[i].id+'.wav',data:wavBytes(shape(b,dur,X.tail),X.sr,X.bits)});step()}
     if(X.midi){files.push({name:base+'.mid',data:midiBytes(evs,S0.bpm,base)})}
     if(X.kit){for(let i=0;i<NT;i++){status('Rendering kit '+V[i].id+'…');files.push({name:'kit/DWN09_'+pad2(i+1)+'_'+V[i].id+'.wav',data:await oneShot(S0,i,X.sr,X.bits)});step()}}
-    if(X.proj)files.push({name:base+'.dwn09.json',data:JSON.stringify(S0)});
+    if(X.proj)files.push({name:base+'.dwe-09.json',data:JSON.stringify(S0)});
     files.push({name:'readme.txt',data:readme(S0,song,dur,X,used)});
     status('Packing…');progress(1);await offer(base+'.zip',zipBlob(files));const s=$('#xstat');if(s&&!s.classList.contains('err'))s.textContent+=note}
   catch(e){console.error(e);status('Export failed: '+(e&&e.message||e),true)}
@@ -1570,7 +1570,7 @@ async function doExport(){if(A.busy)return;const X=U.exp;if(!(X.master||X.stems|
 async function oneShot(S0,i,sr,bits){const b=await renderEvents({kit:S0.kit,fx:Object.assign({},S0.fx,{duck:0}),bpm:S0.bpm},[{t:0,ti:i,vel:1,p:prmOf(S0.kit,i),pm:1}],5,sr,{dry:true,bare:true});
   let ch=shape(b,.05,'ring');const n=ch[0].length,f=Math.min(256,n);
   for(const c of ch)for(let k=0;k<f;k++)c[n-1-k]*=k/f;return wavBytes(ch,sr,bits)}
-function readme(S0,song,dur,X,used){const bars=dur*S0.bpm/240;return['Dwennimmen DWN-09 export','',
+function readme(S0,song,dur,X,used){const bars=dur*S0.bpm/240;return['DWE-09 export','',
   'Tempo: '+S0.bpm+' BPM','Length: '+bars.toFixed(2)+' bars ('+dur.toFixed(3)+' s) '+(song?'song chain':'pattern P'+pad2(S0.cur+1)+' x'+X.loops),
   'Tail: '+{cut:'cut at the bar line',ring:'rings out past the last bar',wrap:'wrapped into the start for seamless looping'}[X.tail],
   'Audio: '+X.bits+'-bit / '+X.sr+' Hz WAV','Bar 1 starts on sample 0 (the engine\'s own delay is taken out). The kick, like any voice with drive, lands 128 samples (2.9 ms) late, as it always has.','Stems: each voice with its own reverb/delay sends; master drive and glue left off so they sum cleanly.','',
@@ -1579,13 +1579,13 @@ function readme(S0,song,dur,X,used){const bars=dur*S0.bpm/240;return['Dwennimmen
 async function saveTake(){const r=A.take.result;if(!r||A.busy)return;A.busy=true;progress(0);status('Rendering take…');
   try{const X=U.exp,S0={kit:r.kit,fx:Object.assign({},r.fx0),bpm:r.bpm},tail=X.tail==='cut'?0:Math.max(2.5,1+pct(S0.fx.revSize)*4.5);
     const b=await renderEvents(S0,r.evs,r.dur+tail,X.sr,{crush:r.crush0},r.auto);progress(.8);
-    const ch=shape(b,r.dur,X.tail),bars=(r.dur*r.bpm/240).toFixed(0),base='DWN09_take_'+r.bpm+'bpm_'+bars+'bars';
+    const ch=shape(b,r.dur,X.tail),bars=(r.dur*r.bpm/240).toFixed(0),base='DWE-09_take_'+r.bpm+'bpm_'+bars+'bars';
     await offer(base+'.zip',zipBlob([{name:base+'.wav',data:wavBytes(ch,X.sr,X.bits)},{name:base+'.mid',data:midiBytes(r.evs,r.bpm,base)}]));progress(1)}
   catch(e){console.error(e);status('Take render failed: '+(e&&e.message||e),true)}finally{A.busy=false}}
-function saveProject(){offer('DWN09_project_'+new Date().toISOString().slice(0,10)+'.dwn09.json',JSON.stringify(S))}
+function saveProject(){offer('DWE-09_project_'+new Date().toISOString().slice(0,10)+'.dwe-09.json',JSON.stringify(S))}
 $('#fOpen').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const o=JSON.parse(await f.text()),s=fixState(o);if(s===o){pushUndo();Object.assign(S,s);A.drift=null;if(A.eng){A.eng.applyKit(S.kit);A.eng.applyFx(S.fx,S.bpm)}renderAll();save();status('Opened '+f.name)}
-    else status('That file is not a DWN-09 project.',true)}catch(err){status('Could not read that file.',true)}});
+    else status('That file is not a DWE-09 project.',true)}catch(err){status('Could not read that file.',true)}});
 function resetAll(){const b=$('#bReset');if(Date.now()-U.resetArm>3000){U.resetArm=Date.now();b.textContent='Tap again to reset';setTimeout(()=>{if(b.isConnected)b.textContent='Reset all'},3000);return}
   pushUndo();Object.assign(S,defaultState());A.drift=null;if(A.eng){A.eng.applyKit(S.kit);A.eng.applyFx(S.fx,S.bpm)}U.step=null;renderAll();save();b.textContent='Reset all';status('Back to the starter patterns. Undo brings your work back.')}
 

@@ -69,7 +69,7 @@
 
     chunk('MThd', [0, 1, 0, tracks.length + 1, PPQ >> 8, PPQ & 255]);
     const us = Math.round(60000000 / bpm);
-    chunk('MTrk', [0, ...text(3, name || 'HEXTRIG'), 0, 0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255,
+    chunk('MTrk', [0, ...text(3, name || 'HEX-6'), 0, 0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255,
       0, 0xff, 0x58, 4, 4, 2, 24, 8, 0, 0xff, 0x2f, 0]);
     tracks.forEach(tr => {
       const ev = [];
@@ -128,7 +128,7 @@
      Notes → MIDI tracks
      =================================================================== */
   const BITS = [16, 24, 32];
-  const clean = s => String(s).replace(/[^A-Za-z0-9 _-]+/g, '').trim() || 'HEXTRIG';
+  const clean = s => String(s).replace(/[^A-Za-z0-9 _-]+/g, '').trim() || 'HEX-6';
   const title = s => s.charAt(0) + s.slice(1).toLowerCase();
 
   // What MIDI notes a trig stands for.
@@ -213,7 +213,7 @@
 
       const files = [];
       const pat = P.patterns[startPat];
-      const base = 'HEXTRIG ' + (song ? 'Song' : 'A' + (startPat + 1) + ' ' + title(pat.name)) + ' ' + Math.round(P.bpm) + 'bpm';
+      const base = 'HEX-6 ' + (song ? 'Song' : 'A' + (startPat + 1) + ' ' + title(pat.name)) + ' ' + Math.round(P.bpm) + 'bpm';
       const bits = BITS[cfg.bits];
 
       // the crossfade as it is now (scenes are part of what you hear)
@@ -283,7 +283,7 @@
 
   function readme(o) {
     return [
-      'HEXTRIG export',
+      'HEX-6 export',
       '',
       'What:        ' + o.what,
       'Tempo:       ' + o.bpm + ' BPM, 4/4',
@@ -292,12 +292,12 @@
       'Tail:        ' + o.tail,
       '',
       'Set your DAW to ' + o.bpm + ' BPM and drop every file at bar 1.',
-      'MIDI.mid has one track per HEXTRIG track; drums use General MIDI notes on channel 10.',
+      'MIDI.mid has one track per HEX-6 track; drums use General MIDI notes on channel 10.',
       o.stems ? 'Stems include each track\'s own delay and reverb, without the master drive, compressor and limiter.' : '',
       o.mutes ? 'Tracks that were muted are muted in Mix.wav; stems include every track that plays.' : '',
       o.perform || '',
       '',
-      'Created with HEXTRIG by Iman Anvari',
+      'Created with HEX-6 by Iman Anvari',
     ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
   }
 
@@ -478,7 +478,7 @@
     const t = R.takes.find(x => x.id === id);
     if (!t) return;
     const bits = BITS[S.project.exportCfg.bits];
-    const base = 'HEXTRIG Take ' + t.id + ' ' + clean(t.pat) + ' ' + Math.round(t.bpm) + 'bpm';
+    const base = 'HEX-6 Take ' + t.id + ' ' + clean(t.pat) + ' ' + Math.round(t.bpm) + 'bpm';
     const fakePat = { tracks: t.tracks.map(x => Object.assign({ params: {}, speed: HX.SPEED_1X }, x)) };
     const files = [
       { name: base + '/Capture.wav', data: X.wav([t.L, t.R], t.sr, bits) },

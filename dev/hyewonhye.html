@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="hyewonhye"></script>
-<title>Hye Wo Nhye</title>
+<title>HYE-MX · EMX-1 groovebox</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=Martian+Mono:wght@400;600&family=VT323&display=swap">
@@ -257,8 +257,8 @@ button:focus-visible,.dial:focus-visible{outline:2px solid var(--lock);outline-o
   <i class="screw s1"></i><i class="screw s2"></i>
   <header class="top">
     <div class="brand">
-      <div class="wm"><b>hye</b><span>·</span>wo<span>·</span>nhye</div>
-      <div class="sub"><span class="legend">Music Production Station</span><span class="legend dim">HWN—MX</span></div>
+      <div class="wm" title="Hye Wo Nhye (“won’t burn”)"><b>hye</b><span>-</span>mx</div>
+      <div class="sub"><span class="legend">EMX-1 groovebox</span><span class="legend dim">Music Production Station</span></div>
     </div>
     <div class="valves" aria-hidden="true">
       <div class="grille"></div>
@@ -298,7 +298,7 @@ button:focus-visible,.dial:focus-visible{outline:2px solid var(--lock);outline-o
 
   <footer class="transport" id="transport"></footer>
 </div>
-<div class="foot">HWN—MX · after the 2003 two-valve groovebox · Created by Iman Anvari</div>
+<div class="foot">HYE-MX · after the 2003 two-valve groovebox · Created by Iman Anvari</div>
 </div>
 <div class="sheet" id="sheet" hidden><div class="card" id="sheetCard"></div></div>
 <div class="toast" id="toast"></div>
@@ -2134,7 +2134,7 @@ function midiFile(pi,loops,bpm,songList){
     b.push(0,0xFF,0x2F,0); return b; };
   const us = Math.round(60000000/bpm);
   const t0 = [0,0xFF,0x51,3,(us>>16)&255,(us>>8)&255,us&255,0,0xFF,0x58,4,4,2,24,8,0,0xFF,0x2F,0];
-  const name0 = [...'HWN-MX'].map(c=>c.charCodeAt(0));
+  const name0 = [...'HYE-MX'].map(c=>c.charCodeAt(0));
   tracks.push([0,0xFF,0x03,name0.length,...name0,...t0]);
   for(let i=0;i<14;i++) if(ev[i].length) tracks.push(trk(isDrum(i)?'DRUM '+PART_LABEL[i]:'SYNTH '+PART_LABEL[i],ev[i]));
   const out = [0x4D,0x54,0x68,0x64,0,0,0,6,0,1,0,tracks.length,0,PPQ];
@@ -2595,7 +2595,7 @@ function renderFile(d){
   c.appendChild(ex);
 
   const pr = h('div','box'); pr.appendChild(h('h3',null,'Project'));
-  const sv = h('button','chip','SAVE PROJECT .JSON'); sv.onclick = async()=>{ const ok = await saveFile('hwn-mx-project.json', JSON.stringify({v:1, patterns:S.patterns.map(serPattern), pi:S.pi, bank:S.bank, bpm:S.bpm, song:S.song, master:S.master}), $('projStatus')); if(ok) $('projStatus').textContent = 'Saved.'; };
+  const sv = h('button','chip','SAVE PROJECT .JSON'); sv.onclick = async()=>{ const ok = await saveFile('hye-mx-project.json', JSON.stringify({v:1, patterns:S.patterns.map(serPattern), pi:S.pi, bank:S.bank, bpm:S.bpm, song:S.song, master:S.master}), $('projStatus')); if(ok) $('projStatus').textContent = 'Saved.'; };
   const ld = h('button','chip','LOAD PROJECT'); ld.onclick = ()=>$('fileIn').click();
   const rs = h('button','chip','RESTORE DEMO'); rs.onclick = ()=>{ if(rs.dataset.arm){ S.patterns = demoPatterns(); S.pi = 0; S.bank = 0; S.bpm = 128; applyFx(); undoStack.length = 0; markDirty(); deckDirty = stepsDirty = true; toast('DEMO RESTORED'); } else { rs.dataset.arm = 1; rs.textContent = 'TAP AGAIN: REPLACES ALL'; setTimeout(()=>{ delete rs.dataset.arm; rs.textContent = 'RESTORE DEMO'; },2500); } };
   const row = h('div','subbar'); row.style.margin = '0'; row.append(sv,ld,rs);
@@ -3074,7 +3074,7 @@ async function doExport(btn,st){
   btn.disabled = true;
   const E = S.exp, song = E.song && S.song.length, sr = E.sr;
   const bpmFor = i=> tLock() ? S.bpm : pat(i).bpm;
-  const base = song ? 'hwn-mx_song' : 'hwn-mx_'+patLabel(S.pi)+(pat().name?'_'+pat().name.replace(/[^A-Z0-9]+/gi,'-').toLowerCase():'');
+  const base = song ? 'hye-mx_song' : 'hye-mx_'+patLabel(S.pi)+(pat().name?'_'+pat().name.replace(/[^A-Z0-9]+/gi,'-').toLowerCase():'');
   try{
     const used = new Set(); const list = song ? S.song : [{p:S.pi,r:E.loops}];
     for(const r of list){ const p = pat(r.p); p.tracks.forEach((t,i)=>{ if(i<14 && t.steps.some(s=>s.on)) used.add(i); }); }
@@ -3097,7 +3097,7 @@ async function doExport(btn,st){
     const pats = [...new Set(list.map(r=>r.p))];
     files.push({name:base+'/project.json', data:JSON.stringify({v:1, patterns:S.patterns.map((p,i)=>pats.includes(i)?serPattern(p):null), pi:list[0].p, bpm:bpmFor(list[0].p), song:song?S.song:[], master:S.master},null,1)});
     files.push({name:base+'/readme.txt', data:[
-      'HWN—MX export', '',
+      'HYE-MX export', '',
       'Source: '+(song?'song, '+list.length+' rows':'pattern '+patLabel(S.pi)+' '+(pat().name||'')+', '+E.loops+' loop(s)'),
       'Tempo: '+bpmFor(list[0].p)+' BPM'+(song&&!S.tempoLock?' (patterns carry their own tempo)':''),
       'Audio: '+E.bits+'-bit '+(sr/1000)+' kHz stereo WAV, tail: '+['cut on the last bar','ring out','wrapped to the start for seamless loops'][E.tail],
@@ -3116,7 +3116,7 @@ async function doExport(btn,st){
 $('fileIn').addEventListener('change',async e=>{
   const f = e.target.files[0]; if(!f) return;
   try{ applyProject(JSON.parse(await f.text())); applyFx(); undoStack.length = 0; markDirty(); deckDirty = stepsDirty = true; renderRib(); toast('PROJECT LOADED'); }
-  catch(err){ toast('NOT A HWN—MX PROJECT FILE'); }
+  catch(err){ toast('NOT A HYE-MX PROJECT FILE'); }
   e.target.value = '';
 });
 

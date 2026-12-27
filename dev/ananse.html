@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="ananse"></script>
-<title>Ananse Ntontan</title>
+<title>ANA-12 · string machine</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -251,8 +251,8 @@ button.tlab:hover b{text-decoration:underline;text-underline-offset:3px}
     <div class="brand">
       <svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="miter" stroke-linecap="square">
         <path d="M20 3 34.7 11.5v17L20 37 5.3 28.5v-17z"/><path d="M20 11l7.8 4.5v9L20 29l-7.8-4.5v-9z"/><path d="M20 3v34M5.3 11.5l29.4 17M34.7 11.5 5.3 28.5"/></g></svg>
-      <h1>Ananse Ntontan</h1>
-      <span class="sub">ANS—12 · Subtractive string machine</span>
+      <h1 title="Ananse Ntontan (“spider’s web”)">ANA-12</h1>
+      <span class="sub">String machine · subtractive</span>
     </div>
     <div class="topr">
       <div class="chips">
@@ -343,7 +343,7 @@ button.tlab:hover b{text-decoration:underline;text-underline-offset:3px}
   </div>
 
   <p class="hint keys"><b>Keys</b> A W S E D F T G Y H U J K O L P ; ' play C to F′ · , . octave · Space play · R rec · Q fill (hold) · Z X C V B N M perform · 1–8 queue pattern (⇧ for 9–16) · ← → step · ⌫ clear step · ⏎ tie · ⌘Z undo</p>
-  <footer class="foot"><span>Sibling of Sankofa · Nkonsonkonson · Dwennimmen · Akoben</span><span>Created by Iman Anvari</span></footer>
+  <footer class="foot"><span>Sibling of KON-08 · DWE-09 · AKB-03</span><span>Created by Iman Anvari</span></footer>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -1515,7 +1515,7 @@ function sheet(pats){const L=[];for(const i of pats){const p=S.patterns[i];
       const gt=g?({n:'PLAY',t:'tie',r:'.'})[g.g]+(g.cd?' '+g.cd:'')+(g.ch<100?' '+g.ch+'%':'')+(g.rt>1?' ×'+g.rt:''):'';
       if(c||(g&&g.g!=='r'))L.push('  '+pad2(k+1)+'  '+(c?chordName(c).padEnd(12)+c.map(noteName).join(' '):''.padEnd(12)+'(holds)').padEnd(48)+gt+(k<p.L.v&&g&&g.g==='n'?' vel '+p.v[k]:''))}
     L.push('')}
-  return 'ANANSE NTONTAN ANS—12 chord sheet · '+S.bpm+' BPM\nA chord holds until the next step that names one. PLAY retriggers, tie holds (a tie onto a new chord changes legato).\n\n'+L.join('\n')}
+  return 'ANA-12 chord sheet · '+S.bpm+' BPM\nA chord holds until the next step that names one. PLAY retriggers, tie holds (a tie onto a new chord changes legato).\n\n'+L.join('\n')}
 function slug(s){return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'pattern'}
 
 /* ===================== offline render ===================== */
@@ -1543,14 +1543,14 @@ async function offer(name,data){if(!A.dl){status('Saving files works when this p
   try{await A.dl.save({filename:name,data});status('Saved '+name);return true}
   catch(e){const c=e&&e.code;status(c==='declined'?'Save cancelled.':c==='rate_limited'?'A save is already waiting for you. Try again in a moment.':'Could not save: '+(e&&e.message||c||'unknown error'),c!=='declined');return false}}
 function xbar(f){$('#xbar').style.width=Math.round(clamp(f,0,1)*100)+'%'}
-function readme(o){return['ANANSE NTONTAN ANS—12 · export','',
+function readme(o){return['ANA-12 · export','',
   'What is here',o.files.map(f=>'  '+f).join('\n'),'',
   `Tempo ${o.bpm} BPM · ${o.bars} bars · ${o.rate} Hz · ${o.bits}-bit · tail: ${o.tail}`,'',
   'mix.wav is the full machine: voice, ensemble, phaser, delay, hall, pump, drive and master clip.',
   'dry.wav is the voice alone (oscillators, filter, envelopes, body and brightness) with no ensemble, phaser, delay or hall, for your own effects.','',
   'MIDI: 96 PPQ, one track "Strings" on channel 1. Chords are stacked notes with their velocities; strums show as offset note starts.',
   'CC74 follows the cutoff, including step locks and recorded motion.','',
-  'The .ananse.json file loads back into Ananse Ntontan with Project › Load.'].join('\n')}
+  'The .ana-12.json file loads back into ANA-12 with Project › Load.'].join('\n')}
 async function packAndSave(base,jobs,J,extra){const X=S.x,files=[],names=[];let ev=null,b16=0;const tot=jobs.length;let k=0;
   for(const j of jobs){status('Rendering '+j.label+'…');const r=await renderJob(Object.assign({},J,{o:j.o,log:j.log}),f=>xbar((k+f)/(tot+1)));
     if(j.log){ev=r.ev;b16=r.base16}if(j.save){files.push({name:base+'/'+j.file,data:wavBytes([r.L,r.R],J.sr,+X.bits)});names.push(j.file)}k++}
@@ -1567,27 +1567,27 @@ async function exportPattern(){if(A.busy)return;const X=S.x;const jobs=jobList(X
   if(!jobs.length&&!X.proj&&!X.sheet){status('Pick at least one thing to export.',true);return}
   A.busy=true;updDl();
   try{const sr=+X.rate,song=X.len==='song'&&S.chain.length>0,steps=regionSteps(),frames=Math.round(steps*sr*60/S.bpm/4);
-    const name=song?'song':(S.names[S.cur]||'p'+pad2(S.cur+1));const base='ananse-'+slug(name)+'-'+String(S.bpm).replace('.','_')+'bpm';
+    const name=song?'song':(S.names[S.cur]||'p'+pad2(S.cur+1));const base='ana-12-'+slug(name)+'-'+String(S.bpm).replace('.','_')+'bpm';
     const J={S:engS(),P:S.P,sr,frames,song,pat:S.cur,tr:U.tr,tail:X.tail==='loop'?'cut':X.tail,pre:X.tail==='loop'?frames:0,bpm:S.bpm,bars:Math.round(steps/16*100)/100,
       tailLabel:{cut:'cut on the bar',ring:'rings out',loop:'seamless loop (tails wrapped)'}[X.tail]};
-    const extra=[];if(X.proj)extra.push({name:base+'.ananse.json',data:projectJson()});
+    const extra=[];if(X.proj)extra.push({name:base+'.ana-12.json',data:projectJson()});
     if(X.sheet)extra.push({name:'chord-sheet.txt',data:sheet(song?[...new Set(S.chain.map(c=>c.pat))]:[S.cur])});
     await packAndSave(base,jobs,J,extra)}
   catch(e){status('Export failed: '+(e&&e.message||e),true)}
   finally{A.busy=false;updDl()}}
 async function exportTake(){if(A.busy||!U.take)return;A.busy=true;updDl();
-  try{const t=U.take,X=S.x,spx=t.sr*15/t.bpm,bars=Math.round(t.len/(spx*16)*10)/10;const base='ananse-take-'+String(bars).replace('.','_')+'bars-'+String(t.bpm).replace('.','_')+'bpm';
+  try{const t=U.take,X=S.x,spx=t.sr*15/t.bpm,bars=Math.round(t.len/(spx*16)*10)/10;const base='ana-12-take-'+String(bars).replace('.','_')+'bars-'+String(t.bpm).replace('.','_')+'bpm';
     const files=[{name:base+'/take.wav',data:wavBytes([t.L,t.R],t.sr,+X.bits)}];
     const ev=t.log.map(([f,on,n,v])=>on?{p:f/spx,k:'on',n,v}:{p:f/spx,k:'off',n});
     if(ev.length)files.push({name:base+'/take.mid',data:midiBytes(ev,0,t.bpm,base)});
-    if(X.proj)files.push({name:base+'/'+base+'.ananse.json',data:projectJson()});
-    files.push({name:base+'/readme.txt',data:['ANANSE NTONTAN ANS—12 · take','',`${t.bpm} BPM · ${bars} bars · ${t.sr} Hz · ${X.bits}-bit`,'',
+    if(X.proj)files.push({name:base+'/'+base+'.ana-12.json',data:projectJson()});
+    files.push({name:base+'/readme.txt',data:['ANA-12 · take','',`${t.bpm} BPM · ${bars} bars · ${t.sr} Hz · ${X.bits}-bit`,'',
       'take.wav is exactly what came out of the machine, starting on a bar line and ending on one, release tails included.',
       'take.mid holds every note that sounded (sequence and keys), 96 PPQ, channel 1.'].join('\n')});
     status('Packing take…');await sleep0();await offer(base+'.zip',zipBlob(files))}
   catch(e){status('Take export failed: '+(e&&e.message||e),true)}
   finally{A.busy=false;updDl()}}
-async function saveProject(){await offer('ananse-project.json',projectJson())}
+async function saveProject(){await offer('ana-12-project.json',projectJson())}
 function loadProject(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const j=JSON.parse(r.result);const s=j.state||j;if(!Array.isArray(s.patterns))throw new Error('no patterns in that file');
       S=mergeState(s);U.undo=[];U.redo=[];sendAll();rebuild();toast('Project loaded')}catch(err){status('Could not load: '+err.message,true)}};

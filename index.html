@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><script>try{var t=localStorage.getItem("ant.theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script><link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAABlBMVEUNDQz/yDrQCGEBAAAAF0lEQVR42mNgGAUogBENjCoY2QpGOAAAFD4BAX8PtlQAAAAASUVORK5CYII="></head><body>
-<title>Akoma Ntoaso</title>
+<title>Akoma</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -131,6 +131,9 @@ button.chip:hover{background:var(--faint2)}
 .nh:active{cursor:grabbing}
 .nh b{font:800 17px/1 var(--display);letter-spacing:-.03em;font-stretch:86%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .nh i{font:500 8.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);font-style:normal;margin-left:auto;white-space:nowrap}
+/* a machine: what it is, beside its tag (two lines when it is long) */
+.n-machine .nh i{white-space:normal;text-align:right;line-height:1.25;letter-spacing:.06em}
+.n-machine .nh b{flex:none}
 .node.open .nh{background:var(--ink);color:var(--bg)}
 .node.open .nh i{color:var(--sig)}
 .node.open .nh .led{border-color:var(--bg)}
@@ -552,6 +555,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 .mxn{appearance:none;border:0;background:transparent;padding:0;text-align:left;cursor:pointer;min-width:0;display:grid;gap:2px}
 .mxn b{font:800 13.5px/1.05 var(--display);letter-spacing:-.02em;font-stretch:86%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mxn i{font:500 8px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mxn i,.rh:not(.lane) b+span{letter-spacing:.02em}
 .mxn:hover b{text-decoration:underline;text-underline-offset:2px}
 .mxr{display:flex;align-items:center;gap:4px;min-height:18px;font:500 8.5px/1.2 var(--mono);color:var(--mute);min-width:0}
 .mxr span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
@@ -703,8 +707,8 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
         <path d="M11 30 4.5 22.5C1.8 19.4 3.4 13.8 7.6 13.8c2 0 3 1.2 3.4 2.4.4-1.2 1.4-2.4 3.4-2.4 4.2 0 5.8 5.6 3.1 8.7z"/>
         <path d="M29 30l-6.5-7.5c-2.7-3.1-1.1-8.7 3.1-8.7 2 0 3 1.2 3.4 2.4.4-1.2 1.4-2.4 3.4-2.4 4.2 0 5.8 5.6 3.1 8.7z"/>
         <path d="M15 21h10"/><path d="M20 6v6M20 28v6"/></g></svg>
-      <h1>Akoma Ntoaso</h1>
-      <div class="sub">ANT—07<br>Patch rack</div>
+      <h1 title="Akoma Ntoaso (“linked hearts”)">Akoma</h1>
+      <div class="sub">ANT<br>Patch rack</div>
     </div>
     <div class="grp" role="group" aria-label="Transport">
       <button class="btn big solid" id="bPlay" type="button" aria-pressed="false">Play</button>
@@ -786,41 +790,46 @@ const el = (t, a, ...k) => { const e = document.createElement(t); if (a) for (co
 const PH = { on: false, edit: false, add: false, x: {}, sig: '' }, PHEL = $('#ph');   // the phone view (see "phone view" below)
 
 const DEVS = [
+  // name: the short tag shown everywhere · kind: what it is, shown beside the tag · full, mean: the Adinkra name and its meaning (tooltips).
+  // Saved sessions, storage and file paths go by id, so a tag can change without touching them.
   // irv: the machine has reverb sends of its own; inside the rack they play into the shared Reverb instead
   // nap: every note it plays starts new source nodes, so it can rest while playing and silent, and wake on the next start
   // ide: the machine has delay sends of its own; in Super Lean they play into the shared Dub Delay instead
-  { id: 'dwennimmen', name: 'Dwennimmen', code: 'DWN—09', kind: '909 drum machine', src: 'dev/dwennimmen.html', irv: true, ide: true, nap: true, nout: true, nin: true },
-  { id: 'akoben', name: 'Akoben', code: 'AKB—03', kind: '303 acid line', src: 'dev/akoben.html', irv: true, ide: true, nout: true, nin: true, mono: true },
-  { id: 'hextrig', name: 'Hextrig', code: 'HX—6', kind: 'FM groovebox', src: 'dev/hextrig/index.html', irv: true, ide: true, nap: true, nout: true },
-  { id: 'nkonsonkonson', name: 'Nkonsonkonson', code: 'NKN—08', kind: 'sample sequencer', src: 'dev/nkonsonkonson.html', irv: true, ide: true, nap: true, nout: true, nin: true },
-  { id: '101', name: '101', code: 'SH—101', kind: 'mono synth', src: 'dev/101.html', nout: true, nin: true, mono: true },
-  { id: 'ananse', name: 'Ananse Ntontan', code: 'ANS—12', kind: 'string machine', src: 'dev/ananse.html', irv: true, ide: true, nout: true, nin: true },
-  { id: 'nkyinkyim', name: 'Nkyinkyim', code: 'NKY—32', kind: 'random bleeps', src: 'dev/nkyinkyim.html', irv: true, ide: true, nout: true },
-  { id: 'hyewonhye', name: 'Hye Wo Nhye', code: 'HWN—MX', kind: 'EMX-1 groovebox', src: 'dev/hyewonhye.html', nap: true, nout: true },
-  { id: 'mframadan', name: 'Mframadan', code: 'MFR—64', kind: 'granular texture', src: 'dev/mframadan.html', irv: true, ide: true, nin: true },
-  { id: 'funtunfunefu', name: 'Funtunfunefu', code: 'FTF—16', kind: 'sampler + sequencer', src: 'dev/funtunfunefu.html', irv: true, ide: true, nap: true, nout: true, nin: true },
-  { id: 'fawohodie', name: 'Fawohodie', code: 'FWH—60', kind: 'Juno-type poly', src: 'dev/fawohodie.html', irv: true, ide: true, nout: true, nin: true },
-  { id: 'asaseyeduru', name: 'Asase Ye Duru', code: 'AYD—08', kind: '808 drum machine', src: 'dev/asaseyeduru.html', irv: true, ide: true, nout: true, nin: true },
+  { id: 'dwennimmen', name: 'DWE-09', kind: '909 drums', full: 'Dwennimmen', mean: 'ram’s horns', src: 'dev/dwennimmen.html', irv: true, ide: true, nap: true, nout: true, nin: true },
+  { id: 'akoben', name: 'AKB-03', kind: '303 acid', full: 'Akoben', mean: 'war horn', src: 'dev/akoben.html', irv: true, ide: true, nout: true, nin: true, mono: true },
+  { id: 'hextrig', name: 'HEX-6', kind: 'FM groovebox', full: 'Hextrig', src: 'dev/hextrig/index.html', irv: true, ide: true, nap: true, nout: true },
+  { id: 'nkonsonkonson', name: 'KON-08', kind: 'sample sequencer', full: 'Nkonsonkonson', mean: 'chain links', src: 'dev/nkonsonkonson.html', irv: true, ide: true, nap: true, nout: true, nin: true },
+  { id: '101', name: '101', kind: 'mono synth', full: 'after the Roland SH-101', src: 'dev/101.html', nout: true, nin: true, mono: true },
+  { id: 'ananse', name: 'ANA-12', kind: 'string machine', full: 'Ananse Ntontan', mean: 'spider’s web', src: 'dev/ananse.html', irv: true, ide: true, nout: true, nin: true },
+  { id: 'nkyinkyim', name: 'KYM-32', kind: 'random bleeps', full: 'Nkyinkyim', mean: 'twisting', src: 'dev/nkyinkyim.html', irv: true, ide: true, nout: true },
+  { id: 'hyewonhye', name: 'HYE-MX', kind: 'EMX-1 groovebox', full: 'Hye Wo Nhye', mean: 'won’t burn', src: 'dev/hyewonhye.html', nap: true, nout: true },
+  { id: 'mframadan', name: 'FRA-64', kind: 'granular texture', full: 'Mframadan', mean: 'wind-resistant house', src: 'dev/mframadan.html', irv: true, ide: true, nin: true },
+  { id: 'funtunfunefu', name: 'FUN-16', kind: 'sampler + sequencer', full: 'Funtunfunefu', mean: 'joined crocodiles', src: 'dev/funtunfunefu.html', irv: true, ide: true, nap: true, nout: true, nin: true },
+  { id: 'fawohodie', name: 'FAW-60', kind: 'Juno-type poly', full: 'Fawohodie', mean: 'freedom', src: 'dev/fawohodie.html', irv: true, ide: true, nout: true, nin: true },
+  { id: 'asaseyeduru', name: 'ASA-08', kind: '808 drums', full: 'Asase Ye Duru', mean: 'the earth has weight', src: 'dev/asaseyeduru.html', irv: true, ide: true, nout: true, nin: true },
   // ain: the machine has an audio In. Another machine's output dragged onto it (a plug wire) plays through it instead of going its own way
-  { id: 'sesawosuban', name: 'Sesa Wo Suban', code: 'SWS—XY', kind: 'XY effects + chaos voice', src: 'dev/sesawosuban.html', nin: true, ain: true, mono: true },
+  { id: 'sesawosuban', name: 'SES-XY', kind: 'XY effects + chaos voice', full: 'Sesa Wo Suban', mean: 'change your character', src: 'dev/sesawosuban.html', nin: true, ain: true, mono: true },
   // a pocket synth with a 4-track tape: what is plugged into its In plays through and can be recorded onto the tape
-  { id: 'matemasie', name: 'Mate Masie', code: 'MMS—01', kind: 'pocket synth + 4-track tape', src: 'dev/matemasie.html', nout: true, nin: true, ain: true },
+  { id: 'matemasie', name: 'MAT-04', kind: 'pocket synth + 4-track tape', full: 'Mate Masie', mean: 'what I hear, I keep', src: 'dev/matemasie.html', nout: true, nin: true, ain: true },
   // one oscillator (seven band-limited waves with a morph), sub, noise, a low-pass and a gate: drone, notes or the clock
-  { id: 'hwemudua', name: 'Hwemudua', code: 'HWD—01', kind: 'bass voice · sequencer · dice', src: 'dev/hwemudua.html', nout: true, nin: true, mono: true },
+  { id: 'hwemudua', name: 'HWE-01', kind: 'bass synth', full: 'Hwemudua', mean: 'measuring stick', src: 'dev/hwemudua.html', nout: true, nin: true, mono: true },
   // two Syncussion voices (VCO, sweep, LFO, noise, filter) with a two-lane sequencer; its lanes go out as GM toms 45 / 50
-  { id: 'mmeredane', name: 'Mmere Dane', code: 'MMD—02', kind: 'Syncussion percussion synth', src: 'dev/mmeredane.html', nout: true, nin: true },
+  { id: 'mmeredane', name: 'DAN-02', kind: 'percussion synth', full: 'Mmere Dane', mean: 'time changes', src: 'dev/mmeredane.html', nout: true, nin: true },
   // the child of a TR-606 and a TR-707: thirteen voices, each with a gene between the 606's analog circuits and the 707's 8-bit PCM
-  { id: 'abusuapa', name: 'Abusua Pa', code: 'ABP—67', kind: '606 × 707 drum machine', src: 'dev/abusuapa.html', nout: true, nin: true },
+  { id: 'abusuapa', name: 'ABU-67', kind: '606 × 707 drums', full: 'Abusua Pa', mean: 'good family', src: 'dev/abusuapa.html', nout: true, nin: true },
   // six voices, two digital oscillators (22 types, half of them Plaits in WebAssembly) into an analogue-style filter, a cycling
   // envelope, a 7 × 12 matrix and a 64-step sequencer with four lanes: after the MicroFreak and MiniFreak
-  { id: 'denkyem', name: 'Denkyem', code: 'DNK—22', kind: 'digital + analog poly', src: 'dev/denkyem.html', irv: true, ide: true, nout: true, nin: true },
+  { id: 'denkyem', name: 'DEN-22', kind: 'digital + analog poly', full: 'Denkyem', mean: 'crocodile', src: 'dev/denkyem.html', irv: true, ide: true, nout: true, nin: true },
   // aud: an audio track. No sequencer and no Clock wire: a live input (mic, line, hardware) and audio files go onto its tape in
   // Song view as clips. Its page (dev/audio.html) is only a panel; the rack owns the input (see "audio tracks" below).
-  { id: 'audio1', name: 'Audio 1', code: 'IN—1', kind: 'audio track', src: 'dev/audio.html#1', aud: true },
-  { id: 'audio2', name: 'Audio 2', code: 'IN—2', kind: 'audio track', src: 'dev/audio.html#2', aud: true },
-  { id: 'audio3', name: 'Audio 3', code: 'IN—3', kind: 'audio track', src: 'dev/audio.html#3', aud: true },
-  { id: 'audio4', name: 'Audio 4', code: 'IN—4', kind: 'audio track', src: 'dev/audio.html#4', aud: true },
+  { id: 'audio1', name: 'Audio 1', kind: 'audio track', src: 'dev/audio.html#1', aud: true },
+  { id: 'audio2', name: 'Audio 2', kind: 'audio track', src: 'dev/audio.html#2', aud: true },
+  { id: 'audio3', name: 'Audio 3', kind: 'audio track', src: 'dev/audio.html#3', aud: true },
+  { id: 'audio4', name: 'Audio 4', kind: 'audio track', src: 'dev/audio.html#4', aud: true },
 ];
+// the tooltip of a machine's name: its full name, what that means, what the machine is
+const tipOf = d => (d.full ? d.full + (d.mean ? ' (“' + d.mean + '”)' : '') + ' · ' : '') + d.kind;
+const ADE_TIP = 'Adinkrahene (“chief of the symbols”) · Space Echo';
 const isAud = id => /^audio[1-4]$/.test(id);
 /* Copies: the same machine placed more than once. A copy is a DEVS entry of its own (id = base + '_' + n, n = 2…COPY_MAX),
    so it gets its own channel, wires, sends, scenes, lanes, freeze and stem like any machine. Its page is the same file with
@@ -833,7 +842,7 @@ const baseOf = id => { const m = COPY_RE.exec(id); return m ? m[1] : id; };
 function copyDef(id) {
   const m = COPY_RE.exec(id); if (!m || +m[2] > COPY_MAX) return null;
   const b = DEVS.find(x => x.id === m[1] && !x.base && !x.aud); if (!b) return null;
-  return Object.assign({}, b, { id, base: b.id, n: +m[2], name: b.name + ' ' + m[2], src: b.src + (b.src.includes('?') ? '&' : '?') + 'rack=' + id });
+  return Object.assign({}, b, { id, base: b.id, n: +m[2], name: b.name + ' #' + m[2], src: b.src + (b.src.includes('?') ? '&' : '?') + 'rack=' + id });
 }
 // what a machine does with the notes it takes in (shown on its notes-in port)
 const NIH = {
@@ -882,7 +891,7 @@ const MODT = { lfo: 'LFO', rnd: 'Random', env: 'Envelope', mac: 'Macro' };
 const modName = id => { const c = st.mod && st.mod[id]; return (c ? MODT[c.t] : 'Mod') + ' ' + id.slice(3); };
 const NTT = { tr: 'Transpose', fl: 'Filter', ch: 'Chance', sc: 'Scale', cd: 'Chord', ar: 'Arp', dl: 'Echo' };
 const ntName = id => { const c = st.nt && st.nt[id]; return (c ? NTT[c.t] : 'Notes') + ' ' + id.slice(2); };
-const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'cmp' ? 'Compressor ' + id.slice(3) : typeOf(id) === 'ade' ? 'Adinkrahene' + (id === 'ade1' ? '' : ' ' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
+const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'cmp' ? 'Compressor ' + id.slice(3) : typeOf(id) === 'ade' ? 'ADI-201' + (id === 'ade1' ? '' : ' #' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
 // What may connect to what: Clock → machine (sync), machine → bus, Duck or Output, Duck → bus or Output, bus → Output,
 // Output → Rec, or Output → Master → Rec (the Master chain is an insert on the Output: you hear it and Rec takes it). Key wires (k: 'key') run from a machine to the Key of a Duck, a Compressor or an EQ: they listen, they carry no sound.
 // Send wires (k: 'snd') run from a machine into a shared effect (and from the Dub Delay into the Reverb). They are not
@@ -4583,7 +4592,7 @@ async function build(S,lm){const M=meta||{base:'akoma-take',names:[],bpm:0,bars:
   const luTxt=!lu||!isFinite(lu.i)||lu.i<=-70?['Loudness (mix.wav): too quiet to measure.','']:[
     'Loudness (mix.wav, ITU-R BS.1770 / EBU R128): '+f1(lu.i)+' LUFS integrated · LRA '+lu.lra.toFixed(1)+' LU · true peak '+f1(lu.tp)+' dBTP · sample peak '+f1(lu.sp)+' dBFS',
     ...(M.norm?[lu.g?'mix.wav was set to the Master target of '+M.target+' LUFS: '+f1(lu.g)+' dB from the '+f1(lu.from)+' LUFS you heard'+(lu.held?', held back by the '+M.ceil+' dBTP ceiling.':'.'):'mix.wav was already at the Master target of '+M.target+' LUFS.','The stems are as heard (before the Master), so they are not re-levelled with it.']:[]),''];
-  const readme=['AKOMA NTOASO ANT—07 · '+(M.song?'song take ':'rack take ')+M.n,'',
+  const readme=['AKOMA · '+(M.song?'song take ':'rack take ')+M.n,'',
     'Tempo '+M.bpm+' BPM · '+bars+' bar'+(bars===1?'':'s')+' · '+dur.toFixed(2)+' s · '+sr+' Hz · 24-bit stereo WAV',
     'Every file starts on the same bar line and has the same length: drop them all at bar 1 of your DAW at the same tempo.',
     (M.master?'mix.wav is the master through the Master chain (glue compressor, tape, ceiling).':'mix.wav is the master after the Output soft clip.')+' Stems are each machine after its mixer fader, pan, mute, Duck and any EQ or Saturator on its way out, so the pump, the EQ and the saturation are in them'+(M.master?', and before the Master chain.':'.'),
@@ -4874,10 +4883,10 @@ const sendTxt = v => (v <= 0 ? 'off' : dbTxt(v));
 const secTxt = s => (s < 9.95 ? s.toFixed(1) : Math.round(s)) + ' s';
 const hzTxt = f => (f >= 1000 ? (f / 1000).toFixed(f >= 9950 ? 0 : 1) + 'k' : Math.round(f) + ' Hz');
 const panTxt = v => (Math.abs(v) < 0.01 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 50));
-function shell(id, title, code, body, ports) {
+function shell(id, title, code, body, ports, tip) {
   const ty = typeOf(id), x = S[id];
   x.led = el('span', { class: 'led', 'aria-hidden': 'true' });
-  x.nh = el('div', { class: 'nh', title: ty === 'machine' ? 'Drag to move · double-click to open' : 'Drag to move' }, x.led, el('b', null, title), el('i', null, code));
+  x.nh = el('div', { class: 'nh', title: (tip ? tip + '\n' : '') + (ty === 'machine' ? 'Drag to move · double-click to open' : 'Drag to move') }, x.led, el('b', null, title), el('i', null, code));
   const root = el('div', { class: 'node n-' + ty, 'data-id': id, role: 'group', 'aria-label': title }, x.nh, body, ...ports);
   root._id = id; root.style.setProperty('--w', NODE_W[ty] + 'px');
   return root;
@@ -4898,7 +4907,6 @@ function buildMachine(d) {
   x.m.onclick = () => { d.c.mute = !d.c.mute; applyMix(); save(); render(); };
   x.s.onclick = () => { d.c.solo = !d.c.solo; applyMix(); save(); render(); };
   const body = el('div', { class: 'nb' },
-    el('div', { class: 'kind x' }, d.kind),
     el('div', { class: 'two' }, x.launch, x.open), x.state, x.meter,
     fader('vol-' + d.id, 'Level', d.c.vol, 0, 1, 0.01, dbTxt, v => { d.c.vol = v; applyMix(); save(); }, 0.8),
     fader('pan-' + d.id, 'Pan', d.c.pan, -1, 1, 0.02, panTxt, v => { d.c.pan = v; applyMix(); save(); }, 0),
@@ -4914,7 +4922,7 @@ function buildMachine(d) {
   if (d.nin) np.push(port(d.id, 'in', 'note', 'Notes in: ' + (NIH[baseOf(d.id)] || 'another machine or a note node plays this one')));
   if (d.nout) np.push(port(d.id, 'out', 'note', 'Notes out: drag to another machine’s notes in, or a note node'));
   if (d.ain) np.push(port(d.id, 'in', 'plug', 'In: drag another machine’s audio out here and it plays through this one. Drag away from here to unplug the last one.'));
-  return shell(d.id, d.name, d.code, body, [d.aud ? null : port(d.id, 'in', 'clk', 'Clock in: wire the Clock here to sync'), port(d.id, 'out', 'aud', 'Audio out'), ...np].filter(Boolean));
+  return shell(d.id, d.name, d.kind, body, [d.aud ? null : port(d.id, 'in', 'clk', 'Clock in: wire the Clock here to sync'), port(d.id, 'out', 'aud', 'Audio out'), ...np].filter(Boolean), tipOf(d));
 }
 function buildClock() {
   const x = S.clock = {};
@@ -5808,8 +5816,8 @@ function buildAde(id) {
     el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Tape'), el('span'), el('span'), el('span')), x.f.wow, x.f.flt, x.f.age, x.f.hiss,
     el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), x.meter, el('span'), el('span')), x.f.spr,
     el('div', { class: 'msrow' }, x.on, x.dry, x.pc, x.e2s), x.state);
-  x.root = shell(id, nameOf(id), 'ADK-201', body,
-    [port(id, 'in', 'aud', 'In: machines, effect returns, Ducks, buses or other inserts. Each machine gets its own tape.'), port(id, 'out', 'aud', 'Out: to Output, a bus or another insert')]);
+  x.root = shell(id, nameOf(id), 'Space Echo', body,
+    [port(id, 'in', 'aud', 'In: machines, effect returns, Ducks, buses or other inserts. Each machine gets its own tape.'), port(id, 'out', 'aud', 'Out: to Output, a bus or another insert')], ADE_TIP);
   x.tOff = 0;
   adeUi(id);
   return x.root;
@@ -6135,7 +6143,7 @@ function addNode(kind, wx, wy, bare) {
   if (kind === 'eq') { id = ''; for (let i = 1; i <= MAX_EQ; i++) if (!st.nodes['eq' + i]) { id = 'eq' + i; break; } if (!id) { toast('Four EQs is the limit.'); return; } }
   if (kind === 'sat') { id = ''; for (let i = 1; i <= MAX_SAT; i++) if (!st.nodes['sat' + i]) { id = 'sat' + i; break; } if (!id) { toast('Four Saturators is the limit.'); return; } }
   if (kind === 'cmp') { id = ''; for (let i = 1; i <= MAX_CMP; i++) if (!st.nodes['cmp' + i]) { id = 'cmp' + i; break; } if (!id) { toast('Four Compressors is the limit.'); return; } }
-  if (kind === 'ade') { id = ''; for (let i = 1; i <= MAX_ADE; i++) if (!st.nodes['ade' + i]) { id = 'ade' + i; break; } if (!id) { toast('Two Adinkrahenes is the limit.'); return; } }
+  if (kind === 'ade') { id = ''; for (let i = 1; i <= MAX_ADE; i++) if (!st.nodes['ade' + i]) { id = 'ade' + i; break; } if (!id) { toast('Two ADI-201s is the limit.'); return; } }
   if (kind === 'audio') { id = ''; for (let i = 1; i <= 4; i++) if (!st.nodes['audio' + i]) { id = 'audio' + i; break; } if (!id) { toast('Four audio tracks is the limit.'); return; } }
   if (st.nodes[id]) { flyTo(id); return; }
   const ty = typeOf(id); if (!ty) return;
@@ -6257,9 +6265,9 @@ function unDuck(id) {
 const insertEq = src => insertIns(src, 'eq');
 function insertIns(src, kind) {
   const ts = typeOf(src); if (!['machine', 'fx', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp'].includes(ts)) return;
-  const prev = audioWire(src), dest = prev ? prev.b : 'out', what = kind === 'sat' ? 'Saturator' : kind === 'ade' ? 'Adinkrahene' : kind === 'cmp' ? 'Compressor' : 'EQ';
+  const prev = audioWire(src), dest = prev ? prev.b : 'out', what = kind === 'sat' ? 'Saturator' : kind === 'ade' ? 'ADI-201' : kind === 'cmp' ? 'Compressor' : 'EQ';
   if (prev && prev.k === 'plug') { toast(nameOf(src) + ' plays through ' + nameOf(dest) + ': put the ' + what + ' after ' + nameOf(dest) + ' (right-click it).'); return; }
-  if (typeOf(dest) === 'duck') { toast(nameOf(src) + ' goes into ' + nameOf(dest) + ': put the ' + what + ' after the Duck (right-click the Duck → Insert ' + (kind === 'sat' ? 'a Saturator' : kind === 'ade' ? 'an Adinkrahene' : kind === 'cmp' ? 'a Compressor' : 'an EQ') + ').'); return; }
+  if (typeOf(dest) === 'duck') { toast(nameOf(src) + ' goes into ' + nameOf(dest) + ': put the ' + what + ' after the Duck (right-click the Duck → Insert ' + (kind === 'sat' ? 'a Saturator' : kind === 'ade' ? 'an ADI-201' : kind === 'cmp' ? 'a Compressor' : 'an EQ') + ').'); return; }
   const H0 = kind === 'sat' ? 600 : kind === 'ade' ? 700 : kind === 'cmp' ? 560 : 480;
   const n = st.nodes[src], nw = NODE_W[ts], dn = st.nodes[dest], gap = dn ? dn.x - (n.x + nw) : 0;
   const at = freeSpot(NODE_W[kind], H0, ...(gap > NODE_W[kind] + 60 ? [n.x + nw + (gap - NODE_W[kind]) / 2, n.y] : [n.x + 30, n.y + ((NODES[src] && NODES[src].h) || 220) + 50]));
@@ -6596,7 +6604,7 @@ CV.addEventListener('contextmenu', e => {
       if (n < MAX_EQ) items.push({ label: 'Insert an EQ', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertEq(id) });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'sat').length < MAX_SAT) items.push({ label: 'Insert a Saturator', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'sat') });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'cmp').length < MAX_CMP) items.push({ label: 'Insert a Compressor', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'cmp') });
-      if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'Insert an Adinkrahene', meta: 'RE-201 tape echo + spring · between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'ade') });
+      if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'Insert an ADI-201', tip: ADE_TIP, meta: 'Space Echo · tape + spring · between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'ade') });
     }
     if (ty === 'ade') {
       const c = st.ade[id];
@@ -6646,7 +6654,7 @@ function showMenu(sx, sy, title, items) {
   if (title) MENU.append(el('h3', null, title));
   for (const it of items) {
     if (it.text) { MENU.append(el('p', null, it.text)); continue; }
-    const b = el('button', { type: 'button', role: 'menuitem' }, el('b', null, it.label), it.meta ? el('span', null, it.meta) : null);
+    const b = el('button', { type: 'button', role: 'menuitem', title: it.tip }, el('b', null, it.label), it.meta ? el('span', null, it.meta) : null);
     b.onclick = () => { hideMenu(); it.on(); };
     MENU.append(b);
   }
@@ -6662,10 +6670,10 @@ function showAdd(sx, sy, atPoint) {
   const items = [];
   for (const d of DEVS) {
     if (d.aud || d.base) continue;
-    if (!st.nodes[d.id]) { items.push({ label: d.name, meta: d.code + ' · ' + d.kind, on: () => addNode(d.id, at && at[0], at && at[1]) }); continue; }
+    if (!st.nodes[d.id]) { items.push({ label: d.name, tip: tipOf(d), meta: d.kind, on: () => addNode(d.id, at && at[0], at && at[1]) }); continue; }
     // already on the canvas: another one of it (a copy, with patterns of its own)
     const k = freeCopy(d.id);
-    if (k) items.push({ label: D[k] ? D[k].name : d.name + ' ' + k.split('_')[1], meta: 'Another ' + d.name + ' · ' + (D[k] ? 'its patterns come back' : 'patterns of its own'), on: () => addCopy(d.id, '', at && at[0], at && at[1]) });
+    if (k) items.push({ label: D[k] ? D[k].name : d.name + ' #' + k.split('_')[1], tip: tipOf(d), meta: d.kind + ' · another ' + d.name + ' · ' + (D[k] ? 'its patterns come back' : 'patterns of its own'), on: () => addCopy(d.id, '', at && at[0], at && at[1]) });
   }
   if (DEVS.some(d => d.aud && !st.nodes[d.id])) items.push({ label: 'Audio track', meta: 'Record mic, line or hardware · or load a file · clips on the song', on: () => addNode('audio', at && at[0], at && at[1]) });
   const nb = Object.keys(st.nodes).filter(k => typeOf(k) === 'bus').length;
@@ -6676,7 +6684,7 @@ function showAdd(sx, sy, atPoint) {
   if (ne < MAX_EQ) items.push({ label: 'EQ', meta: '4 bands · sweepable · on anything', on: () => addNode('eq', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'sat').length < MAX_SAT) items.push({ label: 'Saturator', meta: '8 curves · Color · on one machine or all', on: () => addNode('sat', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'cmp').length < MAX_CMP) items.push({ label: 'Compressor', meta: 'Clean (mda) · Glue (Airwindows) · sidechain · gate', on: () => addNode('cmp', at && at[0], at && at[1]) });
-  if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'Adinkrahene', meta: 'ADK-201 · RE-201 tape echo + spring · an insert', on: () => addNode('ade', at && at[0], at && at[1]) });
+  if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'ADI-201', tip: ADE_TIP, meta: 'Space Echo · RE-201 tape + spring · an insert', on: () => addNode('ade', at && at[0], at && at[1]) });
   if (!st.nodes.verb) items.push({ label: 'Reverb', meta: 'One shared room · machine reverbs move into it', on: () => addNode('verb', at && at[0], at && at[1]) });
   if (!st.nodes.dub) items.push({ label: 'Dub Delay', meta: 'Shared tape echo on the Clock', on: () => addNode('dub', at && at[0], at && at[1]) });
   if (!st.nodes.mst) items.push({ label: 'Master', meta: 'Glue · tape · LUFS · on the Output', on: () => addNode('mst', at && at[0], at && at[1]) });
@@ -6856,7 +6864,7 @@ function openSession() {
     try { snap = JSON.parse(txt0); } catch (e) { if (f.size > 4e8) { toast('“' + f.name + '” is too large for this browser to open.'); return; } }
     txt0 = null;
     let pat = null; try { pat = snap && snap.ls && JSON.parse(snap.ls[LS]); } catch (e) {}
-    if (!snap || snap.app !== 'akoma-ntoaso' || !pat || typeof pat !== 'object' || Array.isArray(pat)) { toast('That file is not an Akoma Ntoaso session.'); return; }
+    if (!snap || snap.app !== 'akoma-ntoaso' || !pat || typeof pat !== 'object' || Array.isArray(pat)) { toast('That file is not an Akoma session.'); return; }
     // the file's own tempo counts when its patch has none (a hand-made or trimmed file)
     if (!(+pat.bpm > 0) && +snap.bpm > 0) { pat.bpm = clamp(+snap.bpm, 40, 240); snap.ls[LS] = JSON.stringify(pat); }
     const when = snap.saved ? new Date(snap.saved).toLocaleString() : 'an earlier session';
@@ -6880,7 +6888,7 @@ function showSession() {
 }
 function freshAsk() {
   showMenu(CVW / 2 - 150, 60, 'Start fresh?', [
-    { text: 'The canvas goes back to Clock, Dwennimmen, Akoben, Reverb, Output, Master and Rec. Every machine opens blank with its factory sounds: nothing latched, frozen, held or listening. Your standalone machines are not touched.' }, ...takesWarn(freshAsk),
+    { text: 'The canvas goes back to Clock, DWE-09, AKB-03, Reverb, Output, Master and Rec. Every machine opens blank with its factory sounds: nothing latched, frozen, held or listening. Your standalone machines are not touched.' }, ...takesWarn(freshAsk),
     { label: 'Save this session, then start fresh', meta: 'Downloads it as one file first', on: async () => { if (await saveSession()) replaceSession(null); } },
     { label: 'Start fresh', meta: 'What is here now is gone', on: () => replaceSession(null) },
     { label: 'Cancel', on: () => {} },
@@ -6944,9 +6952,9 @@ function layoutDock() {
   CV.style.visibility = ch < 2 || PH.on ? 'hidden' : '';   // the phone view covers it: no need to draw it
   for (const d of DL) if (FR[d.id]) tog(FR[d.id], 'on', d.id === st.open);
   for (const id in NODES) tog(NODES[id].el, 'open', id === st.open);
-  if (isMix) { txt($('#dockName'), 'Mixer'); txt($('#dockMeta'), mixMeta()); }
-  else if (isArr) { txt($('#dockName'), 'Arranger'); txt($('#dockMeta'), arrMeta()); }
-  else if (open) { const d = D[st.open]; txt($('#dockName'), d.name); txt($('#dockMeta'), d.code + ' · ' + d.kind); }
+  if (isMix) { txt($('#dockName'), 'Mixer'); $('#dockName').title = ''; txt($('#dockMeta'), mixMeta()); }
+  else if (isArr) { txt($('#dockName'), 'Arranger'); $('#dockName').title = ''; txt($('#dockMeta'), arrMeta()); }
+  else if (open) { const d = D[st.open]; txt($('#dockName'), d.name); $('#dockName').title = tipOf(d); txt($('#dockMeta'), d.kind); }
   att($('#dockMax'), 'aria-pressed', max); txt($('#dockMax'), max ? 'Split' : 'Max'); att($('#dockFull'), 'aria-pressed', fs); txt($('#dockFull'), fs ? '× Exit full screen' : 'Full screen'); att($('#dockFull'), 'title', fs ? 'Leave full screen (Esc)' : 'Full screen: this panel fills the whole screen (Esc or Exit to come back)');
 }
 $('#dockClose').onclick = closeDock;
@@ -8156,7 +8164,7 @@ function layoutCols() {
 }
 function rowHead(d, inf, ok) {
   const sub = d.frozen ? 'Frozen · audio' : !d.adapter ? 'Loading…' : !ok ? 'Wire the Clock in' : inf && inf.n > 1 ? (inf.needUsed ? 'kept slots' : plural(inf.n, 'pattern')) : 'one sequence';
-  return el('div', { class: 'rh' + (d.adapter && !ok ? ' warn' : '') }, el('b', null, d.name), el('span', null, sub));
+  return el('div', { class: 'rh' + (d.adapter && !ok ? ' warn' : ''), title: tipOf(d) + '\n' + sub }, el('b', null, d.name), el('span', null, d.frozen || !d.adapter || !ok ? sub : d.kind));
 }
 function makeCell(d, inf, ok, sc, w, cont, where) {
   const empty = w >= 0 && inf && inf.used && !inf.used[w];
@@ -9191,7 +9199,7 @@ const mN = p => { const v = mdb(p); return v > -60 ? clamp((v + 60) / 66, 0, 1) 
 
 function mixStrips() {
   const L = [];
-  for (const d of DL) if (st.nodes[d.id]) L.push({ id: d.id, ty: 'machine', name: d.name, code: d.code, d });
+  for (const d of DL) if (st.nodes[d.id]) L.push({ id: d.id, ty: 'machine', name: d.name, code: d.kind, d });
   for (const id of FXS) if (st.nodes[id]) L.push({ id, ty: 'fx', name: FXN[id], code: 'Return' });
   for (const id of Object.keys(st.nodes).filter(k => typeOf(k) === 'bus').sort()) L.push({ id, ty: 'bus', name: nameOf(id), code: 'Group' });
   return L;
@@ -9450,7 +9458,7 @@ function buildStrip(s, i) {
   const x = MX.x[s.id] = { s }, m = s.ty === 'machine', d = s.d;
   const k = f => (m ? 'm:' + s.id + ':' + f : s.ty === 'bus' ? 'b:' + s.id + ':' + f : 'fx:' + s.id + ':' + f);
   x.root = el('div', { class: 'mst2' + (s.ty === 'fx' ? ' fx' : ''), role: 'group', 'aria-label': s.name + ' channel' });
-  x.nm = el('button', { class: 'mxn', type: 'button', title: 'Tap: draw this channel on the spectrum, over the mix' }, el('b', null, s.name), el('i', null, (i < 9 ? (i + 1) + ' · ' : '') + s.code));
+  x.nm = el('button', { class: 'mxn', type: 'button', title: (m ? tipOf(d) + '\n' : '') + 'Tap: draw this channel on the spectrum, over the mix' }, el('b', null, s.name), el('i', null, (i < 9 ? (i + 1) + ' · ' : '') + s.code));
   x.nm.onclick = () => { st.mix.focus = st.mix.focus === s.id ? '' : s.id; save(); render(); };
   x.rt = el('span', null, '');
   x.eq = el('button', { type: 'button' }, 'EQ'); x.eq.onclick = () => mixEq(s.id);
@@ -9810,7 +9818,7 @@ function phBuild() {
   const up = el('button', { class: 'btn', type: 'button', 'aria-label': 'Tempo up 1 BPM', onclick: () => setTempo(Math.round(H.bpm) + 1) }, '+');
   const tp = el('button', { class: 'btn tap', type: 'button', title: 'Tap the beat three times or more', onclick: () => tap() }, 'Tap');
   PHEL.append(el('div', { class: 'phtop' },
-    el('div', { class: 'phb' }, logo, el('h1', null, 'Akoma Ntoaso'), el('span', { class: 'sp' }), T.lu, T.pos),
+    el('div', { class: 'phb' }, logo, el('h1', null, 'Akoma'), el('span', { class: 'sp' }), T.lu, T.pos),
     el('div', { class: 'phtr' }, T.play, T.stop, T.rec),
     el('div', { class: 'phtp' }, dn, T.bpm, up, tp)));
   PH.body = el('div');
@@ -9821,7 +9829,7 @@ function phCard(d) {
   const x = PH.x[d.id] = { d }, c = d.c, k = 'm:' + d.id + ':vol';
   x.root = el('div', { class: 'phm', role: 'group', 'aria-label': d.name });
   x.led = el('span', { class: 'led' });
-  x.nm = el('button', { class: 'phn', type: 'button', title: 'Open ' + d.name, onclick: () => phOpen(d) }, el('b', null, d.name), el('i', null, d.code + ' · ' + d.kind));
+  x.nm = el('button', { class: 'phn', type: 'button', title: tipOf(d) + '\nTap to open', onclick: () => phOpen(d) }, el('b', null, d.name), el('i', null, d.kind));
   x.open = el('button', { class: 'btn sm', type: 'button', onclick: () => phOpen(d) }, 'Open');
   x.rm = el('button', { class: 'btn sm phx', type: 'button', 'aria-label': 'Remove ' + d.name, onclick: () => { removeNode(d.id); PH.sig = ''; phSlow(); } }, 'Remove');
   x.st = el('div', { class: 'phst' }, '');
@@ -9848,12 +9856,12 @@ function phOpen(d) {
 }
 function phAddList() {
   const box = el('div', { class: 'phadd' });
-  const put = (label, meta, fn) => box.append(el('button', { type: 'button', onclick: () => { fn(); PH.add = false; PH.sig = ''; phSlow(); } }, el('b', null, label), el('i', null, meta)));
+  const put = (label, meta, fn, tip) => box.append(el('button', { type: 'button', title: tip, onclick: () => { fn(); PH.add = false; PH.sig = ''; phSlow(); } }, el('b', null, label), el('i', null, meta)));
   for (const d of DEVS) {
     if (d.aud || d.base) continue;
-    if (!st.nodes[d.id]) { put(d.name, d.code + ' · ' + d.kind, () => addNode(d.id)); continue; }
+    if (!st.nodes[d.id]) { put(d.name, d.kind, () => addNode(d.id), tipOf(d)); continue; }
     const k = freeCopy(d.id);
-    if (k) put(D[k] ? D[k].name : d.name + ' ' + k.split('_')[1], 'Another ' + d.name + ' · patterns of its own', () => addCopy(d.id, ''));
+    if (k) put(D[k] ? D[k].name : d.name + ' #' + k.split('_')[1], d.kind + ' · another ' + d.name + ' · patterns of its own', () => addCopy(d.id, ''), tipOf(d));
   }
   if (DEVS.some(d => d.aud && !st.nodes[d.id])) put('Audio track', 'Mic, line or a file', () => addNode('audio'));
   if (!st.nodes.verb) put('Reverb', 'One shared room for every machine', () => addNode('verb'));

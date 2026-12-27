@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="nkyinkyim"></script>
-<title>Nkyinkyim</title>
+<title>KYM-32 · random bleeps</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -218,8 +218,8 @@ input[type=number]{width:74px}
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter"><path d="M6 4h28L10 14h24L10 26h24L6 36h28"/></g></svg>
-      <h1>Nkyinkyim</h1>
-      <span class="sub">NKY—32 · Random bleep generator · 2³² seeds</span>
+      <h1 title="Nkyinkyim (“twisting”)">KYM-32</h1>
+      <span class="sub">Random bleeps · 2³² seeds</span>
     </div>
     <div class="topr">
       <div class="chips">
@@ -979,7 +979,7 @@ function midiBytes(ev,p0,len16,bpm,names){const PPQ=96,enc=new TextEncoder(),tk=
     evs.sort((a,b)=>a[0]-b[0]||a[2]-b[2]);for(const [t,data] of evs){bytes.push(...vlq(Math.max(0,t-last)),...data);last=Math.max(last,t)}
     bytes.push(0,0xFF,0x2F,0);return [0x4D,0x54,0x72,0x6B,(bytes.length>>>24)&255,(bytes.length>>>16)&255,(bytes.length>>>8)&255,bytes.length&255].concat(bytes)};
   const us=Math.round(60e6/bpm);
-  const tracks=[trk([[0,[0xFF,0x51,3,(us>>16)&255,(us>>8)&255,us&255],0],[0,[0xFF,0x58,4,4,2,24,8],0]],'Nkyinkyim NKY-32')];
+  const tracks=[trk([[0,[0xFF,0x51,3,(us>>16)&255,(us>>8)&255,us&255],0],[0,[0xFF,0x58,4,4,2,24,8],0]],'KYM-32')];
   for(let i=0;i<6;i++){const ch=i<4?i:9,a=[];
     for(const e of ev){if(e.i!==i||e.p<p0-1e-6||e.p>=p0+len16-1e-6)continue;const t=tk(e.p),d=Math.max(1,Math.round((i<4?e.len:.5)*24));
       a.push([t,[0x90|ch,e.n&127,clamp(e.v|0,1,127)],1],[t+d,[0x80|ch,e.n&127,0],0])}
@@ -1356,9 +1356,9 @@ function finishGrab(m){const bars=m.bars,secs=m.L.length/m.sr,hx=hex8(S.code.g.s
   m.S.forEach((s,i)=>{let pk=0;for(let k=0;k<s.length;k+=7)pk=Math.max(pk,Math.abs(s[k]));if(pk>1e-4)files.push({name:`stems/${String(i+1).padStart(2,'0')}-${i<4?'l'+(i+1)+'-':''}${engSlug(i)}.wav`,data:wavBytes([s],m.sr,24)})});
   files.push({name:'grab.mid',data:midiBytes(m.ev,0,bars*16,m.bpm,TNAMES)});
   files.push({name:'idea.json',data:JSON.stringify({app:'Nkyinkyim NKY-32',v:1,code:codeText(S.code),idea:S.I},null,1)});
-  files.push({name:'readme.txt',data:`Nkyinkyim NKY-32 grab\n${bars} bar(s) at ${m.bpm} BPM, ${m.sr} Hz, 24-bit, cut on bar lines.\nSeed ${hx} · code ${codeText(S.code)}\n\nmix.wav    exactly what came out, perform moves included\nstems/     one mono stem per layer plus floor, dry: before pan, echo and hall\ngrab.mid   every note that played (layers ch1-4, kick 36 + hat 42/46 on ch10), 96 PPQ\nidea.json  the idea that was playing when you grabbed (paste the code into Nkyinkyim to roll it again)\n`});
+  files.push({name:'readme.txt',data:`KYM-32 grab\n${bars} bar(s) at ${m.bpm} BPM, ${m.sr} Hz, 24-bit, cut on bar lines.\nSeed ${hx} · code ${codeText(S.code)}\n\nmix.wav    exactly what came out, perform moves included\nstems/     one mono stem per layer plus floor, dry: before pan, echo and hall\ngrab.mid   every note that played (layers ch1-4, kick 36 + hat 42/46 on ch10), 96 PPQ\nidea.json  the idea that was playing when you grabbed (paste the code into KYM-32 to roll it again)\n`});
   const blob=new Blob(zipParts(files),{type:'application/zip'});
-  A.grabs.unshift({blob,name:`nkyinkyim-${hx}-grab-${stamp}.zip`,bars,secs,hx,bpm:m.bpm});if(A.grabs.length>6)A.grabs.pop();renderGrabs();toast(`Grabbed ${bars} bar${bars===1?'':'s'}`)}
+  A.grabs.unshift({blob,name:`kym-32-${hx}-grab-${stamp}.zip`,bars,secs,hx,bpm:m.bpm});if(A.grabs.length>6)A.grabs.pop();renderGrabs();toast(`Grabbed ${bars} bar${bars===1?'':'s'}`)}
 async function grab(){await initAudio();if(!A.playing){toast('Press Play first. Grab keeps the bars you just heard.');return}send({t:'grab',bars:S.grabBars})}
 function renderGrabs(){const g=$('grabs');if(!g)return;g.textContent='';
   if(!A.grabs.length){g.append(el('p',{class:'hint'},'Nothing grabbed yet. Liked what just played? Grab keeps it: mix, a dry stem per layer, MIDI and the idea.'));return}
@@ -1389,7 +1389,7 @@ function buildCap(){const b=$('cap');b.textContent='';
   const lb=el('button',{type:'button',class:'btn sm'},'Roll this code');lb.onclick=()=>{try{const c=parseCode(pi.value);initAudio();commit(c,genIdea(c),'seed');scramble();pi.value='';toast('Rolled '+hex8(c.g.s))}catch(e){toast(e.message)}};
   b.append(pi,el('div',{class:'tools'},lb));
   b.append(el('div',{class:'rule'}));
-  const t3=el('div',{class:'tools'});const ss=el('button',{type:'button',class:'btn sm'},'Save session');ss.onclick=()=>saveFile('nkyinkyim-session.json',JSON.stringify({app:'Nkyinkyim NKY-32',v:1,S},null,1));
+  const t3=el('div',{class:'tools'});const ss=el('button',{type:'button',class:'btn sm'},'Save session');ss.onclick=()=>saveFile('kym-32-session.json',JSON.stringify({app:'Nkyinkyim NKY-32',v:1,S},null,1));
   const ls=el('button',{type:'button',class:'btn sm'},'Load session');ls.onclick=()=>$('fileIn').click();t3.append(ss,ls);b.append(t3);
   b.append(el('p',{class:'hint'},'A session holds the current idea, history and all 16 kept slots.'));
   renderCode()}
@@ -1425,13 +1425,13 @@ async function exportZip(){if(A.busy)return;const X=S.exp;A.busy=true;$('bExport
     if(X.stems!=='off')for(const i of used){st.textContent=`Rendering stem ${i<4?'L'+(i+1):'floor'}…`;const gg=[0,0,0,0,0];gg[i]=g[i];
       const r=await renderOff(Object.assign({gains:gg,dry:X.stems==='dry',onp:prog},base));done++;
       files.push({name:`stems/${String(i+1).padStart(2,'0')}-${i<4?'l'+(i+1)+'-':''}${engSlug(i)}.wav`,data:wavBytes([r.L,r.R],sr,bits)})}
-    if(X.midi)files.push({name:'nkyinkyim.mid',data:midiBytes(mix.ev,mix.p0,mix.len16,S.I.bpm,TNAMES)});
+    if(X.midi)files.push({name:'kym-32.mid',data:midiBytes(mix.ev,mix.p0,mix.len16,S.I.bpm,TNAMES)});
     files.push({name:'idea.json',data:JSON.stringify({app:'Nkyinkyim NKY-32',v:1,code:codeText(S.code),idea:S.I},null,1)});
     const lay=S.I.layers.map((L,i)=>`L${i+1}  ${ENG[L.p.eng].nm.padEnd(12)} ${ROLE[L.role].padEnd(9)} ${L.L} steps ${SPD[L.spd]}`).join('\n');
-    files.push({name:'readme.txt',data:`Nkyinkyim NKY-32 · random bleep generator\n\nSeed ${hex8(S.code.g.s)} · ${STYLES[S.code.g.st].nm} · chaos ${S.code.g.ch}%\n${S.I.bpm} BPM · ${keyName(S.I)} · ${X.bars} bar(s) · ${sr} Hz · ${bits}-bit · tail: ${X.tail==='seam'?'seamless (one pass pre-rolled so tails wrap)':X.tail==='ring'?'ring out':'cut on the bar'}\n\n${lay}\nFloor kick ${S.I.floor.km||'-'} · hat ${S.I.floor.hm||'-'}\n\nmix.wav          full mix through echo, hall, duck, glue\nstems/           one stereo WAV per layer + floor, ${X.stems==='dry'?'dry (no echo or hall)':'with its own echo + hall returns'}\nnkyinkyim.mid    96 PPQ · layers ch1-4 (stab chords as chords), kick 36 + hat 42/46 ch10\nidea.json        the full idea, edits included\n\nCode (paste into Nkyinkyim to roll it again):\n${codeText(S.code)}\n\nEverything is synthesized in code. Chance steps render the same way every time.\n`});
+    files.push({name:'readme.txt',data:`KYM-32 · random bleep generator\n\nSeed ${hex8(S.code.g.s)} · ${STYLES[S.code.g.st].nm} · chaos ${S.code.g.ch}%\n${S.I.bpm} BPM · ${keyName(S.I)} · ${X.bars} bar(s) · ${sr} Hz · ${bits}-bit · tail: ${X.tail==='seam'?'seamless (one pass pre-rolled so tails wrap)':X.tail==='ring'?'ring out':'cut on the bar'}\n\n${lay}\nFloor kick ${S.I.floor.km||'-'} · hat ${S.I.floor.hm||'-'}\n\nmix.wav          full mix through echo, hall, duck, glue\nstems/           one stereo WAV per layer + floor, ${X.stems==='dry'?'dry (no echo or hall)':'with its own echo + hall returns'}\nkym-32.mid    96 PPQ · layers ch1-4 (stab chords as chords), kick 36 + hat 42/46 ch10\nidea.json        the full idea, edits included\n\nCode (paste into KYM-32 to roll it again):\n${codeText(S.code)}\n\nEverything is synthesized in code. Chance steps render the same way every time.\n`});
     st.textContent='Packing…';await tick0();
     const blob=new Blob(zipParts(files),{type:'application/zip'});bar.style.width='100%';
-    st.textContent=`${(blob.size/1048576).toFixed(1)} MB ready`;await saveFile(`nkyinkyim-${hex8(S.code.g.s)}-${S.I.bpm}bpm.zip`,blob)}
+    st.textContent=`${(blob.size/1048576).toFixed(1)} MB ready`;await saveFile(`kym-32-${hex8(S.code.g.s)}-${S.I.bpm}bpm.zip`,blob)}
   catch(e){st.textContent='Export failed: '+(e&&e.message||e);st.classList.add('err')}
   finally{A.busy=false;$('bExport').disabled=false;setTimeout(()=>{const x=$('xBar');if(x)x.style.width='0'},1500)}}
 
@@ -1495,7 +1495,7 @@ load();buildHero();buildLayers();buildPerf();buildFx();buildCap();wireKeys();
 $('bPlay').onclick=play;$('bGrab').onclick=grab;$('bMidi').onclick=toggleMidi;
 $('bLatch').onclick=()=>{A.latch=!A.latch;$('bLatch').setAttribute('aria-pressed',String(A.latch));if(!A.latch)PADS.forEach((_,ix)=>padSet(ix,false))};
 $('fileIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{const j=JSON.parse(await f.text());if(!j.S||!j.S.I||!j.S.code)throw new Error('Not a Nkyinkyim session');S=j.S;fixState();sendAll();save();renderIdea();buildFx();buildCap();toast('Session loaded')}catch(err){toast('Could not load: '+err.message)}};
+  try{const j=JSON.parse(await f.text());if(!j.S||!j.S.I||!j.S.code)throw new Error('Not a KYM-32 session');S=j.S;fixState();sendAll();save();renderIdea();buildFx();buildCap();toast('Session loaded')}catch(err){toast('Could not load: '+err.message)}};
 renderIdea();renderRoll();readColors();renderTransport();
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',readColors);
 new MutationObserver(readColors).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','class']});

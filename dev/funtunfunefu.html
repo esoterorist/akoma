@@ -5,7 +5,7 @@
 <script src="../rack-client.js" data-dev="funtunfunefu"></script>
 <script src="../stem.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Funtunfunefu</title>
+<title>FUN-16 · sampler + sequencer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=VT323&display=swap">
@@ -179,7 +179,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:16px;background:#fff;borde
 </head>
 <body>
 <div id="win">
-  <div class="tb"><span class="cb"></span><b>Funtunfunefu</b><span class="id">FTF-16</span></div>
+  <div class="tb"><span class="cb"></span><b title="Funtunfunefu (“joined crocodiles”)">FUN-16</b><span class="id">Sampler + sequencer</span></div>
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-p="sample">Sample</button>
@@ -831,21 +831,21 @@ const hasSteps=i=>P().tr[i].slice(0,P().len*8).some(Boolean)&&S.pads[i];
 $('#o-pad').addEventListener('click',()=>{ const p=S.pads[S.sel]; if(!p){ toast('Empty pad'); return; } guard(async()=>{ toast('Rendering'); const nm=`${fileBase(p.name)}_p${pad2(S.sel+1)}${tag()}`;
   await offer(nm+'.zip',makeZip([{name:nm+'.wav',data:finish(await renderPad(S.sel,S.exp.fx))}])); }); });
 $('#o-pads').addEventListener('click',()=>{ const idx=S.pads.map((p,i)=>p?i:-1).filter(i=>i>=0); if(!idx.length){ toast('No pads loaded'); return; }
-  guard(async()=>{ const files=[]; let map=`FUNTUNFUNEFU PAD MAP\ntempo: ${S.bpm} bpm\npads: ${idx.length}\n\n# pad  name                      start_s   end_s     tune  level  reverse\n`;
+  guard(async()=>{ const files=[]; let map=`FUN-16 PAD MAP\ntempo: ${S.bpm} bpm\npads: ${idx.length}\n\n# pad  name                      start_s   end_s     tune  level  reverse\n`;
     for(const i of idx){ toast(`Rendering ${pad2(i+1)}`); await tick(); const p=S.pads[i], D=p.buf.duration;
       files.push({name:`p${pad2(i+1)}_${fileBase(p.name)}${tag()}.wav`,data:finish(await renderPad(i,S.exp.fx))});
       map+=`${pad2(i+1)}   ${p.name.padEnd(24).slice(0,24)}  ${(p.st*D).toFixed(4).padStart(8)}  ${(p.en*D).toFixed(4).padStart(8)}  ${String(p.tune).padStart(4)}  ${String(Math.round(p.lvl*100)).padStart(5)}  ${p.rev?'yes':'no'}\n`; }
-    files.push({name:'padmap.txt',data:new TextEncoder().encode(map)}); await offer(`ftf_pads${tag()}.zip`,makeZip(files)); }); });
+    files.push({name:'padmap.txt',data:new TextEncoder().encode(map)}); await offer(`fun-16_pads${tag()}.zip`,makeZip(files)); }); });
 $('#o-src').addEventListener('click',()=>{ const p=S.pads[S.sel]; if(!p){ toast('Empty pad'); return; } guard(async()=>{ toast('Rendering'); const b=p.src.buf, nm=`${fileBase(p.src.name)}_source${tag()}`; let r;
     if(S.exp.fx){ const q=mkPad('',b,{snd:p.snd}), oc=new OAC(2,Math.ceil((b.duration+(p.snd>.01?3:.05))*b.sampleRate),b.sampleRate), ch=buildChain(oc,S.fx,S.bpm,true); ch.out.connect(oc.destination); voice(oc,ch,q,0,{});
       const o=await oc.startRendering(); r=trimTail({chs:[o.getChannelData(0).slice(),o.getChannelData(1).slice()],sr:b.sampleRate}); }
     else { r={chs:[...Array(b.numberOfChannels)].map((_,c)=>b.getChannelData(c).slice()),sr:b.sampleRate}; }
     await offer(nm+'.zip',makeZip([{name:nm+'.wav',data:finish(r)}])); }); });
 $('#o-loop').addEventListener('click',()=>{ if(!S.pads.some((p,i)=>hasSteps(i))){ toast('Pattern is empty'); return; } guard(async()=>{ toast('Rendering loop');
-  const nm=`ftf_ptn${'ABCD'[S.pat]}_${S.bpm}bpm_x${S.exp.loops}${tag()}`; await offer(nm+'.zip',makeZip([{name:nm+'.wav',data:finish(await bounceSeq(S.exp.loops,-1,S.exp.fx))}])); }); });
+  const nm=`fun-16_ptn${'ABCD'[S.pat]}_${S.bpm}bpm_x${S.exp.loops}${tag()}`; await offer(nm+'.zip',makeZip([{name:nm+'.wav',data:finish(await bounceSeq(S.exp.loops,-1,S.exp.fx))}])); }); });
 $('#o-stems').addEventListener('click',()=>{ const idx=S.pads.map((p,i)=>hasSteps(i)?i:-1).filter(i=>i>=0); if(!idx.length){ toast('Pattern is empty'); return; }
   guard(async()=>{ const files=[]; for(const i of idx){ toast(`Stem ${pad2(i+1)}`); await tick(); files.push({name:`${pad2(i+1)}_${fileBase(S.pads[i].name)}${tag()}.wav`,data:finish(await bounceSeq(S.exp.loops,i,S.exp.fx))}); }
-    await offer(`ftf_ptn${'ABCD'[S.pat]}_${S.bpm}bpm_stems${tag()}.zip`,makeZip(files)); }); });
+    await offer(`fun-16_ptn${'ABCD'[S.pat]}_${S.bpm}bpm_stems${tag()}.zip`,makeZip(files)); }); });
 function renderOut(){ $$('#o-bits button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===S.exp.bits))); $$('#o-loops button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.v===S.exp.loops)));
   $('#o-fx').setAttribute('aria-pressed',String(S.exp.fx)); $('#o-norm').setAttribute('aria-pressed',String(S.exp.norm)); }
 $$('#o-bits button').forEach(b=>b.addEventListener('click',()=>{ S.exp.bits=+b.dataset.v; renderOut(); }));

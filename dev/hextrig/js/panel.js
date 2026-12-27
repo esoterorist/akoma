@@ -718,7 +718,7 @@
       asking: 'Waiting for the browser to allow MIDI…',
       ready: M.outs.length + ' output' + (M.outs.length === 1 ? '' : 's') + ' · ' + M.ins.length + ' input' + (M.ins.length === 1 ? '' : 's') + (M.lastIn ? ' · last in: ' + M.lastIn : ''),
       unsupported: 'This browser has no Web MIDI. Chrome, Edge and Opera on a computer support it.',
-      blocked: 'MIDI was blocked here. Hosting HEXTRIG on its own page (for example your own site) lets the browser ask for access.',
+      blocked: 'MIDI was blocked here. Hosting HEX-6 on its own page (for example your own site) lets the browser ask for access.',
     }[M.status];
     box.innerHTML = '<p>' + msg + '</p>' + (M.status === 'off' || M.status === 'blocked' ? '<button type="button" class="txt" data-act="midi">Connect MIDI</button>' : '') +
       (HX.seq.waitExt ? '<p class="wait">Waiting for MIDI start…</p>' : '');

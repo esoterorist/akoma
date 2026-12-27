@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="nkonsonkonson"></script>
-<title>Nkonsonkonson</title>
+<title>KON-08 · sample sequencer</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -251,8 +251,8 @@ input[type=number]{width:76px}
   <header class="top">
     <div class="brand">
       <span class="reg" aria-hidden="true">©</span>
-      <h1>Nkonsonkonson</h1>
-      <div class="sub">NKN—08<br>Sequencer + looper</div>
+      <h1 title="Nkonsonkonson (“chain links”)">KON-08</h1>
+      <div class="sub">Sample sequencer<br>+ looper</div>
     </div>
     <div class="chips" aria-label="Transport summary">
       <span class="chip" id="c-bpm">128 BPM</span>
@@ -431,7 +431,7 @@ input[type=number]{width:76px}
   </div>
 </div>
 
-<div class="colophon" aria-hidden="true">Nkonsonkonson NKN—08 sequencer and looper. Nkonsonkonson is the Adinkra symbol of chain links: things held together. Steps after Elektron parameter locks, trig conditions and per-track lengths; euclid after algorithmic sequencers; capture after the always-listening buffers of Ableton and Roland boxes; scenes after the Octatrack crossfader; punch-in effects after pocket samplers. A sibling of the Sankofa SKF—16 sample machine. Everything runs in this page with the Web Audio API. Your audio never leaves your device. Created by Iman Anvari, 2026. ©</div>
+<div class="colophon" aria-hidden="true">KON-08 sequencer and looper. Nkonsonkonson is the Adinkra symbol of chain links: things held together. Steps after Elektron parameter locks, trig conditions and per-track lengths; euclid after algorithmic sequencers; capture after the always-listening buffers of Ableton and Roland boxes; scenes after the Octatrack crossfader; punch-in effects after pocket samplers. A sibling of the Sankofa SKF—16 sample machine. Everything runs in this page with the Web Audio API. Your audio never leaves your device. Created by Iman Anvari, 2026. ©</div>
 <div id="drop" hidden><div>Drop to load<small>One file per track · WAV · AIFF · FLAC · MP3 · M4A · OGG</small></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script id="nkn-core">
@@ -1445,7 +1445,7 @@ function laneAction(li,a){
   if(a==='half'){ if(!L.buf) return; L.half=!L.half; }
   if(a==='clr'){ if(!L.buf&&!L.pend) return; Object.assign(L,newLane(li),{vol:L.vol}); if(L._src) L._src.forEach(s=>{ try{ s.g.gain.setTargetAtTime(0,S.ctx.currentTime,0.01); }catch(e){} }); applyLane(li); }
   if(a==='trk') return laneToTrack(li);
-  if(a==='save'){ if(!L.buf){ toast('This loop is empty.'); return; } return saveWav(`nkn_${L.name}_${L.bars}bar_${Math.round(L.bpm)}bpm`,[L.buf.getChannelData(0),L.buf.getChannelData(L.buf.numberOfChannels-1)],L.buf.sampleRate); }
+  if(a==='save'){ if(!L.buf){ toast('This loop is empty.'); return; } return saveWav(`kon-08_${L.name}_${L.bars}bar_${Math.round(L.bpm)}bpm`,[L.buf.getChannelData(0),L.buf.getChannelData(L.buf.numberOfChannels-1)],L.buf.sampleRate); }
   dirty.lanes=true; save();
 }
 function lastBar(){ const now=S.ctx.currentTime; let best=-1; T.barT.forEach((t,b)=>{ if(t<=now&&b>best) best=b; }); return best; }
@@ -1487,7 +1487,7 @@ function finishTake(){ const k=S.take; if(!k) return; S.take=null; refreshTransp
 function printBars(N){
   if(!T.running){ toast('Print grabs the last bars while the sequencer plays. Press Play first.'); return; }
   const cb=lastBar(), b0=cb-N; if(!T.barT.has(b0)){ toast(`Only ${Math.max(0,cb)} bar${cb===1?'':'s'} have played so far.`); return; }
-  grab(2,T.barT.get(b0),T.barT.get(cb)).then(([A,B])=>saveWav(`nkn_print_${N}bar_${Math.round(S.bpm)}bpm`,[A,B],S.ctx.sampleRate)).catch(e=>toast(e.message));
+  grab(2,T.barT.get(b0),T.barT.get(cb)).then(([A,B])=>saveWav(`kon-08_print_${N}bar_${Math.round(S.bpm)}bpm`,[A,B],S.ctx.sampleRate)).catch(e=>toast(e.message));
 }
 
 /* ============================================================ perform */
@@ -1963,10 +1963,10 @@ function f32ToB64(f){ const n=f.length, i16=new Int16Array(n); for(let i=0;i<n;i
 function b64ToF32(b){ const s=atob(b), u=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u[i]=s.charCodeAt(i); const i16=new Int16Array(u.buffer,0,u.length>>1), f=new Float32Array(i16.length); for(let i=0;i<i16.length;i++) f[i]=i16[i]/32768; return f; }
 function saveProject(){ const st=serial(); st.samples={}; const add=b=>{ if(b&&!st.samples[b._nid]) st.samples[b._nid]={sr:b.sampleRate,chs:Array.from({length:b.numberOfChannels},(_,c)=>f32ToB64(b.getChannelData(c)))}; };
   S.tracks.forEach(t=>add(t.buf)); S.lanes.forEach(L=>add(L.buf));
-  offer(`nkn_project_${new Date().toISOString().slice(0,10)}.json`,new Blob([JSON.stringify(st)],{type:'application/json'})); }
+  offer(`kon-08_project_${new Date().toISOString().slice(0,10)}.json`,new Blob([JSON.stringify(st)],{type:'application/json'})); }
 async function openProject(file){ try{ const st=JSON.parse(await file.text()); if(!st||st.v!==1||!Array.isArray(st.pats)) throw new Error('bad');
     const bufs={}; Object.entries(st.samples||{}).forEach(([id,d])=>{ bufs[id]=dataBuf({sr:d.sr,chs:d.chs.map(b64ToF32)}); });
-    applyState(st,bufs); save(); toast(`Opened ${file.name}.`); }catch(e){ console.error(e); toast('That file is not a Nkonsonkonson project.'); } }
+    applyState(st,bufs); save(); toast(`Opened ${file.name}.`); }catch(e){ console.error(e); toast('That file is not a KON-08 project.'); } }
 function newEmpty(){ applyState({v:1,bpm:S.bpm,swing:54,pats:[],tracks:[],lanes:[]},{}); S.takes=[]; renderTakes(); save(); toast('Empty session. Drop samples onto the tracks to start.'); }
 
 /* ============================================================ demo kit */

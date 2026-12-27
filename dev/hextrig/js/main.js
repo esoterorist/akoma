@@ -173,7 +173,7 @@
 
   function openHelp() {
     openModal(
-      '<h2>Playing HEXTRIG</h2>' +
+      '<h2>Playing HEX-6</h2>' +
       '<div class="help-cols">' +
       '<section><h3>Steps</h3><dl>' +
         '<dt>Click</dt><dd>add or remove a trig</dd>' +
@@ -281,7 +281,7 @@
           msg.textContent = ac.state !== 'running'
             ? 'The phone did not let the sound start (audio is ' + ac.state + '). Tap the button again.'
             : pk > 0.01
-              ? 'The beep left HEXTRIG. If you heard nothing, the phone is silencing it: turn the volume up, check the silent switch, and disconnect Bluetooth headphones.'
+              ? 'The beep left HEX-6. If you heard nothing, the phone is silencing it: turn the volume up, check the silent switch, and disconnect Bluetooth headphones.'
               : 'Audio is running but no signal came out. Please copy the report below into the chat.';
           $('#scReport').textContent = soundReport();
         }, 250);
@@ -337,7 +337,7 @@
       }
       if (b.dataset.io === 'load') {
         try { S.importJSON(ta.value); msg.textContent = 'Project loaded.'; }
-        catch (err) { msg.textContent = 'That text is not a HEXTRIG project. Paste the full text you copied from here.'; }
+        catch (err) { msg.textContent = 'That text is not a HEX-6 project. Paste the full text you copied from here.'; }
       }
       if (b.dataset.io === 'reset') {
         S.commit(true); S.reset(); HX.audio.applyFx(S.project.fx);

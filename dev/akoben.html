@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <script src="../rack-client.js" data-dev="akoben"></script>
-<title>Akoben</title>
+<title>AKB-03 · 303 acid</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -237,8 +237,8 @@ button.tlab:hover b{text-decoration:underline;text-underline-offset:3px}
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="square"><ellipse cx="20" cy="25" rx="14" ry="10"/><ellipse cx="20" cy="25" rx="6" ry="4"/><path d="M20 15V5"/><path d="M13 6h14"/></g></svg>
-      <h1>Akoben</h1>
-      <span class="sub">AKB—03 · Acid line + drum sketcher</span>
+      <h1 title="Akoben (“war horn”)">AKB-03</h1>
+      <span class="sub">303 acid · Acid line + drum sketcher</span>
     </div>
     <div class="topr">
       <div class="chips">
@@ -1301,7 +1301,7 @@ function sheet(pats){const L=[];for(const i of pats){const p=S.patterns[i];const
     row('STEP',k=>pad2(k+1),Math.max(n,p.L.p,p.L.g));row('NOTE',k=>(p.p[k].n===12?'C′':NOTE[p.p[k].n]),p.L.p);row('OCT',k=>({'-1':'DN','0':'.','1':'UP','2':'U2'})[p.p[k].o],p.L.p);
     row('GATE',k=>({n:'N',t:'T',r:'.'})[p.g[k].g],p.L.g);row('ACCENT',k=>p.a[k]?'X':'.',p.L.a);row('SLIDE',k=>p.s[k]?'X':'.',p.L.s);
     for(const d of['bd','ch','oh'])row(d.toUpperCase(),k=>['.','o','x','X'][p[d][k]],p.L[d]);L.push('')}
-  return 'AKOBEN AKB—03 pattern sheet · '+S.bpm+' BPM\nN note · T tie · . rest · DN/UP octave · drums: o ghost, x hit, X accent\n\n'+L.join('\n')}
+  return 'AKB-03 pattern sheet · '+S.bpm+' BPM\nN note · T tie · . rest · DN/UP octave · drums: o ghost, x hit, X accent\n\n'+L.join('\n')}
 function slug(s){return (s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'pattern'}
 
 /* ===================== offline render ===================== */
@@ -1332,14 +1332,14 @@ async function offer(name,data){if(!A.dl){status('Saving files works when this p
   try{await A.dl.save({filename:name,data});status('Saved '+name);return true}
   catch(e){const c=e&&e.code;status(c==='declined'?'Save cancelled.':c==='rate_limited'?'A save is already waiting for you. Try again in a moment.':'Could not save: '+(e&&e.message||c||'unknown error'),c!=='declined');return false}}
 function xbar(f){$('#xbar').style.width=Math.round(clamp(f,0,1)*100)+'%'}
-function readme(o){return['AKOBEN AKB—03 · export','',
+function readme(o){return['AKB-03 · export','',
   'What is here',o.files.map(f=>'  '+f).join('\n'),'',
   `Tempo ${o.bpm} BPM · ${o.bars} bars · ${o.rate} Hz · ${o.bits}-bit · tail: ${o.tail}`,'',
   'Stems are rendered without the master glue and clip, so they sum to roughly the mix. The 303 stem carries its own delay and room returns and the kick duck.',
   '303 dry is the voice after its drive, with no delay or room.','',
   'MIDI: 96 PPQ. Track "303" on channel 1. Slides are overlapping notes, so set your synth to legato / portamento. Accents have velocity 120, other notes 88.',
   'CC74 follows cutoff and CC71 resonance, including locks and recorded motion. Drums are on channel 10: 36 bass drum, 42 closed hat, 46 open hat.','',
-  'The .akoben.json file loads back into Akoben with Project › Load.'].join('\n')}
+  'The .akb-03.json file loads back into AKB-03 with Project › Load.'].join('\n')}
 async function packAndSave(base,jobs,J,extra){const X=S.x,files=[],names=[];let ev=null,b16=0;const tot=jobs.length;let k=0;
   for(const j of jobs){status('Rendering '+j.label+'…');const r=await renderJob(Object.assign({},J,{o:j.o,log:j.log}),f=>xbar((k+f)/(tot+1)));
     if(j.log){ev=r.ev;b16=r.base16}if(j.save){const nm=base+'/'+j.file;files.push({name:nm,data:wavBytes([r.L,r.R],J.sr,+X.bits)});names.push(j.file)}k++}
@@ -1358,22 +1358,22 @@ async function exportPattern(){if(A.busy)return;const X=S.x;const jobs=jobList(X
   if(!jobs.length&&!X.kit&&!X.proj&&!X.sheet){status('Pick at least one thing to export.',true);return}
   A.busy=true;updDl();
   try{const sr=+X.rate,song=X.len==='song'&&S.chain.length>0,steps=regionSteps(),frames=Math.round(steps*sr*60/S.bpm/4);
-    const name=song?'song':(S.names[S.cur]||'p'+pad2(S.cur+1));const base='akoben-'+slug(name)+'-'+String(S.bpm).replace('.','_')+'bpm';
+    const name=song?'song':(S.names[S.cur]||'p'+pad2(S.cur+1));const base='akb-03-'+slug(name)+'-'+String(S.bpm).replace('.','_')+'bpm';
     const J={S:engS(),P:S.P,sr,frames,song,pat:S.cur,tr:U.tr,tail:X.tail==='loop'?'cut':X.tail,pre:X.tail==='loop'?frames:0,bpm:S.bpm,bars:Math.round(steps/16*100)/100,
       tailLabel:{cut:'cut on the bar',ring:'rings out',loop:'seamless loop (tails wrapped)'}[X.tail]};
-    const extra=[];if(X.proj)extra.push({name:base+'.akoben.json',data:projectJson()});
+    const extra=[];if(X.proj)extra.push({name:base+'.akb-03.json',data:projectJson()});
     if(X.sheet)extra.push({name:'pattern-sheet.txt',data:sheet(song?[...new Set(S.chain.map(c=>c.pat))]:[S.cur])});
     await packAndSave(base,jobs,J,extra)}
   catch(e){status('Export failed: '+(e&&e.message||e),true)}
   finally{A.busy=false;updDl()}}
 async function exportTake(){if(A.busy||!U.take)return;A.busy=true;updDl();
-  try{const t=U.take,X=S.x,bars=Math.round(t.len/(t.sr*60/t.bpm*4)*10)/10;const base='akoben-take-'+String(bars).replace('.','_')+'bars-'+String(t.bpm).replace('.','_')+'bpm';
+  try{const t=U.take,X=S.x,bars=Math.round(t.len/(t.sr*60/t.bpm*4)*10)/10;const base='akb-03-take-'+String(bars).replace('.','_')+'bars-'+String(t.bpm).replace('.','_')+'bpm';
     const J={snap:t.snap,takeLog:t.log,sr:t.sr,frames:t.len,tail:X.tail==='ring'?'ring':'cut',pre:0,bpm:t.bpm,bars,tailLabel:X.tail==='ring'?'rings out':'cut on the bar'};
-    const extra=[];if(X.proj)extra.push({name:base+'.akoben.json',data:projectJson()});
+    const extra=[];if(X.proj)extra.push({name:base+'.akb-03.json',data:projectJson()});
     await packAndSave(base,jobList(X),J,extra)}
   catch(e){status('Take export failed: '+(e&&e.message||e),true)}
   finally{A.busy=false;updDl()}}
-async function saveProject(){await offer('akoben-project.json',projectJson())}
+async function saveProject(){await offer('akb-03-project.json',projectJson())}
 function loadProject(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const j=JSON.parse(r.result);const s=j.state||j;if(!Array.isArray(s.patterns))throw new Error('no patterns in that file');
       S=mergeState(s);U.undo=[];U.redo=[];sendAll();rebuild();toast('Project loaded')}catch(err){status('Could not load: '+err.message,true)}};
