@@ -220,6 +220,10 @@ button.chip:hover{background:var(--faint2)}
 .satk{font:500 9px/1.35 var(--mono);color:var(--mute);min-height:2.7em}
 .n-sat.byp .satv .cv{stroke-dasharray:4 3;opacity:.45}
 .n-sat.byp .satv .lit{opacity:.3}
+.n-dst .fd{grid-template-columns:44px minmax(0,1fr) 58px}.n-dst .fd[hidden]{display:none}
+.dstv{height:106px}.dstv .dry{fill:none;stroke:var(--mute);stroke-width:1}.dstv.live .cv{stroke:var(--sig);stroke-width:2.25}
+.n-dst .ms[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.n-dst.byp .satv .cv{stroke-dasharray:4 3;opacity:.45}
 /* the Adinkrahene node (RE-201): the tape loop with its heads (drag: across = Repeat Rate, up / down = Intensity), the 12 modes */
 .n-ade .fd{grid-template-columns:44px minmax(0,1fr) 58px}
 .adev{position:relative;height:100px;border:1px solid var(--faint2);touch-action:none;cursor:move;contain:strict;overflow:hidden}
@@ -322,6 +326,7 @@ input[type=range]::-moz-range-thumb{width:10px;height:20px;background:var(--ink)
 .seg{display:flex;flex-wrap:wrap;border:1px solid var(--ink);width:max-content;max-width:100%}
 .seg button{appearance:none;border:0;border-right:1px solid var(--ink);background:transparent;min-height:24px;padding:0 8px;font:600 9px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .seg button:last-child{border-right:0}
+.seg.dm{width:100%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}.seg.dm button{padding:0}
 .seg button:hover{background:var(--faint2)}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .lbl{font:500 8.5px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
@@ -858,8 +863,8 @@ const NIH = {
   abusuapa: 'GM drum notes hit its voices (36 kick, 38 snare, 41 / 45 / 48 toms, 37 rim, 56 cowbell, 39 clap, 54 tambourine, 42 / 46 hats, 49 crash, 51 ride)',
   mmeredane: 'below C4 (60) hit voice A, C4 and up hit voice B (or A / B / Both, set on its page); a voice with Key on follows the note (A from C3, B from C4)',
 };
-const MAX_BUS = 4, MAX_DUCK = 4, MAX_EQ = 4, MAX_SAT = 4, MAX_CMP = 4, MAX_ADE = 2, MAX_MOD = 8, MAX_NT = 8;
-const NODE_W = { clock: 212, machine: 236, bus: 200, out: 236, rec: 264, duck: 236, fx: 236, mst: 280, eq: 280, sat: 280, cmp: 280, ade: 280, mod: 248, nt: 224 };
+const MAX_BUS = 4, MAX_DUCK = 4, MAX_EQ = 4, MAX_SAT = 4, MAX_CMP = 4, MAX_DST = 4, MAX_ADE = 2, MAX_MOD = 8, MAX_NT = 8;
+const NODE_W = { clock: 212, machine: 236, bus: 200, out: 236, rec: 264, duck: 236, fx: 236, mst: 280, eq: 280, sat: 280, cmp: 280, dst: 280, ade: 280, mod: 248, nt: 224 };
 const MST_LA = 69;    // the Master's peak limiter looks this many frames ahead (64-frame gain ramp + the true-peak detector's 5)
 const MST_LAT = 31 + MST_LA;   // frames the Master chain holds the mix back (tape oversampling filters + limiter look-ahead), at every sample rate
 // the shared send effects: one of each
@@ -881,6 +886,7 @@ function typeOf(id) {
   if (/^eq[1-4]$/.test(id)) return 'eq';
   if (/^sat[1-4]$/.test(id)) return 'sat';
   if (/^cmp[1-4]$/.test(id)) return 'cmp';
+  if (/^dst[1-4]$/.test(id)) return 'dst';
   if (/^ade[1-2]$/.test(id)) return 'ade';
   if (/^mod[1-8]$/.test(id)) return 'mod';
   if (/^nt[1-8]$/.test(id)) return 'nt';
@@ -891,7 +897,7 @@ const MODT = { lfo: 'LFO', rnd: 'Random', env: 'Envelope', mac: 'Macro' };
 const modName = id => { const c = st.mod && st.mod[id]; return (c ? MODT[c.t] : 'Mod') + ' ' + id.slice(3); };
 const NTT = { tr: 'Transpose', fl: 'Filter', ch: 'Chance', sc: 'Scale', cd: 'Chord', ar: 'Arp', dl: 'Echo' };
 const ntName = id => { const c = st.nt && st.nt[id]; return (c ? NTT[c.t] : 'Notes') + ' ' + id.slice(2); };
-const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'cmp' ? 'Compressor ' + id.slice(3) : typeOf(id) === 'ade' ? 'ADI-201' + (id === 'ade1' ? '' : ' #' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
+const nameOf = id => (typeOf(id) === 'nt' ? ntName(id) : typeOf(id) === 'mod' ? modName(id) : D[id] ? D[id].name : FXN[id] || (typeOf(id) === 'bus' ? 'Bus ' + id.slice(3) : typeOf(id) === 'duck' ? 'Duck ' + id.slice(4) : typeOf(id) === 'eq' ? 'EQ ' + id.slice(2) : typeOf(id) === 'sat' ? 'Saturator ' + id.slice(3) : typeOf(id) === 'cmp' ? 'Compressor ' + id.slice(3) : typeOf(id) === 'dst' ? 'Distortion ' + id.slice(3) : typeOf(id) === 'ade' ? 'ADI-201' + (id === 'ade1' ? '' : ' #' + id.slice(3)) : id === 'out' ? 'Output' : id === 'mst' ? 'Master' : id));
 // What may connect to what: Clock → machine (sync), machine → bus, Duck or Output, Duck → bus or Output, bus → Output,
 // Output → Rec, or Output → Master → Rec (the Master chain is an insert on the Output: you hear it and Rec takes it). Key wires (k: 'key') run from a machine to the Key of a Duck, a Compressor or an EQ: they listen, they carry no sound.
 // Send wires (k: 'snd') run from a machine into a shared effect (and from the Dub Delay into the Reverb). They are not
@@ -913,6 +919,7 @@ function modKeysOf(id) {
   if (ty === 'eq') { const o = []; for (let i = 0; i < 4; i++) o.push('eq:' + id + ':f' + i, 'eq:' + id + ':g' + i); return o; }
   if (ty === 'sat') return ['sa:' + id + ':drv', 'sa:' + id + ':mix'];
   if (ty === 'cmp') return ['thr', 'prs', 'mix'].map(f => 'cp:' + id + ':' + f);
+  if (ty === 'dst') return ['drv', 'wm', 'au', 'lp', 'fs', 'ft', 'rt', 'bt', 'tone', 'mix'].map(f => 'ds:' + id + ':' + f);
   if (ty === 'ade') return ['rate', 'fb', 'ev', 'sv'].map(f => 'ad:' + id + ':' + f);
   if (ty === 'mst') return ['mst:out'];
   if (ty === 'out') return ['out:vol'];
@@ -932,7 +939,7 @@ function noteLoops(a, b) {
   return false;
 }
 function loops(a, b) { let n = b, g = 0; while (n && g++ < 32) { if (n === a) return true; const w = audioWire(n); n = w ? w.b : ''; } return false; }
-const isIns = t => t === 'eq' || t === 'sat' || t === 'ade' || t === 'cmp';   // inserts: EQ, Saturator, Adinkrahene, Compressor
+const isIns = t => t === 'eq' || t === 'sat' || t === 'ade' || t === 'cmp' || t === 'dst';   // inserts: EQ, Saturator, Adinkrahene, Compressor, Distortion
 /* Plug wires (k: 'plug'): a machine's audio out → the In of a machine that has one (ain). The plugged machine's sound, after
    its own fader, mute, Duck, EQ and Saturator, goes into that machine and nowhere else; it is heard, recorded and stemmed
    as part of the machine it is plugged into. */
@@ -1094,6 +1101,22 @@ const cmpHz = v => 20 * Math.pow(25, v);   // key high-pass knob → 20 … 500 
 if (!st.cmp || typeof st.cmp !== 'object') st.cmp = {};
 for (const k in st.cmp) if (!st.nodes[k] || typeOf(k) !== 'cmp') delete st.cmp[k];
 for (const k in st.nodes) if (typeOf(k) === 'cmp') st.cmp[k] = normCmp(st.cmp[k]);
+/* Distortion nodes (see 'Distortion' below): m 0 Desk / 1 Tube / 2 Grind / 3 Fold / 4 Crush, sum (as a Compressor's), inp Input dB, drv Drive 0–1,
+   wm / au Tube's Warmth and Aura, lp Grind's Bite knob, fs / ft Fold's Folds (0–8) and Crease, rt / bt Crush's Rate knob and Bits,
+   lo Lows knob (0 = off), tone −1…1, out dB, mix, match, hq (4× vs 2×), on. */
+const dstDefaults = () => ({ m: 0, sum: false, inp: 12, drv: 0.35, wm: 0.3, au: 0.1, lp: 0.7, fs: 1, ft: 1, rt: 0.6, bt: 8, lo: 0, tone: 0, out: 0, mix: 1, match: true, hq: true, on: true });
+function normDst(c) {
+  const d = dstDefaults(); if (!c || typeof c !== 'object') return d;
+  const num = (v, a, b, dv) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : dv);
+  d.m = [0, 1, 2, 3, 4].includes(c.m) ? c.m : 0; d.sum = c.sum === true;
+  for (const k of ['drv', 'wm', 'au', 'lp', 'ft', 'lo', 'mix']) d[k] = num(c[k], 0, 1, d[k]);
+  d.inp = num(c.inp, -12, 36, 12); d.fs = num(c.fs, 0, 8, 1); d.rt = num(c.rt, 0.08, 1, 0.6); d.bt = num(c.bt, 1, 16, 8); d.tone = num(c.tone, -1, 1, 0); d.out = num(c.out, -36, 12, 0);
+  d.match = c.match !== false; d.hq = c.hq !== false; d.on = c.on !== false;
+  return d;
+}
+if (!st.dst || typeof st.dst !== 'object') st.dst = {};
+for (const k in st.dst) if (!st.nodes[k] || typeOf(k) !== 'dst') delete st.dst[k];
+for (const k in st.nodes) if (typeOf(k) === 'dst') st.dst[k] = normDst(st.dst[k]);
 /* Adinkrahene nodes (the RE-201, see 'Adinkrahene' below): mode 0–11 (the RE-201's 1–12), rate 0–1 (Repeat Rate: motor
    speed, 0 slow … 1 fast), sync 0 = free or a note length in 16ths for head 3 (on the Clock), fb Intensity 0–1, ev Echo
    volume 0–1, sv Spring volume 0–1, bass / treb ±12 dB, inp Input dB, wow / flt / age / hiss 0–1 (the tape), spr 0–1
@@ -1178,7 +1201,7 @@ function normPat(p) {
    x in 16ths from the section's first bar, n = the value as 0–1 of the lane's range. Points live with their section, so moving,
    resizing, duplicating or jumping (follow actions, Loop section) carries them along. Keys: m:<machine>:vol|pan|rv|dl, m:<machine>:k.<knob> (its own knobs),
    b:bus<n>:vol, fx:verb:vol|size|frz, fx:dub:vol|q|fb|toRv, dk:duck<n>:depth, eq:eq<n>:f<band>|g<band>, mst:out, out:vol, tempo. */
-const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl|k\.[A-Za-z0-9_.]{1,32})|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|cp:cmp[1-4]:(thr|prs|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
+const AU_RE = /^(m:[a-z0-9_]+:(vol|pan|rv|dl|k\.[A-Za-z0-9_.]{1,32})|b:bus[1-4]:vol|fx:verb:(vol|size|frz)|fx:dub:(vol|q|fb|toRv)|dk:duck[1-4]:depth|eq:eq[1-4]:[fg][0-3]|sa:sat[1-4]:(drv|mix)|cp:cmp[1-4]:(thr|prs|mix)|ds:dst[1-4]:(drv|wm|au|lp|fs|ft|rt|bt|tone|mix)|ad:ade[1-2]:(rate|fb|ev|sv)|mst:out|out:vol|tempo)$/;
 function normAu(o) {
   const out = {};
   if (o && typeof o === 'object') for (const k in o) {
@@ -1384,7 +1407,7 @@ async function copyIdb(from, id) {
   }
   a.close(); b.close();
 }
-Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, renderTake, RND, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
+Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), DST, DstK, DST_SRC, dstMsg: id => dstMsg(id), dstMatch, dstChanged: (id, slow) => dstChanged(id, slow), insertDst: id => insertIns(id, 'dst'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, renderTake, RND, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
 if (window.AK_RENDER) H.realm = window.AK_RENDER.realm;   // this page is a render's hidden copy (render.js)
 H.linked = id => !!(D[id] && D[id].c.sync);
@@ -1525,6 +1548,7 @@ function setLean(on, quiet) {
     if (d.leanFns && d.loaded) for (const fn of d.leanFns) { try { fn(on); } catch (e) { console.error(e); } }
   }
   for (const id in SAT) sendSat(id);   // Saturators drop to 2× oversampling in Lean
+  for (const id in DST) sendDst(id);   // and so do Distortions
   for (const id in ADE) sendAde(id);   // Adinkrahene's heads read with linear interpolation in Lean
   applyMix(); linkSends();   // who plays into the shared Reverb / Dub Delay changes with Lean: their return levels and sends follow
   tellAll(); render(); leanButtons();
@@ -1732,6 +1756,7 @@ function ensureCtx() {
   for (const id in st.nodes) if (typeOf(id) === 'eq') makeEq(id);
   for (const id in st.nodes) if (typeOf(id) === 'sat') makeSat(id);
   for (const id in st.nodes) if (typeOf(id) === 'cmp') makeCmp(id);
+  for (const id in st.nodes) if (typeOf(id) === 'dst') makeDst(id);
   for (const id in st.nodes) if (typeOf(id) === 'ade') makeAde(id);
   for (const id in st.nodes) if (typeOf(id) === 'bus') makeBus(id);
   for (const id in st.nodes) if (typeOf(id) === 'duck') makeDuck(id);
@@ -1983,12 +2008,12 @@ function syncEqKeys() {
     if (ch) sendEqKey(id);
   }
 }
-const insReg = id => (typeOf(id) === 'sat' ? SAT[id] : typeOf(id) === 'ade' ? ADE[id] : typeOf(id) === 'cmp' ? CMP[id] : EQ[id]);
+const insReg = id => (typeOf(id) === 'sat' ? SAT[id] : typeOf(id) === 'ade' ? ADE[id] : typeOf(id) === 'cmp' ? CMP[id] : typeOf(id) === 'dst' ? DST[id] : EQ[id]);
 function dropChain(ch) {
   try { ch.head.disconnect(); ch.tail.disconnect(); } catch (e) {}
   for (const c of ch.copies) {
     const e = insReg(c.id); if (e) e.copies.delete(c);
-    if (c.sat || c.ade || c.cmp) { c.dead = true; try { c.in.disconnect(); c.out.disconnect(); if (c.wk) { if (c.cmp && CMP[c.id]) { try { CMP[c.id].key.disconnect(c.wk); } catch (x) {} } c.wk.disconnect(); c.wk.port.onmessage = null; c.wk.port.close(); } } catch (e) {} continue; }
+    if (c.sat || c.ade || c.cmp || c.dst) { c.dead = true; try { c.in.disconnect(); c.out.disconnect(); if (c.wk) { if (c.cmp && CMP[c.id]) { try { CMP[c.id].key.disconnect(c.wk); } catch (x) {} } c.wk.disconnect(); c.wk.port.onmessage = null; c.wk.port.close(); } } catch (e) {} continue; }
     if (c.kg) { try { c.ke.disconnect(c.kg); c.kg.disconnect(); } catch (x) {} c.kg = null; }
     try { c.in.disconnect(); c.n.forEach(n => n.disconnect()); c.wet.disconnect(); c.dry.disconnect(); c.out.disconnect(); } catch (e) {}
   }
@@ -1999,7 +2024,7 @@ function setEqChain(ch, ids) {
   if (ch.eqc && ch.eqc.sig === sig) return;
   const t = H.ctx.currentTime, old = ch.eqc, head = gainNode(1), tail = gainNode(old ? 0 : 1), copies = [];
   let p = head;
-  for (const id of ids) { const e = insReg(id); if (!e) continue; const t = typeOf(id), c = t === 'sat' ? satCopy(id) : t === 'ade' ? adeCopy(id) : t === 'cmp' ? cmpCopy(id) : eqCopy(id); e.copies.add(c); copies.push(c); p.connect(c.in); p = c.out; }
+  for (const id of ids) { const e = insReg(id); if (!e) continue; const t = typeOf(id), c = t === 'sat' ? satCopy(id) : t === 'ade' ? adeCopy(id) : t === 'cmp' ? cmpCopy(id) : t === 'dst' ? dstCopy(id) : eqCopy(id); e.copies.add(c); copies.push(c); p.connect(c.in); p = c.out; }
   p.connect(tail); tail.connect(ch.po); ch.dk.connect(head);
   ch.eqc = { sig, head, tail, copies };
   if (!old) return;
@@ -2011,16 +2036,17 @@ function setEqChain(ch, ids) {
 // The EQs on a node's way out, nearest first.
 function eqPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (typeOf(w.b) === 'eq') o.push(w.b); n = w.b; } return o; }
 // every insert (EQ or Saturator) on a node's way out, nearest first: the order its channel runs through their copies
-// A Compressor on Sum runs once at its own node, so a channel's copies stop there: the node's own chain carries the inserts after it.
-function insPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (cmpSum(w.b)) break; if (isIns(typeOf(w.b))) o.push(w.b); n = w.b; } return o; }
+// A Compressor (or a Distortion) on Sum runs once at its own node, so a channel's copies stop there: the node's own chain carries the inserts after it.
+function insPath(id) { const o = []; let n = id, g = 0; while (n && g++ < 32) { const w = audioWire(n); if (!w || w.k) break; if (cmpSum(w.b) || dstSum(w.b)) break; if (isIns(typeOf(w.b))) o.push(w.b); n = w.b; } return o; }
 let GONE = null;   // the node removeNode is taking out: not to be built again while it is still in st.nodes
 function syncEqs() {
   if (!H.ctx) return;
-  for (const id in st.nodes) { if (id === GONE) continue; const t = typeOf(id); if (t === 'eq' && !EQ[id]) makeEq(id); else if (t === 'sat' && !SAT[id]) makeSat(id); else if (t === 'ade' && !ADE[id]) makeAde(id); else if (t === 'cmp' && !CMP[id]) makeCmp(id); }
+  for (const id in st.nodes) { if (id === GONE) continue; const t = typeOf(id); if (t === 'eq' && !EQ[id]) makeEq(id); else if (t === 'sat' && !SAT[id]) makeSat(id); else if (t === 'ade' && !ADE[id]) makeAde(id); else if (t === 'cmp' && !CMP[id]) makeCmp(id); else if (t === 'dst' && !DST[id]) makeDst(id); }
   const live = ids => ids.filter(k => insReg(k));
   for (const d of DL) if (d.ch && d.ch.eqc) setEqChain(d.ch, d.loaded ? live(insPath(d.id)) : []);
   for (const id in FX) if (FX[id].eqc) setEqChain(FX[id], st.nodes[id] ? live(insPath(id)) : []);
   for (const id in CMP) { if (CMP[id].eqc) setEqChain(CMP[id], st.nodes[id] && cmpSum(id) ? live(insPath(id)) : []); cmpWire(id); }
+  for (const id in DST) { if (DST[id].eqc) setEqChain(DST[id], st.nodes[id] && dstSum(id) ? live(insPath(id)) : []); dstWire(id); }
 }
 function makeEq(id) {
   if (!H.ctx || EQ[id]) return;
@@ -2087,16 +2113,19 @@ function hbCoefs(nc, tbw) {
   }
   return c;
 }
+// The Saturator's and the Distortion's oversampling: the two halfbands and one step up / down through them (worklet source).
+const OS_SRC = `const HB1=hbCoefs(12,.0195),HB2=hbCoefs(4,.11);
+const ST=(n)=>({x:new Float64Array(n),y:new Float64Array(n)});
+function up(c,s,v,o,k){let a=v,b=v;const x=s.x,y=s.y,n=c.length;for(let j=0;j<n;j+=2){let t=a;a=(a-y[j])*c[j]+x[j];x[j]=t;y[j]=a;t=b;b=(b-y[j+1])*c[j+1]+x[j+1];x[j+1]=t;y[j+1]=b}o[k]=a;o[k+1]=b}
+function dn(c,s,v0,v1){let a=v1,b=v0;const x=s.x,y=s.y,n=c.length;for(let j=0;j<n;j+=2){let t=a;a=(a-y[j])*c[j]+x[j];x[j]=t;y[j]=a;t=b;b=(b-y[j+1])*c[j+1]+x[j+1];x[j+1]=t;y[j+1]=b}return .5*(a+b)}`;
 const SAT_SRC = `${satTab.toString()}
 ${hbCoefs.toString()}
-const HB1=hbCoefs(12,.0195),HB2=hbCoefs(4,.11),PI2=1.5707963267948966;
+${OS_SRC}
+const PI2=1.5707963267948966;
 class Tab{constructor(){this.XM=8;this.N=8192;this.h=16/8192;this.f=new Float64Array(8193);this.F=new Float64Array(8193)}
   fill(fn){const{XM,N,h,f,F}=this;for(let i=0;i<=N;i++)f[i]=fn(-XM+i*h);F[0]=0;for(let i=0;i<N;i++)F[i+1]=F[i]+h*.5*(f[i]+f[i+1]);this.fL=f[0];this.fH=f[N];this.FH=F[N]}
   Fx(x){const XM=8;if(x>=XM)return this.FH+this.fH*(x-XM);if(x<=-XM)return this.fL*(x+XM);const u=(x+XM)*512;let i=u|0;if(i>8191)i=8191;const t=u-i,f=this.f,a=f[i];return this.F[i]+this.h*t*(a+.5*(f[i+1]-a)*t)}
   fx(x){const XM=8;if(x>=XM)return this.fH;if(x<=-XM)return this.fL;const u=(x+XM)*512;let i=u|0;if(i>8191)i=8191;const t=u-i,f=this.f;return f[i]+(f[i+1]-f[i])*t}}
-const ST=(n)=>({x:new Float64Array(n),y:new Float64Array(n)});
-function up(c,s,v,o,k){let a=v,b=v;const x=s.x,y=s.y,n=c.length;for(let j=0;j<n;j+=2){let t=a;a=(a-y[j])*c[j]+x[j];x[j]=t;y[j]=a;t=b;b=(b-y[j+1])*c[j+1]+x[j+1];x[j+1]=t;y[j+1]=b}o[k]=a;o[k+1]=b}
-function dn(c,s,v0,v1){let a=v1,b=v0;const x=s.x,y=s.y,n=c.length;for(let j=0;j<n;j+=2){let t=a;a=(a-y[j])*c[j]+x[j];x[j]=t;y[j]=a;t=b;b=(b-y[j+1])*c[j+1]+x[j+1];x[j+1]=t;y[j+1]=b}return .5*(a+b)}
 function bq(z,k,v){const y=k[0]*v+z[0];z[0]=k[1]*v-k[3]*y+z[1];z[1]=k[2]*v-k[4]*y;return y}
 // RBJ low shelf / bell, and the exact inverse of each (numerator and denominator swapped)
 function shelf(f,db,fs,inv){const A=Math.pow(10,db/40),w=2*Math.PI*f/fs,cs=Math.cos(w),al=Math.sin(w)*Math.SQRT1_2,sA=2*Math.sqrt(A)*al;
@@ -2259,6 +2288,248 @@ function satPeak(id) {
   for (const k of s.copies) if (now - k.pkT < 400 && k.pk > p) p = k.pk;
   return p / dbG(auV('sa:' + id + ':drv', c.drv));
 }
+
+/* ---------- Distortion (DST): five open-source distortions as an insert node ----------
+   All five are Airwindows plug-ins by Chris Johnson (MIT licence, (c) 2018 Chris Johnson), ported from their published source:
+   Desk = Mackity (an overdriven small mixing desk), Tube = Hard Vacuum (cascaded tube-style stages; Warmth, Aura),
+   Grind = Edge (six hard clippers in a row, each after a steep low-pass: high-gain fuzz), Fold = Fracture2 (wavefolder;
+   Folds, Crease), Crush = DeRez3 (sample rate and bit reduction with a smoothed output). DstK holds only that maths: run at
+   the plug-in's own rate (os 1) it gives the originals' output (test/distortion-ref.mjs). Not ported: their dither.
+   Ours, around it: the kernels run 4× (Lean / Good 2×) oversampled; an Input gain; Drive's range starts at unity gain; Crush gets a
+   0…+24 dB drive into a clip; Fold's stage count glides; and Lows (keeps everything under a frequency clean), Tone (a tilt
+   after the distortion), Match, Dry/Wet, a smooth bypass and model changes that crossfade.
+   Each = a copy per channel (stems carry it), Sum = once on everything wired in (the sounds grind against each other). */
+const sinQ = x => { const y = x * x; return x * (1 + y * (-1 / 6 + y * (1 / 120 + y * (-1 / 5040 + y * (1 / 362880 + y * (-1 / 39916800 + y / 6227020800)))))); };   // sin for 0 … π/2, good to −180 dB
+class DstK {   // one channel of one model; shared by the worklet and the main thread (display, Match)
+  constructor(fs, os) { this.fs = fs; this.os = os; this.w = fs / 44100; this.z = new Float64Array(20); this.k = new Float64Array(35); this.kc = -1; this.reset(); }
+  reset() { this.z.fill(0); this.last = 0; this.cyc = 0; this.A = this.B = this.C = 0; }
+  lp(i, f, q) { const K = Math.tan(Math.PI * f), n = 1 / (1 + K / q + K * K), k = this.k, j = i * 5; k[j] = K * K * n; k[j + 1] = 2 * k[j]; k[j + 2] = k[j]; k[j + 3] = 2 * (K * K - 1) * n; k[j + 4] = (1 - K / q + K * K) * n; }
+  // m: model, b: samples in place, n: how many, d0 → d1: Drive 0–1 at the start and end of the block, P: the models' knobs
+  run(m, b, n, d0, d1, P) {
+    const z = this.z, k = this.k, dd = (d1 - d0) / n; let d = d0;
+    if (m === 0) {                                                     // Mackity
+      if (this.kc !== 0) { this.kc = 0; this.lp(0, 19160 / this.fs, 0.431684981684982); this.lp(1, 19160 / this.fs, 1.1582298); }
+      const a = 0.001860867 / this.w, c = 0.000287496 / this.w; let ia = z[0], ib = z[1];
+      for (let i = 0; i < n; i++) {
+        d += dd; let x = b[i], t = (0.1 + 0.9 * d) * 10, y;
+        ia = ia * (1 - a) + x * a; x = (x - ia) * t * t;
+        y = k[0] * x + z[2]; z[2] = k[1] * x - k[3] * y + z[3]; z[3] = k[2] * x - k[4] * y; x = y;
+        if (x > 1) x = 1; else if (x < -1) x = -1;
+        x -= x * x * x * x * x * 0.1768;
+        y = k[5] * x + z[4]; z[4] = k[6] * x - k[8] * y + z[5]; z[5] = k[7] * x - k[9] * y; x = y;
+        ib = ib * (1 - c) + x * c; b[i] = x - ib;
+      }
+      z[0] = ia; z[1] = ib;
+    } else if (m === 1) {                                              // Hard Vacuum
+      const iw = 1 - P.wm, wm = P.wm / 1.57079633, au = P.au * 3.1415926, os = this.os; let last = this.last;
+      for (let i = 0; i < n; i++) {
+        d += dd; let x = b[i], ms = d * 2; if (ms > 1) ms *= ms;
+        let sk = (x - last) * os; last = x;                            // × os: the step the original would see at the base rate
+        let r = sk < 0 ? -sk : sk; if (r > 3.1415926) r = 3.1415926;
+        r = sinQ(r > 1.5707963267948966 ? 3.141592653589793 - r : r) * au; sk = (sk > 0 ? r : -r) * x * 1.557079633;
+        while (ms > 0) {
+          const dr = ms > 1 ? 1.557079633 : ms * (1 + 0.557079633 * iw);
+          let q = (x < 0 ? -x : x) + sk; if (q > 1.57079633) q = 1.57079633;
+          q = (q < 0 ? -sinQ(-q) : sinQ(q)) * dr + sk; if (q > 1.57079633) q = 1.57079633;
+          q = q < -1.57079633 ? Math.sin(q) : sinQ(q);
+          if (x > 0) { const p = dr - wm; x = x * (1 - p + sk) + q * (p + sk); } else { const p = dr + wm; x = x * (1 - p + sk) - q * (p + sk); }
+          ms -= 1;
+        }
+        b[i] = x > 4 ? 4 : x < -4 ? -4 : x;                            // Aura turned up on a hot signal runs away in the original
+      }
+      this.last = last;
+    } else if (m === 2) {                                              // Edge
+      let f = P.lp * 25000 / this.fs; f = f > 0.49 ? 0.49 : f < 0.001 / this.os ? 0.001 / this.os : f;
+      if (this.kc !== f) { this.kc = f; const Q = [4.46570214, 1.51387132, 0.93979296, 0.70710678, 0.59051105, 0.52972649, 0.50316379]; for (let i = 0; i < 7; i++) this.lp(i, f, Q[i]); }
+      const a = Math.max(P.hp * P.hp * P.hp * 0.5, 1e-8) / this.w; let ia = z[0];
+      for (let i = 0; i < n; i++) {
+        d += dd; let x = b[i]; const g = (0.125 + 0.875 * d) * 4 + 0.5;
+        ia = ia * (1 - a) + x * a; x -= ia;
+        for (let s = 0; s < 7; s++) {
+          if (s) { x *= g; if (x > 1) x = 1; else if (x < -1) x = -1; }
+          const j = s * 5, u = 2 + s * 2, y = k[j] * x + z[u]; z[u] = k[j + 1] * x - k[j + 3] * y + z[u + 1]; z[u + 1] = k[j + 2] * x - k[j + 4] * y; x = y;
+        }
+        b[i] = x;
+      }
+      z[0] = ia;
+    } else if (m === 3) {                                              // Fracture2
+      const S = Math.floor(P.fs), fr = P.fs - S, th = P.ft;
+      for (let i = 0; i < n; i++) {
+        d += dd; let x = b[i] * (0.1 + 0.9 * d) * 10;
+        for (let s = 0; s < S; s++) x *= (x < 0 ? -x : x) + 1;
+        if (fr > 0) x *= (x < 0 ? -x : x) * fr + 1;
+        if (x > 1e15) x = 1e15; else if (x < -1e15) x = -1e15;         // eight stages at full Drive would overflow
+        b[i] = x > 1.5707963267948966 ? Math.sin(x) * th + 1 - th : x < -1.5707963267948966 ? Math.sin(x) * th - 1 + th : Math.sin(x);
+      }
+    } else {                                                           // DeRez3
+      let rz = P.rt * P.rt * P.rt / this.w; if (rz < 0.0005 / this.os) rz = 0.0005 / this.os;
+      const bf = Math.pow(2, P.bt); let c = this.cyc, A = this.A, B = this.B, C = this.C;
+      for (let i = 0; i < n; i++) {
+        d += dd; let x = b[i];
+        if (d > 0) { x *= Math.pow(10, 1.2 * d); if (x > 1) x = 1; else if (x < -1) x = -1; }
+        x = Math.floor(x * bf + 0.5 / bf) / bf;
+        c += rz; if (c > 1) { c -= 1; C = B; B = A; A = x; }
+        b[i] = (B + (C * (1 - c) + B * c) * (1 - c) + (B * (1 - c) + A * c) * c) * 0.5;
+      }
+      this.cyc = c; this.A = A; this.B = B; this.C = C;
+    }
+    for (let i = 0; i < 20; i++) if (z[i] < 1e-20 && z[i] > -1e-20) z[i] = 0;   // no denormals
+  }
+}
+const DST = {};
+const DST_SRC = `const sinQ=${sinQ.toString()};
+${DstK.toString()}
+${hbCoefs.toString()}
+${OS_SRC}
+const PK=['wm','au','lp','hp','fs','ft','rt','bt'];
+class AntDst extends AudioWorkletProcessor{
+  constructor(){super();
+    this.m=0;this.os=4;this.T={d:0,ig:1,mg:1,og:1,mix:1,on:1,tn:0,lo:0};this.g={...this.T};this.P={};this.PT=null;this.om=-1;this.xf=1;
+    this.reset();this.quiet=0;this.asleep=true;this.vis=false;this.pk=0;this.pkN=0;this.t=new Float64Array(512);this.r2=new Float64Array(2);
+    this._m=e=>{const m=e.data;if(m.c==='vis'){this.vis=!!m.on;return}if(m.c==='set')this.set(m)};
+    this.port.onmessage=e=>{const m=e.data;if(m&&m.c==='flush'){this.Q=[];return}if(m&&m.at>currentFrame){(this.Q||(this.Q=[])).push(m);this.Q.sort((a,b)=>a.at-b.at)}else this._m(e)}}
+  mk(){const fs=sampleRate*this.os;return{u1:ST(HB1.length),u2:ST(HB2.length),d2:ST(HB2.length),d1:ST(HB1.length),k:new DstK(fs,this.os),o:null,dx:0,dy:0,tl:0,l:new Float64Array(8),U:new Float64Array(512),W:new Float64Array(512),L:new Float64Array(512)}}
+  reset(){this.C=[this.mk(),this.mk()];this.om=-1;this.xf=1}
+  set(m){const T=this.T,f=!this.PT;
+    if(m.os!==this.os){this.os=m.os;this.reset()}
+    if(m.m!==this.m){if(!f&&!this.asleep){this.om=this.m;this.omg=this.g.mg;this.g.mg=m.mg;this.xf=0;for(const c of this.C){c.o=c.k;c.k=new DstK(sampleRate*this.os,this.os)}}else for(const c of this.C)c.k.reset();this.m=m.m}
+    T.d=m.d;T.ig=m.ig;T.mg=m.mg;T.og=m.og;T.mix=m.mix;T.on=m.on?1:0;T.tn=m.tn;T.lo=m.lo;this.PT=m.P;
+    if(f){Object.assign(this.g,T);Object.assign(this.P,m.P)}}
+  process(ins,outs){
+    if(this.Q&&this.Q.length)while(this.Q.length&&this.Q[0].at<currentFrame+128)this._m({data:this.Q.shift()});
+    const X=ins[0],O=outs[0],n=O[0].length,L=X&&X[0],R=X&&(X[1]||X[0]),T=this.T,g=this.g;
+    if(!L||!this.PT){for(const o of O)o.fill(0);return true}
+    let pk=0;for(let i=0;i<n;i++){const a=L[i]<0?-L[i]:L[i],b=R[i]<0?-R[i]:R[i];if(a>pk)pk=a;if(b>pk)pk=b}
+    if(pk>this.pk)this.pk=pk;
+    if(pk<1e-8){this.quiet+=n;if(this.quiet>sampleRate*.3){if(!this.asleep){this.asleep=true;this.reset()}for(const o of O)o.fill(0);this.glide(1);this.report();return true}}else{this.quiet=0;this.asleep=false}
+    if(T.on===0&&g.on<1e-4){this.glide(1);g.on=0;O[0].set(L);if(O[1])O[1].set(R);this.report();return true}
+    const os=this.os,N=n*os,fs=sampleRate*os,a={...g};this.glide(.25);const P=this.P;
+    const s=1/N,tc=1-Math.exp(-2*Math.PI*800/fs),dcr=1-2*Math.PI*5/fs;
+    // Lows: a 24 dB/oct Linkwitz-Riley split; only the top is distorted. The two add up to the input turned in phase, so the dry side takes the same turn
+    const keep=a.lo>0||g.lo>0;let b0=0,h0=0,a1=0,a2=0;if(keep){const w=Math.tan(Math.PI*Math.max(g.lo||a.lo,15)/fs),q=1/(1+Math.SQRT2*w+w*w);b0=w*w*q;h0=q;a1=2*(w*w-1)*q;a2=(1-Math.SQRT2*w+w*w)*q}
+    const kg0=a.lo>0?1:0,kg1=g.lo>0?1:0;
+    const gl0=Math.pow(10,-a.tn*.6),gl1=Math.pow(10,-g.tn*.6),gh0=1/gl0,gh1=1/gl1;
+    const xfd=this.xf<1,x0=this.xf,x1=Math.min(1,x0+n/512);
+    for(let ci=0;ci<2;ci++){if(ci&&!O[1])break;
+      const c=this.C[ci],src=ci?R:L,dst=O[ci],U=c.U,W=c.W,Lo=c.L,r2=this.r2;
+      for(let i=0;i<n;i++){if(os===4){up(HB1,c.u1,src[i],r2,0);up(HB2,c.u2,r2[0],U,i*4);up(HB2,c.u2,r2[1],U,i*4+2)}else up(HB1,c.u1,src[i],U,i*2)}
+      const l=c.l;
+      if(keep){for(let i=0;i<N;i++){const x=U[i],k=kg0+(kg1-kg0)*(i*s);
+        let y=b0*x+l[0];l[0]=2*b0*x-a1*y+l[1];l[1]=b0*x-a2*y;let u=b0*y+l[2];l[2]=2*b0*y-a1*u+l[3];l[3]=b0*y-a2*u;
+        y=h0*x+l[4];l[4]=-2*h0*x-a1*y+l[5];l[5]=h0*x-a2*y;let v=h0*y+l[6];l[6]=-2*h0*y-a1*v+l[7];l[7]=h0*y-a2*v;
+        Lo[i]=u*k;W[i]=x*(1-k)+v*k;U[i]=x*(1-k)+(u+v)*k}for(let i=0;i<8;i++)if(l[i]<1e-20&&l[i]>-1e-20)l[i]=0}
+      else{for(let i=0;i<N;i++)W[i]=U[i];if(l[0]!==0||l[4]!==0)l.fill(0)}
+      for(let i=0;i<N;i++)W[i]*=a.ig+(g.ig-a.ig)*(i*s);
+      if(xfd&&c.o){const t=this.t;for(let i=0;i<N;i++)t[i]=W[i];c.o.run(this.om,t,N,a.d,g.d,P);c.k.run(this.m,W,N,a.d,g.d,P);
+        for(let i=0;i<N;i++){const f=x0+(x1-x0)*(i*s);W[i]=W[i]*(a.mg+(g.mg-a.mg)*(i*s))*f+t[i]*this.omg*(1-f)}}
+      else{c.k.run(this.m,W,N,a.d,g.d,P);for(let i=0;i<N;i++)W[i]*=a.mg+(g.mg-a.mg)*(i*s)}
+      let dx=c.dx,dy=c.dy,tl=c.tl;const flat=a.tn===0&&g.tn===0;
+      for(let i=0;i<N;i++){const p=i*s;let v=W[i],y=v-dx+dcr*dy;dx=v;dy=y;
+        tl+=(y-tl)*tc;if(!flat)y=tl*(gl0+(gl1-gl0)*p)+(y-tl)*(gh0+(gh1-gh0)*p);
+        if(keep)y+=Lo[i];
+        y*=a.og+(g.og-a.og)*p;const u=U[i];W[i]=u+(y-u)*(a.mix+(g.mix-a.mix)*p)}
+      c.dx=dx;c.dy=dy<1e-20&&dy>-1e-20?0:dy;c.tl=tl<1e-20&&tl>-1e-20?0:tl;
+      let bad=false;
+      for(let i=0;i<n;i++){const j=i*os,y=os===4?dn(HB1,c.d1,dn(HB2,c.d2,W[j],W[j+1]),dn(HB2,c.d2,W[j+2],W[j+3])):dn(HB1,c.d1,W[j],W[j+1]),v=src[i]+(y-src[i])*(a.on+(g.on-a.on)*i/n);
+        if(v<1e6&&v>-1e6)dst[i]=v;else{dst[i]=0;bad=true}}
+      if(bad)this.C[ci]=this.mk()}
+    this.xf=x1;if(x1>=1&&xfd){this.om=-1;for(const c of this.C)c.o=null}
+    this.report();return true}
+  // knobs glide towards where they were put, a step per block (the block ramps between the two)
+  glide(k){const T=this.T,g=this.g,P=this.P,Q=this.PT;for(const q in T){const e=T[q]-g[q];g[q]=(e<1e-4&&e>-1e-4)||(q==='lo'&&(T.lo===0||g.lo===0))?T[q]:g[q]+e*k}
+    for(const q of PK){const e=Q[q]-P[q];P[q]=(e<1e-4&&e>-1e-4)?Q[q]:P[q]+e*k}}
+  // while the node is on screen: the loudest input sample since the last report, ~30 a second
+  report(){if(!this.vis)return;if(++this.pkN<12)return;this.pkN=0;this.port.postMessage({c:'pk',i:this.asleep?0:this.pk});this.pk=0}}
+registerProcessor('ant-dst',AntDst);`;
+const DSTM = [
+  ['Desk', 'Desk: a cheap mixer channel pushed into the red. Punchy; drums and whole grooves. (Mackity)'],
+  ['Tube', 'Tube: tube-like stages stacked up by Drive. Warm to roaring; basslines, chords. (Hard Vacuum)'],
+  ['Grind', 'Grind: six clippers in a row, each filtered. Dense high-gain fuzz; acid, rumble. (Edge)'],
+  ['Fold', 'Fold: the wave folds back over itself. Metallic and vocal; drones, FM-like bass. (Fracture2)'],
+  ['Crush', 'Crush: lower sample rate and fewer bits, with an old sampler’s soft top. (DeRez3)']];
+const dstSum = id => typeOf(id) === 'dst' && !!(st.dst[id] && st.dst[id].sum);
+const dstLpHz = v => 800 * Math.pow(31.25, v), dstLoHz = v => (v < 0.02 ? 0 : 40 * Math.pow(12.5, v));   // Bite → 800 Hz … 25 kHz; Lows → off, 40 … 500 Hz
+const dstRateHz = v => Math.max(22.05, v * v * v * 44100);
+const dstP = c => ({ wm: c.wm, au: c.au, lp: dstLpHz(c.lp) / 25000, hp: 0, fs: c.fs, ft: c.ft, rt: c.rt, bt: c.bt });
+const DST_ON = [[], ['wm', 'au'], ['lp'], ['fs', 'ft'], ['rt', 'bt']];   // which knobs belong to which model
+const dstNow = (id, c) => { const o = { ...c }; for (const k of ['drv', 'tone', 'mix', 'wm', 'au', 'lp', 'fs', 'ft', 'rt', 'bt']) o[k] = auV('ds:' + id + ':' + k, c[k]); return o; };
+// Match: the gain that keeps a 110 Hz saw that hits the model at −12 dBFS (after Input) at its own loudness, measured by running the model on it (at a grid of Drives, kept)
+const DSTG = new Map();
+function dstMatch(c) {
+  const at = i => {
+    const q = DST_ON[c.m].map(k => (k === 'fs' || k === 'bt' ? Math.round(c[k] * 4) / 4 : Math.round(c[k] * 40) / 40)), key = c.m + ':' + i + ':' + q;
+    if (DSTG.has(key)) return DSTG.get(key);
+    const N = 6545, S = 2182, b = new Float64Array(N), P = dstP(Object.assign({}, c, Object.fromEntries(DST_ON[c.m].map((k, j) => [k, q[j]]))));
+    let si = 0, so = 0, mo = 0; for (let j = 0; j < N; j++) { const p = (j * 110 / 48000) % 1; b[j] = 0.25 * (2 * p - 1); if (j >= S) si += b[j] * b[j]; }
+    new DstK(48000, 1).run(c.m, b, N, i / 16, i / 16, P);
+    for (let j = S; j < N; j++) mo += b[j]; mo /= N - S;
+    for (let j = S; j < N; j++) so += (b[j] - mo) * (b[j] - mo);
+    const g = clamp(10 * Math.log10(si / Math.max(so, 1e-12)), -36, 12);
+    if (DSTG.size > 800) DSTG.clear(); DSTG.set(key, g); return g;
+  };
+  const x = clamp(c.drv, 0, 1) * 16, i = Math.min(15, Math.floor(x)), a = at(i);
+  return dbG(a + (at(i + 1) - a) * (x - i));
+}
+function dstMsg(id, at) {
+  const c = dstNow(id, st.dst[id]);
+  return auAt({ c: 'set', m: c.m, d: c.drv, P: dstP(c), ig: dbG(c.inp), mg: c.match ? dstMatch(c) / dbG(c.inp) : 1, og: dbG(c.out), mix: c.mix, on: c.on, tn: c.tone, lo: dstLoHz(c.lo), os: st.lean || !c.hq ? 2 : 4 }, at);
+}
+const dstWks = id => { const s = DST[id], o = []; if (!s) return o; if (s.wk) o.push(s.wk); for (const c of s.copies) if (c.wk) o.push(c.wk); return o; };
+function sendDst(id, at) { if (!DST[id] || !st.dst[id]) return; auKnob('ds:' + id, at); const m = dstMsg(id, at); for (const w of dstWks(id)) w.port.postMessage(m); }
+const dstPort = id => (DST[id] ? { port: { postMessage: m => { for (const w of dstWks(id)) w.port.postMessage(m); } } } : null);
+function dstNode(c) {
+  const w = new AudioWorkletNode(H.ctx, 'ant-dst', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+  w.port.onmessage = e => { const m = e.data; if (m && m.c === 'pk') { c.pk = m.i; c.pkT = performance.now(); } };
+  w.port.postMessage(dstMsg(c.id)); if (DST[c.id] && DST[c.id].vis) w.port.postMessage({ c: 'vis', on: true });
+  return w;
+}
+function dstWk(c) {
+  if (c.dead || c.wk || !DST[c.id]) return;
+  c.wk = dstNode(c); c.in.connect(c.wk); c.wk.connect(c.out);
+  if (c.thru) { try { c.in.disconnect(c.out); } catch (e) {} c.thru = false; }
+}
+function dstCopy(id) {
+  const c = { id, dst: true, in: gainNode(1), out: gainNode(1), wk: null, dead: false, thru: false, pk: 0, pkT: 0 };
+  if (M.dstOk) dstWk(c);
+  else { c.in.connect(c.out); c.thru = true; M.dstP.then(() => dstWk(c)).catch(() => {}); }   // straight through until the worklet is in
+  return c;
+}
+// Sum: In → the node's own worklet → the inserts after it (its own chain) → on. Each: In → straight on (the copies did it).
+function dstWire(id) {
+  const s = DST[id]; if (!s) return;
+  const want = dstSum(id) && !!s.wk ? 'sum' : 'thru';
+  if (s.how === want) return;
+  s.how = want;
+  try { s.in.disconnect(s.dk); } catch (e) {} try { s.in.disconnect(s.wk); } catch (e) {} try { if (s.wk) s.wk.disconnect(); } catch (e) {}
+  if (want === 'sum') { s.in.connect(s.wk); s.wk.connect(s.dk); } else s.in.connect(s.dk);
+}
+function makeDst(id) {
+  if (!H.ctx || DST[id]) return;
+  if (!st.dst[id]) st.dst[id] = dstDefaults();
+  if (!M.dstP) { M.dstP = H.ctx.audioWorklet ? H.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([DST_SRC], { type: 'application/javascript' }))) : Promise.reject(new Error('no AudioWorklet')); M.dstP.then(() => { M.dstOk = true; }).catch(e => console.error(e)); }
+  const s = DST[id] = { id, in: gainNode(1), dk: gainNode(1), po: gainNode(1), xf: gainNode(0), an: H.ctx.createAnalyser(), dest: undefined, copies: new Set(), wk: null, how: '', vis: false, visT: 0, pk: 0, pkT: 0 };
+  s.an.fftSize = 1024;
+  s.po.connect(s.xf); s.po.connect(s.an);
+  setEqChain(s, []);
+  dstWire(id);
+  const mk = () => { if (DST[id] !== s || s.wk) return; s.wk = dstNode(s); dstWire(id); };
+  if (M.dstOk) mk(); else M.dstP.then(mk).catch(() => {});
+  reroute(s, destNode(id));
+}
+function dropDst(id) {
+  const s = DST[id]; if (!s) return;
+  delete DST[id];
+  syncEqs();
+  reroute(s, null);
+  setTimeout(() => {
+    try { s.in.disconnect(); s.dk.disconnect(); s.po.disconnect(); } catch (x) {}
+    if (s.eqc) dropChain(s.eqc);
+    if (s.wk) { try { s.wk.disconnect(); s.wk.port.onmessage = null; s.wk.port.close(); } catch (x) {} }
+  }, 120);
+}
+function dstVis(id, on) { const s = DST[id]; if (!s || s.vis === on) return; s.vis = on; for (const w of dstWks(id)) w.port.postMessage({ c: 'vis', on }); }
+// the loudest input right now, across the node's own worklet and every copy
+function dstPeak(id) { const s = DST[id], now = performance.now(); let p = 0; if (s) for (const k of [s, ...s.copies]) if (now - k.pkT < 400 && k.pk > p) p = k.pk; return p; }
 
 /* ---------- Compressor (CMP): two open-source compressors as an insert node ----------
    Clean = mda Dynamics by Paul Kellett (MIT licence, (c) 2008 Paul Kellett): peak compressor with threshold, ratio (down
@@ -3169,6 +3440,7 @@ function destNode(id) {
   if (typeOf(w.b) === 'sat') { if (!SAT[w.b]) makeSat(w.b); return SAT[w.b] ? SAT[w.b].in : null; }
   if (typeOf(w.b) === 'ade') { if (!ADE[w.b]) makeAde(w.b); return ADE[w.b] ? ADE[w.b].in : null; }
   if (typeOf(w.b) === 'cmp') { if (!CMP[w.b]) makeCmp(w.b); return CMP[w.b] ? CMP[w.b].in : null; }
+  if (typeOf(w.b) === 'dst') { if (!DST[w.b]) makeDst(w.b); return DST[w.b] ? DST[w.b].in : null; }
   return null;
 }
 function onAir(id) {
@@ -3854,6 +4126,9 @@ function AUS(k) {
     const id = a[1], f = a[2], c = () => st.cmp[id] || cmpDefaults(), on = () => !!(st.nodes[id] && CMP[id]), grp = nameOf(id), tgt = 'cp:' + id;
     s = f === 'thr' ? Object.assign(lin(-40, 0, 0.1), { grp, name: 'Thresh', kind: 'm', tgt, fd: 'cthr-' + id, fmt: v => dbS(v) + ' dB', get: () => c().thr, on })
       : Object.assign(lin(0, 1), { grp, name: f === 'prs' ? 'Pressure' : 'Dry/Wet', kind: 'm', tgt, fd: 'c' + f + '-' + id, fmt: pctTxt, get: () => c()[f], on });
+  } else if (a[0] === 'ds') {
+    const id = a[1], f = a[2], F = DSTF[f];
+    s = Object.assign(lin(F[1], F[2], F[3]), { grp: nameOf(id), name: F[0], kind: 'm', tgt: 'ds:' + id, fd: 'x' + f + '-' + id, fmt: F[4], get: () => (st.dst[id] || dstDefaults())[f], on: () => !!(st.nodes[id] && DST[id]) });
   } else if (a[0] === 'ad') {
     const id = a[1], f = a[2], c = () => st.ade[id] || adeDefaults(), on = () => !!(st.nodes[id] && ADE[id]), grp = nameOf(id), tgt = 'ad:' + id, fd = 'a' + f + '-' + id;
     s = f === 'rate' ? Object.assign(lin(0, 1), { grp, name: 'Rate', kind: 'm', tgt, fd, fmt: v => adeMs(adeRateS(v)), get: () => c().rate, on })
@@ -3949,8 +4224,9 @@ function sendGroup(g, t) {
   else if (g.startsWith('sa:')) { sendSat(g.slice(3), t); const x = S[g.slice(3)]; if (x) x._k = ''; }
   else if (g.startsWith('ad:')) sendAde(g.slice(3), t);
   else if (g.startsWith('cp:')) sendCmp(g.slice(3), t);
+  else if (g.startsWith('ds:')) sendDst(g.slice(3), t);
 }
-const grpPort = g => (g === 'fx:verb' ? FX.verb && FX.verb.wk : g === 'fx:dub' ? FX.dub && FX.dub.wk : g === 'mst' ? M.mw : g.startsWith('dk:') ? DK[g.slice(3)] && DK[g.slice(3)].env : g.startsWith('sa:') ? satPort(g.slice(3)) : g.startsWith('ad:') ? adePort(g.slice(3)) : g.startsWith('cp:') ? cmpPort(g.slice(3)) : null);
+const grpPort = g => (g === 'fx:verb' ? FX.verb && FX.verb.wk : g === 'fx:dub' ? FX.dub && FX.dub.wk : g === 'mst' ? M.mw : g.startsWith('dk:') ? DK[g.slice(3)] && DK[g.slice(3)].env : g.startsWith('sa:') ? satPort(g.slice(3)) : g.startsWith('ad:') ? adePort(g.slice(3)) : g.startsWith('cp:') ? cmpPort(g.slice(3)) : g.startsWith('ds:') ? dstPort(g.slice(3)) : null);
 // which groups should be playing now, each with its lanes
 function auWant() {
   const out = new Map();
@@ -4123,6 +4399,7 @@ function fdKey(id) {
   if ((m = /^dep-(duck[1-4])$/.exec(id))) return 'dk:' + m[1] + ':depth';
   if ((m = /^s(drv|mix)-(sat[1-4])$/.exec(id))) return 'sa:' + m[2] + ':' + m[1];
   if ((m = /^c(thr|prs|mix)-(cmp[1-4])$/.exec(id))) return 'cp:' + m[2] + ':' + m[1];
+  if ((m = /^x(drv|wm|au|lp|fs|ft|rt|bt|tone|mix)-(dst[1-4])$/.exec(id))) return 'ds:' + m[2] + ':' + m[1];
   if ((m = /^a(rate|fb|ev|sv)-(ade[1-2])$/.exec(id))) return 'ad:' + m[2] + ':' + m[1];
   return { rsz: 'fx:verb:size', rvol: 'fx:verb:vol', dfb: 'fx:dub:fb', drv: 'fx:dub:toRv', dvol: 'fx:dub:vol', mout: 'mst:out' }[id] || null;
 }
@@ -4595,7 +4872,7 @@ async function build(S,lm){const M=meta||{base:'akoma-take',names:[],bpm:0,bars:
   const readme=['AKOMA · '+(M.song?'song take ':'rack take ')+M.n,'',
     'Tempo '+M.bpm+' BPM · '+bars+' bar'+(bars===1?'':'s')+' · '+dur.toFixed(2)+' s · '+sr+' Hz · 24-bit stereo WAV',
     'Every file starts on the same bar line and has the same length: drop them all at bar 1 of your DAW at the same tempo.',
-    (M.master?'mix.wav is the master through the Master chain (glue compressor, tape, ceiling).':'mix.wav is the master after the Output soft clip.')+' Stems are each machine after its mixer fader, pan, mute, Duck and any EQ or Saturator on its way out, so the pump, the EQ and the saturation are in them'+(M.master?', and before the Master chain.':'.'),
+    (M.master?'mix.wav is the master through the Master chain (glue compressor, tape, ceiling).':'mix.wav is the master after the Output soft clip.')+' Stems are each machine after its mixer fader, pan, mute, Duck and any EQ, Saturator or Distortion on its way out, so the pump, the EQ and the saturation are in them'+(M.master?', and before the Master chain.':'.'),
     'The shared Reverb and Dub Delay are stems of their own (their returns, after level, mute, Duck, EQ and Saturator). A machine that plays into the',
     'shared room has its reverb in the Reverb stem, not in its own: its own stem is dry of the room, ready to re-verb in the DAW.','',
     ...luTxt,
@@ -5657,6 +5934,97 @@ function satFrame(id, x, now) {
   txt(x.pkT, 'in ' + dbS(20 * Math.log10(Math.max(p, 1e-6))) + ' dBFS');
 }
 function satChanged(id, slow) { sendSat(id); satUi(id); drawSat(id); save(); if (slow) render(); }
+// The Distortion node: what it does to a sine at the level coming in (drag up/down = Drive), the five models, Drive and
+// the model's own knobs, then Lows, Tone, Output, Dry/Wet.
+const DVW = 252, DVH = 104, DVN = 436;
+const dstY = y => DVH / 2 - clamp(y, -1.15, 1.15) * (DVH / 2 - 4) / 1.15;
+const dstBits = v => (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1)) + ' bit', dstFoldT = v => (v < 0.05 ? 'plain' : '×' + (Math.abs(v - Math.round(v)) < 0.05 ? Math.round(v) : v.toFixed(1)));
+const dstRateT = v => hzTxt(dstRateHz(v)), dstLoT = v => (dstLoHz(v) ? hzTxt(dstLoHz(v)) : 'off'), dstToneT = v => (Math.abs(v) < 0.005 ? 'flat' : (v > 0 ? '+' : '−') + (Math.abs(v) * 12).toFixed(1) + ' dB');
+// every knob a lane or a mod node can hold: name, min, max, step, text
+const DSTF = { drv: ['Drive', 0, 1, 0.005, pctTxt], wm: ['Warmth', 0, 1, 0.01, pctTxt], au: ['Aura', 0, 1, 0.01, pctTxt], lp: ['Bite', 0, 1, 0.005, v => hzTxt(dstLpHz(v))],
+  fs: ['Folds', 0, 8, 0.05, dstFoldT], ft: ['Crease', 0, 1, 0.01, pctTxt], rt: ['Rate', 0.08, 1, 0.002, dstRateT], bt: ['Bits', 1, 16, 0.1, dstBits], tone: ['Tone', -1, 1, 0.01, dstToneT], mix: ['Dry/Wet', 0, 1, 0.01, pctTxt] };
+const dstKeys = id => ['drv', ...DST_ON[st.dst[id] ? st.dst[id].m : 0], 'tone', 'mix'].map(f => 'ds:' + id + ':' + f);
+function buildDst(id) {
+  const x = S[id] = {}, c = st.dst[id] || (st.dst[id] = dstDefaults()), dd = dstDefaults();
+  const sv = (t, a) => { const e = document.createElementNS(SVGNS, t); if (a) for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const set = (k, v, slow) => { c[k] = v; dstChanged(id, slow); };
+  const seg = (label, opts, on) => { const g = el('div', { class: 'seg', role: 'group', 'aria-label': label }); for (const [v, l, t] of opts) { const b = el('button', { type: 'button', title: t }, l); b._v = v; b.onclick = () => on(v); g.append(b); } return g; };
+  meterEl(x);
+  x.svg = sv('svg', { viewBox: `0 0 ${DVW} ${DVH}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  x.svg.append(sv('line', { class: 'g0', x1: 0, x2: DVW, y1: dstY(0), y2: dstY(0) }));
+  x.dry = sv('path', { class: 'dry' }); x.cv = sv('path', { class: 'cv' }); x.pkT = sv('text', { class: 'gt pkt', x: 4, y: 14 });
+  x.svg.append(x.dry, x.cv, x.pkT);
+  x.view = el('div', { class: 'satv dstv x', title: 'What it does to a plain wave at the level coming in right now (thin = in, thick = out). Drag up / down: Drive (Shift = fine). Double-click: the default Drive.' }, x.svg);
+  x.view.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return; e.preventDefault();
+    let py = e.clientY, v = c.drv; x.view.setPointerCapture(e.pointerId);
+    const ak = 'ds:' + id + ':drv';
+    const mv = ev => { v = clamp(v + (py - ev.clientY) * (ev.shiftKey ? 0.001 : 0.005), 0, 1); py = ev.clientY; const q = Math.round(v * 200) / 200; if (q === c.drv) return; auTouch(ak, q); c.drv = q; x.f.drv._set(q); dstChanged(id); };
+    const up = () => { x.view.removeEventListener('pointermove', mv); x.view.removeEventListener('pointerup', up); x.view.removeEventListener('pointercancel', up); auUntouch(ak); dstChanged(id, true); };
+    x.view.addEventListener('pointermove', mv); x.view.addEventListener('pointerup', up); x.view.addEventListener('pointercancel', up);
+  });
+  x.view.addEventListener('dblclick', () => { c.drv = dd.drv; x.f.drv._set(c.drv); dstChanged(id, true); });
+  x.model = seg('Model', DSTM.map(([l, t], i) => [i, l, t]), v => set('m', v, true)); x.model.classList.add('dm');
+  x.kind = el('div', { class: 'satk x' }, '');
+  x.how = seg('Acts on', [[false, 'Each', 'Every machine through it gets its own copy, as if it sat on each of their tracks. The stems carry it.'],
+    [true, 'Sum', 'Once on everything wired into it: the sounds grind against each other, like a whole mix pushed through one desk. Stems are taken before it.']], v => set('sum', v, true));
+  x.f = {};
+  const tips = { drv: 'How hard it is pushed. 0% = no gain added, but the model’s own sound is still there.', wm: 'More warmth = lopsided stages: more even harmonics, less bite', au: 'Fast edges push the stages harder: a sparkle that gets wild when turned up',
+    lp: 'Low-pass before every clipper: low = thick and dark, high = razor', fs: 'How many times the wave is bent before it folds: more = more overtones on loud notes', ft: '100% = it folds, 0% = it clips flat instead',
+    rt: 'The sample rate it is played back at: lower = more aliasing', bt: 'Fewer bits = rougher, and quiet sounds fall apart first', tone: 'Tilts what comes out: − darker, + brighter (around 800 Hz)', mix: 'Clean under the distorted sound. Desk and Grind filter as they distort, so halfway can thin the very top a little.' };
+  for (const k in DSTF) { const [l, a, b, s, fmt] = DSTF[k]; x.f[k] = fader('x' + k + '-' + id, l, c[k], a, b, s, fmt, v => set(k, v), dd[k]); x.f[k].title = tips[k]; }
+  x.f.inp = fader('xinp-' + id, 'Input', c.inp, -12, 36, 0.5, v => dbS(v) + ' dB', v => set('inp', v), dd.inp);
+  x.f.inp.title = 'Gain into the model. Machines usually arrive around −24 dBFS: turn this up until the wave above bends, then play with Drive. Match takes it back out.';
+  x.f.lo = fader('xlo-' + id, 'Lows', c.lo, 0, 1, 0.005, dstLoT, v => set('lo', v), 0);
+  x.f.lo.title = 'Keeps everything under this frequency clean, so a kick or a bass stays solid while the rest distorts (all the way down = off)';
+  x.f.out = fader('xout-' + id, 'Output', c.out, -36, 12, 0.1, v => dbS(v) + ' dB', v => set('out', v), 0);
+  x.match = el('button', { class: 'ms', type: 'button', title: 'Match: the distorted sound stays about as loud as it came in (measured on a saw that hits the model at −12 dBFS), so Input and Drive change the sound, not the volume' }, 'Match');
+  x.match.onclick = () => set('match', !c.match, true);
+  x.on = el('button', { class: 'ms', type: 'button', title: 'Bypass: hear it without the Distortion, settings kept' }, 'On'); x.on.onclick = () => set('on', !c.on, true);
+  x.hq = seg('Quality', [[true, '4×', 'Best: runs 4× oversampled. Lean drops it to 2×.'], [false, '2×', 'Good: 2× oversampled, about half the CPU']], v => set('hq', v, true));
+  x.state = el('div', { class: 'state x' }, '');
+  const body = el('div', { class: 'nb' }, x.view, x.model, x.kind, x.f.inp, x.f.drv, ...DST_ON.flat().map(k => x.f[k]),
+    el('div', { class: 'msec x' }, el('span', { class: 'lbl' }, 'Out'), x.meter, el('span'), el('span')), x.f.lo, x.f.tone, x.f.out, x.f.mix,
+    el('div', { class: 'optrow x' }, el('span', { class: 'lbl' }, 'Acts on'), x.how, x.match),
+    el('div', { class: 'msrow' }, x.on, x.hq), x.state);
+  x.root = shell(id, nameOf(id), '5 models', body,
+    [port(id, 'in', 'aud', 'In: machines, effect returns, Ducks, buses, EQs or other inserts'), port(id, 'out', 'aud', 'Out: to Output, a bus or another insert')]);
+  dstUi(id); drawDst(id, 0);
+  return x.root;
+}
+function dstUi(id) {
+  const x = S[id], c = st.dst[id]; if (!x || !c) return;
+  for (const b of x.model.children) att(b, 'aria-pressed', b._v === c.m);
+  for (const b of x.how.children) att(b, 'aria-pressed', b._v === c.sum);
+  for (const b of x.hq.children) att(b, 'aria-pressed', b._v === c.hq);
+  att(x.on, 'aria-pressed', c.on); txt(x.on, c.on ? 'On' : 'Off'); att(x.match, 'aria-pressed', c.match);
+  txt(x.kind, DSTM[c.m][1]);
+  for (const k in x.f) if (!DSTF[k] || !AU.act.has('ds:' + id)) x.f[k]._set(c[k]);
+  if (x._lay !== c.m) { x._lay = c.m; DST_ON.forEach((ks, i) => { for (const k of ks) x.f[k].hidden = i !== c.m; }); if (NODES[id]) NODES[id].h = NODES[id].el.offsetHeight; }
+  tog(x.root, 'byp', !c.on);
+}
+// two cycles of a 110 Hz sine through the model, settled, at peak p (0 = nothing playing: at −12 dBFS), drawn to fill the view
+function drawDst(id, p) {
+  const x = S[id], c0 = st.dst[id]; if (!x || !c0) return;
+  const c = dstNow(id, c0), db = p > 0.002 ? Math.round(clamp(20 * Math.log10(p), -54, 0) / 2) * 2 : -12, key = [c.m, c.inp, c.drv, c.wm, c.au, c.lp, c.fs, c.ft, c.rt, c.bt, c.match, c.out, c.mix, db, p > 0.002].join();
+  if (x._k === key) return; x._k = key;
+  const N = DVN * 6, b = new Float64Array(N), A = dbG(db), f = i => A * Math.sin(2 * Math.PI * i / DVN);
+  for (let i = 0; i < N; i++) b[i] = f(i) * dbG(c.inp);
+  new DstK(48000, 1).run(c.m, b, N, c.drv, c.drv, dstP(c));
+  const mg = c.match ? dstMatch(c) / dbG(c.inp) : 1, og = dbG(c.out), S0 = N - DVN * 2; let mo = 0; for (let i = S0; i < N; i++) mo += b[i]; mo /= DVN * 2;
+  let d = '', q = '', top = A;
+  for (let i = 0; i < DVN * 2; i++) { const u = f(i), y = b[S0 + i] = u + ((b[S0 + i] - mo) * mg * og - u) * c.mix; top = Math.max(top, Math.abs(y)); }
+  for (let i = 0; i < DVN * 2; i += 2) { const u = f(i) / top, y = b[S0 + i] / top, X = (i / (DVN * 2) * DVW).toFixed(1); d += (i ? 'L' : 'M') + X + ' ' + dstY(y).toFixed(1); if (i % 8 === 0) q += (i ? 'L' : 'M') + X + ' ' + dstY(u).toFixed(1); }
+  att(x.cv, 'd', d); att(x.dry, 'd', q); tog(x.view, 'live', p > 0.002); txt(x.pkT, p > 0.002 ? 'in ' + dbS(db).replace('.0', '') + ' dBFS' : '');
+}
+function dstFrame(id, x, now) {
+  const s = DST[id]; if (!s) return;
+  s.visT = now; if (!s.vis) dstVis(id, true);
+  const p = dstPeak(id); x._pk = Math.max(p, x._pk || 0);
+  if (now - (x._lt || 0) < 90) return; x._lt = now;
+  drawDst(id, x._pk); x._pk *= 0.8;
+}
+function dstChanged(id, slow) { sendDst(id); if (slow) syncEqs(); if (DST[id]) dstWire(id); dstUi(id); drawDst(id, S[id] ? S[id]._pk || 0 : 0); save(); if (slow) render(); }
 // The Compressor node: Model (Clean / Glue), Sum / Each, the gain reduction, then the model's own knobs, Dry/Wet, the key's high-pass.
 const cmpSr = () => (H.ctx ? H.ctx.sampleRate : 48000);
 const cmpUs = us => (us < 995 ? Math.round(us) + ' µs' : us < 999500 ? (us / 1000).toFixed(us < 9950 ? 1 : 0) + ' ms' : (us / 1e6).toFixed(2) + ' s');
@@ -5959,7 +6327,7 @@ function setTarget(v) {
 }
 function buildNode(id) {
   const ty = typeOf(id);
-  const root = ty === 'machine' ? buildMachine(D[id]) : ty === 'clock' ? buildClock() : ty === 'out' ? buildOut() : ty === 'rec' ? buildRec() : ty === 'duck' ? buildDuck(id) : ty === 'fx' ? buildFx(id) : ty === 'mst' ? buildMaster() : ty === 'eq' ? buildEq(id) : ty === 'sat' ? buildSat(id) : ty === 'cmp' ? buildCmp(id) : ty === 'ade' ? buildAde(id) : ty === 'mod' ? buildMod(id) : ty === 'nt' ? buildNt(id) : buildBus(id);
+  const root = ty === 'machine' ? buildMachine(D[id]) : ty === 'clock' ? buildClock() : ty === 'out' ? buildOut() : ty === 'rec' ? buildRec() : ty === 'duck' ? buildDuck(id) : ty === 'fx' ? buildFx(id) : ty === 'mst' ? buildMaster() : ty === 'eq' ? buildEq(id) : ty === 'sat' ? buildSat(id) : ty === 'cmp' ? buildCmp(id) : ty === 'dst' ? buildDst(id) : ty === 'ade' ? buildAde(id) : ty === 'mod' ? buildMod(id) : ty === 'nt' ? buildNt(id) : buildBus(id);
   NODES[id] = { el: root, w: NODE_W[ty], h: 0 };
   WORLD.append(root);
   placeNode(id);
@@ -6098,6 +6466,7 @@ function applyGraph() {
   for (const id in EQ) if (st.nodes[id]) reroute(EQ[id], destNode(id));
   for (const id in SAT) if (st.nodes[id]) reroute(SAT[id], destNode(id));
   for (const id in CMP) if (st.nodes[id]) reroute(CMP[id], destNode(id));
+  for (const id in DST) if (st.nodes[id]) reroute(DST[id], destNode(id));
   for (const id in ADE) if (st.nodes[id]) reroute(ADE[id], destNode(id));
   for (const id in B) if (st.nodes[id]) reroute(B[id], destNode(id));
   for (const id in DK) if (st.nodes[id]) reroute(DK[id], destNode(id));
@@ -6143,6 +6512,7 @@ function addNode(kind, wx, wy, bare) {
   if (kind === 'eq') { id = ''; for (let i = 1; i <= MAX_EQ; i++) if (!st.nodes['eq' + i]) { id = 'eq' + i; break; } if (!id) { toast('Four EQs is the limit.'); return; } }
   if (kind === 'sat') { id = ''; for (let i = 1; i <= MAX_SAT; i++) if (!st.nodes['sat' + i]) { id = 'sat' + i; break; } if (!id) { toast('Four Saturators is the limit.'); return; } }
   if (kind === 'cmp') { id = ''; for (let i = 1; i <= MAX_CMP; i++) if (!st.nodes['cmp' + i]) { id = 'cmp' + i; break; } if (!id) { toast('Four Compressors is the limit.'); return; } }
+  if (kind === 'dst') { id = ''; for (let i = 1; i <= MAX_DST; i++) if (!st.nodes['dst' + i]) { id = 'dst' + i; break; } if (!id) { toast('Four Distortions is the limit.'); return; } }
   if (kind === 'ade') { id = ''; for (let i = 1; i <= MAX_ADE; i++) if (!st.nodes['ade' + i]) { id = 'ade' + i; break; } if (!id) { toast('Two ADI-201s is the limit.'); return; } }
   if (kind === 'audio') { id = ''; for (let i = 1; i <= 4; i++) if (!st.nodes['audio' + i]) { id = 'audio' + i; break; } if (!id) { toast('Four audio tracks is the limit.'); return; } }
   if (st.nodes[id]) { flyTo(id); return; }
@@ -6154,7 +6524,7 @@ function addNode(kind, wx, wy, bare) {
     if (r.x >= o.x && r.x < wx + NODE_W.mst + 60) { r.x = wx + NODE_W.mst + 70; placeNode('rec'); }
     [wx, wy] = freeSpot(NODE_W.mst, 660, wx, wy);
   }
-  if (wx == null) { const c = toWorld(CVW / 2, CVH / 2); [wx, wy] = freeSpot(NODE_W[ty], ty === 'duck' ? 330 : ty === 'fx' ? 420 : ty === 'mst' ? 660 : ty === 'eq' ? 480 : ty === 'sat' ? 600 : ty === 'cmp' ? 560 : ty === 'ade' ? 700 : ty === 'mod' ? 320 : ty === 'nt' ? 220 : 240, c[0] - NODE_W[ty] / 2, c[1] - 80); }
+  if (wx == null) { const c = toWorld(CVW / 2, CVH / 2); [wx, wy] = freeSpot(NODE_W[ty], ty === 'duck' ? 330 : ty === 'fx' ? 420 : ty === 'mst' ? 660 : ty === 'eq' ? 480 : ty === 'sat' ? 600 : ty === 'cmp' ? 560 : ty === 'dst' ? 550 : ty === 'ade' ? 700 : ty === 'mod' ? 320 : ty === 'nt' ? 220 : 240, c[0] - NODE_W[ty] / 2, c[1] - 80); }
   st.nodes[id] = { x: Math.round(wx), y: Math.round(wy) };
   if (ty === 'nt') {
     st.nt[id] = ntDefaults(mt || 'tr');
@@ -6203,6 +6573,10 @@ function addNode(kind, wx, wy, bare) {
     st.cmp[id] = cmpDefaults();
     if (!bare) { st.wires.push({ a: id, b: 'out' }); toast(nameOf(id) + ' added. Drag machines, a bus or a Duck into its In. Sum squeezes them together; wire a kick into its Key for sidechain.'); }
     if (H.ctx) makeCmp(id);
+  } else if (ty === 'dst') {
+    st.dst[id] = dstDefaults();
+    if (!bare) { st.wires.push({ a: id, b: 'out' }); toast(nameOf(id) + ' added. Drag machines (one, several or all) into its In, pick a model and turn up Drive.'); }
+    if (H.ctx) makeDst(id);
   } else if (ty === 'ade') {
     st.ade[id] = adeDefaults();
     if (!bare) { st.wires.push({ a: id, b: 'out' }); toast(nameOf(id) + ' added. Drag a machine (or a bus) into its In and turn the Mode dial. Each machine gets its own tape, so the stems carry their echoes.'); }
@@ -6264,11 +6638,11 @@ function unDuck(id) {
 // One step from a node's menu: put an EQ (or a Saturator) between it and where its sound was going.
 const insertEq = src => insertIns(src, 'eq');
 function insertIns(src, kind) {
-  const ts = typeOf(src); if (!['machine', 'fx', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp'].includes(ts)) return;
-  const prev = audioWire(src), dest = prev ? prev.b : 'out', what = kind === 'sat' ? 'Saturator' : kind === 'ade' ? 'ADI-201' : kind === 'cmp' ? 'Compressor' : 'EQ';
+  const ts = typeOf(src); if (!['machine', 'fx', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp', 'dst'].includes(ts)) return;
+  const prev = audioWire(src), dest = prev ? prev.b : 'out', what = kind === 'sat' ? 'Saturator' : kind === 'ade' ? 'ADI-201' : kind === 'cmp' ? 'Compressor' : kind === 'dst' ? 'Distortion' : 'EQ';
   if (prev && prev.k === 'plug') { toast(nameOf(src) + ' plays through ' + nameOf(dest) + ': put the ' + what + ' after ' + nameOf(dest) + ' (right-click it).'); return; }
-  if (typeOf(dest) === 'duck') { toast(nameOf(src) + ' goes into ' + nameOf(dest) + ': put the ' + what + ' after the Duck (right-click the Duck → Insert ' + (kind === 'sat' ? 'a Saturator' : kind === 'ade' ? 'an ADI-201' : kind === 'cmp' ? 'a Compressor' : 'an EQ') + ').'); return; }
-  const H0 = kind === 'sat' ? 600 : kind === 'ade' ? 700 : kind === 'cmp' ? 560 : 480;
+  if (typeOf(dest) === 'duck') { toast(nameOf(src) + ' goes into ' + nameOf(dest) + ': put the ' + what + ' after the Duck (right-click the Duck → Insert ' + (kind === 'sat' ? 'a Saturator' : kind === 'ade' ? 'an ADI-201' : kind === 'cmp' ? 'a Compressor' : kind === 'dst' ? 'a Distortion' : 'an EQ') + ').'); return; }
+  const H0 = kind === 'sat' ? 600 : kind === 'ade' ? 700 : kind === 'cmp' ? 560 : kind === 'dst' ? 550 : 480;
   const n = st.nodes[src], nw = NODE_W[ts], dn = st.nodes[dest], gap = dn ? dn.x - (n.x + nw) : 0;
   const at = freeSpot(NODE_W[kind], H0, ...(gap > NODE_W[kind] + 60 ? [n.x + nw + (gap - NODE_W[kind]) / 2, n.y] : [n.x + 30, n.y + ((NODES[src] && NODES[src].h) || 220) + 50]));
   const id = addNode(kind, at[0], at[1], true); if (!id) return;
@@ -6284,12 +6658,12 @@ function satAll(id) {
   const moved = [];
   for (const w of st.wires) {
     if (w.k || w.b !== 'out' || w.a === id) continue;
-    const t = typeOf(w.a); if (!['machine', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp'].includes(t) || !canWire(w.a, id)) continue;
+    const t = typeOf(w.a); if (!['machine', 'duck', 'bus', 'eq', 'sat', 'ade', 'cmp', 'dst'].includes(t) || !canWire(w.a, id)) continue;
     w.b = id; moved.push(nameOf(w.a));
   }
   if (!audioWire(id)) st.wires.push({ a: id, b: 'out' });
   graphChanged();
-  toast(moved.length ? moved.join(', ') + ' now go' + (moved.length > 1 ? '' : 'es') + ' through ' + nameOf(id) + (cmpSum(id) ? ' (together).' : ' (each machine its own copy).') + ' The Reverb and Dub Delay returns stay clean.' : 'Nothing was going straight to the Output.');
+  toast(moved.length ? moved.join(', ') + ' now go' + (moved.length > 1 ? '' : 'es') + ' through ' + nameOf(id) + (cmpSum(id) || dstSum(id) ? ' (together).' : ' (each machine its own copy).') + ' The Reverb and Dub Delay returns stay clean.' : 'Nothing was going straight to the Output.');
 }
 // The nearest empty patch of canvas to (x, y), searched in widening rings, so a new node never lands on top of another.
 function freeSpot(w, h, x, y) {
@@ -6350,6 +6724,12 @@ function removeNode1(id, ty) {
     delete st.cmp[id];
     dropCmp(id);
     toast(nameOf(id) + ' removed.' + (eIns.length ? ' What went into it goes straight to ' + [...new Set(to)].map(nameOf).join(' and ') + '.' : ''));
+  }
+  if (ty === 'dst') {
+    const to = []; for (const a of eIns) { const b = eOut && canWire(a, eOut.b) ? eOut.b : 'out'; st.wires.push({ a, b }); to.push(b); }
+    delete st.dst[id];
+    dropDst(id);
+    toast(nameOf(id) + ' removed.' + (eIns.length ? ' What went into it goes straight to ' + [...new Set(to)].map(nameOf).join(' and ') + ', clean.' : ''));
   }
   if (ty === 'ade') {
     const to = []; for (const a of eIns) { const b = eOut && canWire(a, eOut.b) ? eOut.b : 'out'; st.wires.push({ a, b }); to.push(b); }
@@ -6603,6 +6983,7 @@ CV.addEventListener('contextmenu', e => {
       const n = Object.keys(st.nodes).filter(k => typeOf(k) === 'eq').length, w = audioWire(id);
       if (n < MAX_EQ) items.push({ label: 'Insert an EQ', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertEq(id) });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'sat').length < MAX_SAT) items.push({ label: 'Insert a Saturator', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'sat') });
+      if (Object.keys(st.nodes).filter(k => typeOf(k) === 'dst').length < MAX_DST) items.push({ label: 'Insert a Distortion', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'dst') });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'cmp').length < MAX_CMP) items.push({ label: 'Insert a Compressor', meta: 'Between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'cmp') });
       if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'Insert an ADI-201', tip: ADE_TIP, meta: 'Space Echo · tape + spring · between it and ' + nameOf(w ? w.b : 'out'), on: () => insertIns(id, 'ade') });
     }
@@ -6617,6 +6998,12 @@ CV.addEventListener('contextmenu', e => {
       items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Hear it without the Compressor' : 'Back in', on: () => { c.on = !c.on; cmpChanged(id, true); } });
       items.push({ label: 'Compress everything', meta: 'Every machine, Duck, bus and insert going to Output', on: () => satAll(id) });
       items.push({ label: 'Reset', meta: 'Clean, −16 dB, 2 : 1, Sum', on: () => { st.cmp[id] = cmpDefaults(); const x = S[id]; if (x) x._lay = ''; cmpChanged(id, true); } });
+    }
+    if (ty === 'dst') {
+      const c = st.dst[id];
+      items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Hear it without the Distortion' : 'Back in', on: () => { c.on = !c.on; dstChanged(id, true); } });
+      items.push({ label: 'Distort everything', meta: 'Every machine, Duck, bus and insert going to Output', on: () => satAll(id) });
+      items.push({ label: 'Reset', meta: 'Desk, Drive 35%, Each', on: () => { Object.assign(c, dstDefaults()); dstChanged(id, true); } });
     }
     if (ty === 'sat') {
       const c = st.sat[id];
@@ -6683,6 +7070,7 @@ function showAdd(sx, sy, atPoint) {
   const ne = Object.keys(st.nodes).filter(k => typeOf(k) === 'eq').length;
   if (ne < MAX_EQ) items.push({ label: 'EQ', meta: '4 bands · sweepable · on anything', on: () => addNode('eq', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'sat').length < MAX_SAT) items.push({ label: 'Saturator', meta: '8 curves · Color · on one machine or all', on: () => addNode('sat', at && at[0], at && at[1]) });
+  if (Object.keys(st.nodes).filter(k => typeOf(k) === 'dst').length < MAX_DST) items.push({ label: 'Distortion', meta: 'Desk · Tube · Grind · Fold · Crush (Airwindows)', on: () => addNode('dst', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'cmp').length < MAX_CMP) items.push({ label: 'Compressor', meta: 'Clean (mda) · Glue (Airwindows) · sidechain · gate', on: () => addNode('cmp', at && at[0], at && at[1]) });
   if (Object.keys(st.nodes).filter(k => typeOf(k) === 'ade').length < MAX_ADE) items.push({ label: 'ADI-201', tip: ADE_TIP, meta: 'Space Echo · RE-201 tape + spring · an insert', on: () => addNode('ade', at && at[0], at && at[1]) });
   if (!st.nodes.verb) items.push({ label: 'Reverb', meta: 'One shared room · machine reverbs move into it', on: () => addNode('verb', at && at[0], at && at[1]) });
@@ -8758,6 +9146,7 @@ function lanePick(anchor) {
   for (const id in st.nodes) if (typeOf(id) === 'eq') grp(nameOf(id), [0, 1, 2, 3].flatMap(i => ['eq:' + id + ':f' + i, 'eq:' + id + ':g' + i]));
   for (const id in st.nodes) if (typeOf(id) === 'sat') grp(nameOf(id), ['sa:' + id + ':drv', 'sa:' + id + ':mix']);
   for (const id in st.nodes) if (typeOf(id) === 'cmp') grp(nameOf(id), (st.cmp[id] && st.cmp[id].m ? ['prs', 'mix'] : ['thr', 'mix']).map(f => 'cp:' + id + ':' + f));
+  for (const id in st.nodes) if (typeOf(id) === 'dst') grp(nameOf(id), dstKeys(id));
   for (const id in st.nodes) if (typeOf(id) === 'ade') grp(nameOf(id), ['rate', 'fb', 'ev', 'sv'].map(f => 'ad:' + id + ':' + f));
   if (st.nodes.mst) grp('Master', ['mst:out']);
   grp('Output', ['out:vol']);
@@ -8952,6 +9341,7 @@ function wireLevel(id) {
   if (ty === 'eq') return EQ[id] ? peakOf(EQ[id].an) : 0;
   if (ty === 'sat') return SAT[id] ? peakOf(SAT[id].an) : 0;
   if (ty === 'cmp') return CMP[id] ? peakOf(CMP[id].an) : 0;
+  if (ty === 'dst') return DST[id] ? peakOf(DST[id].an) : 0;
   if (ty === 'ade') return ADE[id] ? peakOf(ADE[id].an) : 0;
   if (ty === 'out' || ty === 'mst') return M.an ? peakOf(M.an) : 0;
   return 0;
@@ -9020,6 +9410,20 @@ function renderSlow(now) {
     cls(x.led, 'led' + (lv[id] && lv[id].v > 0.05 ? ' on' : ''));
     satUi(id); drawSat(id);
     if (s && s.vis && performance.now() - s.visT > 600) satVis(id, false);   // scrolled off: the copies stop reporting
+  }
+  for (const id in st.nodes) {
+    if (typeOf(id) !== 'dst' || !S[id]) continue;
+    const x = S[id], c = st.dst[id], w = audioWire(id), ins = st.wires.filter(v => !v.k && v.b === id).map(v => nameOf(v.a)), s = DST[id];
+    let t = !ins.length ? 'Nothing in yet' : ins.join(' · ');
+    if (ins.length) t += !w ? ' · not wired out' : !onAir(id) ? ' → ' + nameOf(w.b) + ' · not wired out' : ' → ' + nameOf(w.b);
+    if (s && !c.sum && s.copies.size) t += ' · ' + s.copies.size + (s.copies.size > 1 ? ' copies' : ' copy');
+    if (c.sum && ins.length) t += ' · together · stems before it';
+    t += ' · ' + (st.lean || !c.hq ? '2×' : '4×');
+    if (!c.on) t = 'Bypassed · ' + t;
+    txt(x.state, t); tog(x.state, 'warn', !!ins.length && !onAir(id));
+    cls(x.led, 'led' + (lv[id] && lv[id].v > 0.05 ? ' on' : ''));
+    dstUi(id);
+    if (s && s.vis && performance.now() - s.visT > 600) dstVis(id, false);
   }
   for (const id in st.nodes) {
     if (typeOf(id) !== 'cmp' || !S[id]) continue;
@@ -9750,6 +10154,7 @@ function visFrame(t, dt) {
       if (ty === 'eq') { if (!WORLD._far) { meter(id, x, dt, EQ[id] && EQ[id].an); eqFrame(id, x, t); } continue; }
       if (ty === 'sat') { if (!WORLD._far) { meter(id, x, dt, SAT[id] && SAT[id].an); satFrame(id, x, performance.now()); } continue; }
       if (ty === 'cmp') { if (!WORLD._far) { meter(id, x, dt, CMP[id] && CMP[id].an); cmpFrame(id, x, performance.now(), dt); } continue; }
+      if (ty === 'dst') { if (!WORLD._far) { meter(id, x, dt, DST[id] && DST[id].an); dstFrame(id, x, performance.now()); } continue; }
       if (ty === 'ade') { if (!WORLD._far) { meter(id, x, dt, ADE[id] && ADE[id].an); adeFrame(id, x, performance.now(), dt); } continue; }
       if (ty === 'mod') { if (!WORLD._far) modFrame(id, x, t); continue; }
       if (ty === 'nt') { if (!WORLD._far) ntFrame(id, x); continue; }

@@ -35,6 +35,8 @@ SOFTWARE.
 
 From https://github.com/airwindows/airwindows by Chris Johnson.
 
+The rack's Distortion node (index.html, `DstK`) is a port of five more plug-ins from the same repository and under the same licence: Mackity (Desk), HardVacuum (Tube), Edge (Grind), Fracture2 (Fold) and DeRez3 (Crush).
+
 The Master's clipper (index.html, `clip2` in `MST_SRC`) is a port of Airwindows ClipOnly2, from the same repository and under the same licence.
 
 ```
