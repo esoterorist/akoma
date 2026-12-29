@@ -298,14 +298,15 @@ input[type=range]::-moz-range-thumb{width:14px;height:22px;background:var(--ink)
       press($('#bMon'), c.mon); $('#lMon').textContent = c.mon ? (s.open ? 'on' : 'on · input off') : 'off';
       // record
       press($('#bArm'), s.armed); $('#bArm').textContent = s.armed ? 'Armed' : 'Arm';
-      var rb = $('#bRec'); rb.dataset.st = s.rec === 'rec' ? 'rec' : s.rec === 'armed' ? 'armed' : '';
+      var rb = $('#bRec'); rb.dataset.st = s.rec === 'rec' ? 'rec' : s.rec === 'armed' || s.rec === 'wait' ? 'armed' : '';
       Array.prototype.forEach.call(document.querySelectorAll('#gCin .btn'), function (b) { press(b, +b.dataset.v === c.cin); });
-      $('#lRec').textContent = s.counting ? 'count-in' : s.rec === 'rec' ? 'recording' : s.rec === 'armed' ? 'waiting for Play' : s.armed ? 'armed' : 'not armed';
+      $('#lRec').textContent = s.counting ? 'count-in' : s.rec === 'rec' ? 'recording' : s.rec === 'armed' ? 'waiting for Play' : s.rec === 'wait' ? 'waiting for the next section' : s.armed ? 'armed' : 'not armed';
       var hr = $('#hRec');
       hr.className = 'hint' + (!s.wired ? ' warn' : '');
       hr.textContent = !s.wired ? 'This track is not wired to the Output: you will not hear its tape.'
         : s.rec === 'rec' ? 'Recording. Tap Rec clip to end on the next bar, or Stop to keep the whole bars played.'
         : s.rec === 'armed' ? 'Waiting: press Play (Space). ' + (c.cin ? c.cin + (c.cin > 1 ? ' bars' : ' bar') + ' of clicks, then the song starts and the recording with it.' : 'The song starts and the recording with it.')
+        : s.rec === 'wait' ? 'Waiting: the recording starts where the next section begins. Tap Rec clip to call it off.'
         : !s.song ? 'Clips are recorded into the song: Rec clip turns Song mode on. The clip length (Free, 1 to 16 bars) is in the Arranger.'
         : s.playing ? 'The song is playing: Rec clip punches in on the next bar.' : 'Rec clip, then Play. Recording again over a clip replaces that stretch; ⌘Z brings the old take back.';
       var ct = $('#cTape'); ct.textContent = s.rec === 'rec' ? 'Recording' : s.clips ? s.clips + (s.clips > 1 ? ' clips' : ' clip') + ' on tape' : 'No clips'; ct.className = 'chip ' + (s.rec === 'rec' ? 'rec' : s.clips ? '' : 'quiet');

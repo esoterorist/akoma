@@ -1407,7 +1407,7 @@ async function copyIdb(from, id) {
   }
   a.close(); b.close();
 }
-Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), DST, DstK, DST_SRC, dstMsg: id => dstMsg(id), dstMatch, dstChanged: (id, slow) => dstChanged(id, slow), insertDst: id => insertIns(id, 'dst'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, renderTake, RND, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
+Object.defineProperty(H, '_dbg', { value: () => ({ D, M, AU, auTouch, MOD, AUS, valN, modSync, knobParam, B, DK, FX, EQ, SAT, ADE, adeMsg: id => adeMsg(id), insertAde: id => insertIns(id, 'ade'), CMP, cmpMsg: id => cmpMsg(id), insertCmp: id => insertIns(id, 'cmp'), DST, DstK, DST_SRC, dstMsg: id => dstMsg(id), dstMatch, dstChanged: (id, slow) => dstChanged(id, slow), insertDst: id => insertIns(id, 'dst'), satMsg: id => satMsg(id), insertSat: id => insertIns(id, 'sat'), satMatch, syncEqs: () => syncEqs(), insertEq: id => insertEq(id), eqPath: id => eqPath(id), eqResp: (id, i, sr) => bandResp(st.eq[id], i, sr, new Float64Array(EQN)), fOf, eqChanged: (id, slow) => eqChanged(id, slow), canWire, EQN: () => EQN, rec, st, quickDuck, play, stop, setTempo, launch, setSync, addNode, removeNode, connect, openMachine, VIEW, sendFx, applyMix, removeWire: w => removeWire(w), sendWires: () => SW, LU, MT, MST_SRC, renderTake, RND, Gate, kw, luMeter, matchTarget, sendMst, setInsert: v => setInsert(v), recButton, FZ, freeze, unfreeze, refreeze, fzSig, clipRecMod, AIN, CLP, SONG, ainOpen, ainClose, ainMeasure, ainOffF, clipImport, clipRecButton, armToggle, setSong, ensureArr, ensureCtx, secL, openArr }) });
 
 if (window.AK_RENDER) H.realm = window.AK_RENDER.realm;   // this page is a render's hidden copy (render.js)
 H.linked = id => !!(D[id] && D[id].c.sync);
@@ -4242,10 +4242,9 @@ const grpPort = g => (g === 'fx:verb' ? FX.verb && FX.verb.wk : g === 'fx:dub' ?
 function auWant() {
   const out = new Map();
   if (!H.ctx || !H.playing || !SONG.run || !st.arr || !st.arr.lanes || !st.arr.lanes.length) return out;
-  const touched = new Set(Object.keys(AU.touch).map(groupOf));
   for (const l of st.arr.lanes) {
     const sp = AUS(l.k); if (!sp || !sp.on() || !laneHas(l.k)) continue;
-    const g = groupOf(l.k); if (AU.ovr.has(g) || touched.has(g)) continue;
+    const g = groupOf(l.k); if (AU.ovr.has(g) || AU.touch[l.k]) continue;   // the lane being written waits; the others of its node play on
     if (!out.has(g)) out.set(g, []); out.get(g).push(l.k);
   }
   return out;
@@ -4335,7 +4334,7 @@ function auStop() {
   AU.ovr.clear(); AU.dirty = true;
 }
 // the value a lane plays at the bar you hear (for its knob and its readout), or null when it isn't playing
-function auNow(k) { if (!AU.act.has(groupOf(k))) return null; const n = valN(k, heardPos()); return n == null ? null : AUS(k).den(n); }
+function auNow(k) { if (AU.touch[k] || !AU.act.has(groupOf(k))) return null; const n = valN(k, heardPos()); return n == null ? null : AUS(k).den(n); }
 
 /* ---------- automation lanes: writing them with a knob (Rec in the Arranger) ----------
    Touch: from the moment a knob moves until it is let go, its moves replace what the lane had there; the lane carries on
@@ -4369,7 +4368,8 @@ function auWrite(k, n, tap) {
     snap();
     if (!laneOf(k)) { st.arr.lanes.push({ k }); arrDirty = true; }
     AU.touch[k] = T = touchOpen(k, pt.k, x, n);
-    auRelease(groupOf(k));   // the knob is heard while it writes
+    const g = groupOf(k), a = AU.act.get(g), rest = a && a.keys && a.keys.filter(x => !AU.touch[x]);   // the knob is heard while it writes
+    if (rest && rest.length) { a.keys = rest; delete AU.val[k]; auReset(g); } else auRelease(g);
   } else if (T.sec !== pt.k) {   // the song moved on to another section mid-move: close this one, open the next at its start
     touchClose(T, secLen(T.sec));
     AU.touch[k] = T = touchOpen(k, pt.k, x, n);
@@ -4388,7 +4388,7 @@ function auUntouch(k) {
   clearTimeout(T.to);
   const pt = H.playing ? songPt(heardPos()) : null;
   touchClose(T, pt && pt.k === T.sec ? Math.round(pt.x * 8) / 8 : T.x);
-  delete AU.touch[k];
+  delete AU.touch[k]; auReset(groupOf(k));
   save(); arrDirty = true; render();
 }
 // a knob that has a lane moved by hand
@@ -4901,6 +4901,7 @@ async function loadTap() {
     M.tapZ = gainNode(0); M.tapZ.connect(ctx.destination);
     enc = new Worker(URL.createObjectURL(new Blob([ENC_SRC], { type: 'text/javascript' })));
     enc.onmessage = onEnc;
+    enc.onerror = e => { if (e.preventDefault) e.preventDefault(); console.warn('take encoder', e.message); if (rec.state !== 'idle') onEnc({ data: { c: 'fail', msg: e.message || 'the encoder stopped' } }); };   // never leave the recorder waiting for a take that can't come
     mkTap();
   } catch (e) { M.tap = M.rec = null; console.error(e); }
 }
