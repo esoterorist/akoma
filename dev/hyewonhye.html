@@ -2053,9 +2053,9 @@ class Seq{
    EXPORT: offline render → WAV, MIDI, ZIP
    ============================================================ */
 function patternSeconds(p,bpm,loops){ return p.len*60/bpm*BEATS[p.beat|0][1]*loops; }
-// the rack's swing for a file that starts on a bar line: what to add at time T, with g = one 16th (null: the pattern's own)
-function rackSw(g){ const s = rackOn() && RACK.swing ? RACK.swing() : 0; return s ? T=>{ const x = (T/g)%2, h = Math.round(x*2)/2; return Math.abs(x-h)>1e-3 ? 0 : (h<=1?h:2-h)*s*g; } : null; }
-async function renderPattern({pi, loops, sr, solo, tail, bpm}){
+// the rack's swing for a file that starts on a bar line: what to add at time T, with g = one 16th and T counted from `off` into the file (null: the pattern's own)
+function rackSw(g,off=0){ const s = rackOn() && RACK.swing ? RACK.swing() : 0; return s ? T=>{ const x = ((T+off)/g)%2, h = Math.round(x*2)/2; return Math.abs(x-h)>1e-3 ? 0 : (h<=1?h:2-h)*s*g; } : null; }
+async function renderPattern({pi, loops, sr, solo, tail, bpm, off}){
   const pats = S.patterns, p0 = pats[pi];
   const seconds = patternSeconds(p0,bpm,loops), tailS = tail ? 4 : 0;
   const ctx = new OfflineAudioContext(2, Math.ceil((seconds+tailS)*sr), sr);
@@ -2063,7 +2063,7 @@ async function renderPattern({pi, loops, sr, solo, tail, bpm}){
   const G = core ? new RemoteG(ctx,{fx:p0.fx, master:S.master, offline:true}) : buildGraph(ctx,{fx:p0.fx, master:S.master, live:false});
   G.bpm = bpm;
   const seq = new Seq(G,{
-    patterns:()=>pats, bpm:()=>bpm, perf:()=>({kill:[]}), sw:rackSw(15/bpm),
+    patterns:()=>pats, bpm:()=>bpm, perf:()=>({kill:[]}), sw:rackSw(15/bpm,off),
     kit:p=> S.kitLock ? curKit() : p.sounds,
     mute:i=> solo!=null ? (i!==solo && (i!==ACC || isMuted(i))) : isMuted(i)
   });
@@ -2075,11 +2075,11 @@ async function renderPattern({pi, loops, sr, solo, tail, bpm}){
 }
 async function renderSong({list, sr, solo, tail, bpmFor}){
   // each row rendered with its own FX, tails overlap-added into the next row
-  const pieces = []; let total = 0;
+  const pieces = []; let total = 0, n16 = 0;   // n16: 16ths so far, so the rack's swing runs on over the rows
   for(let k=0;k<list.length;k++){
     const r = list[k], bpm = bpmFor(r.p), len = patternSeconds(S.patterns[r.p],bpm,r.r);
-    const b = await renderPattern({pi:r.p, loops:r.r, sr, solo, tail:true, bpm});
-    pieces.push({b, at:total}); total += len;
+    const b = await renderPattern({pi:r.p, loops:r.r, sr, solo, tail:true, bpm, off:n16*15/bpm});
+    pieces.push({b, at:total}); total += len; n16 += len/(15/bpm);
   }
   const n = Math.ceil((total+(tail?4:0))*sr), ctx = new OfflineAudioContext(2,n,sr);
   for(const {b,at} of pieces){ const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(at); }
@@ -2117,7 +2117,7 @@ function midiFile(pi,loops,bpm,songList){
           if(isMuted(i)) continue;
           const tr = p.tracks[i], L = tr.len||p.len, st = tr.steps[(rep*p.len+n)%L];
           if(!st.on) continue;
-          const sw = rs ? Math.round(rs(rep*p.len*stepT+n*stepT)) : (n%2 && (p.beat|0)<2) ? Math.round((p.swing-50)/50*stepT) : 0;
+          const sw = rs ? Math.round(rs(tick0+n*stepT)) : (n%2 && (p.beat|0)<2) ? Math.round((p.swing-50)/50*stepT) : 0;
           const t = tick0+n*stepT+sw, vel = clamp(Math.round((st.vel==null?100:st.vel)*(aon?1.15:1)),1,127);
           const rolls = st.roll||1;
           for(let r=0;r<rolls;r++){

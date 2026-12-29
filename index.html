@@ -3706,7 +3706,8 @@ async function play(opt) {
   if (!opt && LNK.want()) { LNK.req(); return; }   // linked: both racks start together (Link decides when)
   H.playing = true; render();
   const gen = ++playGen, live = () => H.playing && gen === playGen;
-  for (const d of DL) d.late = d.loaded && !d.adapter ? gen : 0;   // still loading: these come in as soon as they can (lateJoin)
+  for (const d of DL) { d.late = d.loaded && !d.adapter ? gen : 0; d.lateSc = d.late ? SCN.go : null; }   // still loading: these come in as soon as they can (lateJoin), as the scene that started Play says
+  SCN.go = null;
     // a Stop (and a new Play) while this one waits cancels it
   // until bar 1 is placed, a provisional map puts it a little ahead: a launch, a scene or Rec pressed meanwhile queues onto
   // bar 1, and the click waits for it (the map from the last Stop would put them at "seconds since Stop")
@@ -3897,7 +3898,13 @@ const patLab = (inf, w) => (w === -2 ? 'On' : w < 0 ? '—' : inf && inf.label ?
 function lateJoin(d) {
   if (!H.playing || M.pre || !d.ready || !d.adapter || !d.c.sync || !st.nodes[d.id]) return;
   try { if (d.adapter.playing()) return; } catch (e) { return; }
-  if (!SONG.run) { if (d.late === playGen && d.c.arm && !arrOn()) queue(d, 'join'); return; }
+  if (!SONG.run) {
+    if (d.late !== playGen || arrOn()) return;
+    const sc = d.lateSc && scById(d.lateSc);   // a scene was launched while it loaded: do what that scene says
+    if (sc) { const w = wantOf(sc, d); d.c.arm = w !== -1; if (w !== -1) songSet(d, w, nextBarP(0.35)); save(); }
+    else if (d.c.arm) queue(d, 'join');
+    return;
+  }
   if (SONG.end) return;
   const now = H.ctx.currentTime, P = SONG.pend, first = P && H.map.timeAt(P.p) > now + 0.1;
   const s = st.arr.secs[secIx(P ? P.id : SONG.id)], p = first ? P.p : nextBarP(0.35);
@@ -7444,7 +7451,7 @@ function undo(redo) {
 }
 
 /* scenes outside song mode: launched on the next 1/2/4/8-bar line, like a session scene */
-const SCN = { cur: '', pend: null };
+const SCN = { cur: '', pend: null, go: null };
 const JAM = { on: false, log: [] };
 function launchScene(id) {
   const A = st.arr, sc = scById(id); if (!sc) return;
@@ -7456,13 +7463,15 @@ function launchScene(id) {
       const w = wantOf(sc, d); d.c.arm = w !== -1;
       if (w >= 0 && d.adapter.cue) try { d.adapter.cue(w, H.ctx.currentTime); } catch (e) { console.error(e); }
     }
-    SCN.cur = id; SCN.curP = 0; SCN.pend = null; JAM.log.length = 0; jamMark(id, 0); save(); if (H.playing) render(); else play(); return;
+    SCN.cur = id; SCN.curP = 0; SCN.pend = null; JAM.log.length = 0; jamMark(id, 0); save(); if (H.playing) { sceneLate(id); render(); } else { SCN.go = id; play(); } return;
   }
   const g = A.q * 16, p = Math.ceil(H.map.posAt(H.ctx.currentTime + LEAD) / g - 1e-9) * g;
   if (SCN.pend && SCN.pend.sent) { SCN.cur = SCN.pend.id; SCN.curP = SCN.pend.p; }   // already sent to the machines: it is what plays now
   SCN.pend = { id, p, sent: false };
   render();
 }
+// machines still loading when a scene is launched: lateJoin gives them their part of it
+function sceneLate(id) { for (const d of DL) if (d.loaded && !d.adapter) { d.late = playGen; d.lateSc = id; } }
 function scnTick(now) {
   const P = SCN.pend; if (!P) return;
   const t = H.map.timeAt(P.p);
@@ -7470,7 +7479,7 @@ function scnTick(now) {
     P.sent = true;
     const sc = scById(P.id);
     if (sc) for (const d of songMachines()) { const w = wantOf(sc, d); songSet(d, w, P.p); d.c.arm = w !== -1; }
-    jamMark(P.id, P.p); save();
+    sceneLate(P.id); jamMark(P.id, P.p); save();
   }
   if (P.sent && now >= t) { SCN.cur = P.id; SCN.curP = P.p; SCN.pend = null; render(); }
 }
