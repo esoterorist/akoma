@@ -23,6 +23,12 @@ const EACH = {
   matemasie: `(k => { const a = k && KAT[k]; window.__p0 = window.__p0 || clone(P()); const p = S.sounds[S.snd] = clone(__p0);
     if (a) { if (a[0] === 'E') p.eng = a[2]; else p.fx = a[0] ? a[2] : 0; if (k === 'gld') { p.mode = 2; p.gld = 0.5; } if (/^l[rdts]$/.test(k)) { p.lw = 1; p.ld = 1; p.lt = 1; p.ls = k === 'lr' ? 0 : p.ls; } if (k === 'lw') { p.ld = 1; p.lt = 0; p.ls = 0; } } sendP(); })`,
   mframadan: `(k => { window.__s0 = window.__s0 ?? S.sel; selectCloud(k && k[0] !== 'g' ? +k[0] - 1 : __s0); })`,   // notes in play the selected cloud
+  // a plain sound with both oscillators up, phases locked to the note, and whatever stage or matrix cell the knob needs switched on
+  wawaaba: `(k => { window.__s0 = window.__s0 || clone(cur()); const s = S.S[S.snd] = clone(__s0); if (k) { const P = Object.assign(s.P, P0, { l2: 0.6, es: 0.7, ed: 0.5, er: 0.5, um: 1, fy1: 2, cu1: 0.6, vA: 0.5, lvl: 0.4 }), o = k.slice(-1), on = (a, d, v) => { s.M[mi(SRC.indexOf(a), DST.indexOf(d))] = v; };
+    s.T = ['reese', 'basic']; s.M = s.M.map(() => 0); P.po1 = 0.5; P.po2 = 0.7; if (/^w[ab]/.test(k)) P['wt' + o] = 4, P['wa' + o] = 0.5, P['wb' + o] = 0; if (/^s[ab]/.test(k)) P['st' + o] = 3, P['sa' + o] = 0.4; if (/^mr/.test(k)) P['mm' + o] = 1, P['po' + o] = 0;
+    if (/^(re|dr|ky|en|cu)2/.test(k)) P.fy2 = 8, P.cu2 = 0.5; if (/^dr1|^sh/.test(k)) P['fy' + o] = k[0] === 'd' ? 8 : 7, P['cu' + o] = 0.55; if (/^en/.test(k)) P.gd = 0.8; if (/^u/.test(k)) P.uc = 5, P.ua = 0.5; if (k === 'ts') P.ls = 0.8; if (k === 'cn') P.ln = 0.8, P.l1 = P.l2 = 0;
+    if (/^g[adsr012]c?$|^g[adr]c$/.test(k)) on('env2', 'cu1', -0.5), P.ga = 0.5, P.gd = 0.5, P.gs = 0.4, P.g2 = 0.5, P.cu1 = 0.8; if (k === 'dl') on('drawn', 'cu1', -0.5), P.cu1 = 0.8, P.dy = 0; if (/^l[rhof][12]$/.test(k)) on('lfo' + o, 'cu1', 0.4), P['lt' + o] = 1, P['lw' + o] = 1, P['lr' + o] = 0.6;
+    if (/^k[1-4]$/.test(k)) on(k, 'cu1', -0.5); if (/^x/.test(k)) P['x' + o] = k[1] === 'a' && o === '1' ? 5 : 8; if (/^G/.test(k)) P.dly = P.rev = 0.8; } renderSound(); sendSnd(); })`,
   // no note of its own to speak of: its voice drones into the slot the knob belongs to, with a program held in it
   sesawosuban: `(k => { window.__w0 = window.__w0 || JSON.stringify([S.V, S.slots, S.rel]); const [V, sl, rel] = JSON.parse(__w0); S.V = V; S.slots = sl; S.rel = rel; const i = k && k[1] === '.' ? 'ABC'.indexOf(k[0]) : -1;
     if (k) { S.slots.forEach((s, j) => { s.prog = j === i ? 0 : -1; s.hold = j === i && !k.endsWith('hold'); s.x = 0.2; s.y = 0.5; }); if (i >= 0) Object.assign(V, { drone: 1, dL: 0, res: 0.2, l1d: 0, l2d: 0 }); else Object.assign(V, { aDiv: 0, bDiv: 0, l1d: 0.3, l2d: 0.3 }); }
@@ -35,7 +41,7 @@ const EACH = {
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 let bad = 0;
-const ids0 = ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','denkyem'];
+const ids0 = ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','denkyem','wawaaba'];
 for (const m of only || ids0) {
   const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage(), errs = [];
   page.on('pageerror', e => errs.push(e.message)); page.on('console', x => { if (x.type() === 'error' && !/404/.test(x.text())) errs.push(x.text().slice(0, 200)); });
