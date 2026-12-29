@@ -7256,10 +7256,15 @@ async function replaceSession(snap) {
     } else put(LS, JSON.stringify({ buf }));
   } catch (e) { console.error(e); fails++; }
   if (fails) try { sessionStorage.setItem('akoma.sessFail', String(fails)); } catch (e) {}
-  location.reload();
+  leaving = true; location.reload();   // the menu has already warned about takes
 }
 // Takes live in this page's memory only: opening another session reloads the page and they go with it
 const lostTakes = () => rec.takes.filter(t => !t.saved);
+// closing or reloading the tab: the browser asks first while a take is not downloaded, or while something records
+let leaving = false;
+addEventListener('beforeunload', e => {
+  if (!leaving && (lostTakes().length || rec.state === 'rec' || rec.state === 'ending' || RND.f || (CLP.rec && CLP.rec.state === 'rec'))) { e.preventDefault(); e.returnValue = ''; }
+});
 function takesWarn(again) {
   const l = lostTakes(), on = rec.state === 'rec' || rec.state === 'ending' || !!RND.f;
   if (!l.length && !on) return [];
