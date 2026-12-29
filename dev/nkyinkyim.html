@@ -497,7 +497,7 @@ class Engine{
     if(q.rep)ec=q.repE-q.rep+pmod(q.lc-q.repS,q.rep);
     else if(q.half){const k=q.lc-q.halfS;if(k&1)hold=true;ec=q.halfE+(k>>1)}
     ec-=q.base;
-    const swOff=this.rsw&&q.rkS?((q.tot>>1)&1)*this.rsw*2*t32:((q.tot>>1)&1)?(clamp(I.swing,50,75)-50)/50*2*t32:0;
+    const swOff=this.rsw?((q.tot>>1)&1)*this.rsw*2*t32:((q.tot>>1)&1)?(clamp(I.swing,50,75)-50)/50*2*t32:0;
     const idx=[-1,-1,-1,-1,-1,-1];let mask=0;
     for(let i=0;i<NT;i++){const tr=i<NL?I.layers[i]:i===4?I.floor.k:I.floor.h;if(!tr)continue;const div=DIVS[clamp(tr.spd|0,0,3)];if(pmod(ec,div)!==0)continue;
       const Ln=clamp(tr.L|0,1,MAXS);let si=pmod(Math.floor(ec/div),Ln);if(q.rev)si=Ln-1-si;idx[i]=si;
@@ -1042,7 +1042,9 @@ function fixState(){const d=defState();for(const k in d)if(S[k]==null)S[k]=d[k];
   if(S.I){const e=fixEntry({code:S.code,I:S.I});S.code=e.code;S.I=e.I}
   {const cur=Array.isArray(S.hist)?S.hist[S.hpos]:null,H=(Array.isArray(S.hist)?S.hist:[]).map(e=>[e,fixEntry(e)]).filter(x=>x[1]);S.hist=H.map(x=>x[1]);const k=H.findIndex(x=>x[0]===cur);S.hpos=k>=0?k:S.hist.length-1}
   S.style=clamp(S.style|0,0,STYLES.length-1);
-  if(!S.code||!S.I){const o={st:0,ch:25,lock:[0,0,0,0],seed:START_SEED};S.code=rollCode(null,o);S.I=genIdea(S.code);S.hist=[{code:clone(S.code),I:S.I,t:'seed'}];S.hpos=0;S.tag='seed'}rackFix(S.I)}
+  if(!S.code||!S.I){const o={st:0,ch:25,lock:[0,0,0,0],seed:START_SEED};S.code=rollCode(null,o);S.I=genIdea(S.code);S.hist=[{code:clone(S.code),I:S.I,t:'seed'}];S.hpos=0;S.tag='seed'}rackFix(S.I);
+  // saved as two copies: the current history entry and the live idea are one object again, so Back / Fwd keeps edits
+  if(S.hist[S.hpos])S.hist[S.hpos].I=S.I}
 function save(){clearTimeout(save.t);save.t=setTimeout(()=>{save.t=0;try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},400)}addEventListener('pagehide',()=>{if(save.t){clearTimeout(save.t);save.t=0;try{S.hist=S.hist.slice(-24);S.hpos=Math.min(S.hpos,S.hist.length-1);localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 function load(){try{const j=JSON.parse(localStorage.getItem(LS)||'null');if(j&&j.I&&j.code){S=j;fixState();return}}catch(e){}S=defState();fixState()}
 const scName=I=>SCALES[I.sc][0];
@@ -1401,6 +1403,8 @@ const tick0=()=>new Promise(r=>setTimeout(r,0));
 async function renderOff({gains,dry,bars,tail,sr,onp,ev}){
   const e=new Engine(sr,{dry});e.msg({t:'idea',I:clone(S.I)});e.msg({t:'G',G:Object.assign({},S.G,{djf:0})});e.msg({t:'mix',g:gains});
   const f16=sr*60/S.I.bpm/4,len16=bars*16,total=Math.round(len16*f16);
+  // as playback has it now: the rack swing and the section's key map
+  e.msg({t:'rsw',v:A.rsw||0});if(window.RKM)e.msg({t:'km',tab:RKM.tab});
   if(ev)e.ev=[];e.msg({t:'play',at:0});
   const B=1024,bL=new Float32Array(B),bR=new Float32Array(B);let t0=performance.now();
   const run=async(frames,sink)=>{let done=0;while(done<frames){const n=Math.min(B,frames-done);e.process(bL,bR,n);if(sink)sink(n,done);done+=n;
@@ -1549,8 +1553,8 @@ if(window.RACK){
     // the rack's Arranger: its "patterns" are the 16 kept slots
     patterns:()=>({n:16,cur:S.bankCur,label:i=>String(i+1).padStart(2,'0'),used:Array.from({length:16},(_,i)=>!!S.bank[i]),needUsed:true}),
     cue(i,t){const b=S.bank[i];if(!b||!b.code||!b.I)return;
-      S.hist=S.hist.slice(0,S.hpos+1);S.hist.push({code:clone(b.code),I:clone(b.I),t:'slot'});if(S.hist.length>24)S.hist.shift();S.hpos=S.hist.length-1;
-      S.code=clone(b.code);S.I=rackFix(clone(b.I));S.tag='slot';S.bankCur=i;
+      S.hist=S.hist.slice(0,S.hpos+1);const I=rackFix(clone(b.I));S.hist.push({code:clone(b.code),I,t:'slot'});if(S.hist.length>24)S.hist.shift();S.hpos=S.hist.length-1;
+      S.code=clone(b.code);S.I=I;S.tag='slot';S.bankCur=i;
       if(A.ctx){if(A.playing&&t!=null)send({t:'idea',I:S.I,atT:t});else send({t:'idea',I:S.I,at:0})}
       A.pend=false;renderIdea();renderRoll();renderBank();save()},
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on

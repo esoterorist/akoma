@@ -530,15 +530,15 @@ function HWD_ENGINE(){
         if(P.gate!=='clock')one=false;if(P.gate!=='seq'&&(sqAct||hold))seqKill(E.frame);derive();regate(false);break}
       case'au':if(au)au.put(m.L,E.frame,sr);break;   // the engine counts in the context's own frames
       /* while the sequencer plays, notes in (keys, rack wires) transpose it from the root, latched, 303 style */
-      case'nin':if(P.gate==='seq'&&run&&Q){if(m.k==='on')trn=clamp((m.n|0)-Q.root,-36,36);break}push({f:m.at!=null?F(m.at):0,k:m.k,n:m.n|0,v:m.v||100});break;
-      case'key':if(P.gate==='seq'&&run&&Q){if(m.k==='on')trn=clamp((m.n|0)-Q.root,-36,36);break}push({f:0,k:m.k,n:m.n|0,v:m.v||100,src:1});break;
+      case'nin':if(P.gate==='seq'&&run&&Q&&m.k==='on'){trn=clamp((m.n|0)-Q.root,-36,36);break}/* a note-off always goes through: the key may have gone down before Play */push({f:m.at!=null?F(m.at):0,k:m.k,n:m.n|0,v:m.v||100});break;
+      case'key':if(P.gate==='seq'&&run&&Q&&m.k==='on'){trn=clamp((m.n|0)-Q.root,-36,36);break}push({f:0,k:m.k,n:m.n|0,v:m.v||100,src:1});break;
       case'sq':{const c=Q?Q.cur:null;Q=m.Q;if(c!=null&&run&&m.keep)Q.cur=c;break}
       case'cue':if(!Q)break;if(!run){Q.cur=clamp(m.i|0,0,Q.pats.length-1);cue=null}else cue={i:m.i|0,f:m.at!=null?F(m.at):null};break;
       case'tr':trn=clamp(m.v|0,-36,36);break;
       case'km':kmQ.push({f:m.at!=null?F(m.at):0,tab:m.tab||null});break;
       case'nout':nout=!!m.on;break;
       case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat,s:m.s,o:m.o});break;
-      case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
+      case'stop':if(m.at==null)for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='play')evq.splice(i,1);/* a stop now cancels a start still waiting for its bar */push({f:m.at!=null?F(m.at):0,k:'stop'});break;
       case'rsw':rsw=clamp(+m.v||0,0,.5);break;
       case'rk':applyRk(m);break;
       case'bpm':if(!rk)spf=sr*60/m.v/4;break;
@@ -930,7 +930,7 @@ function buildSeq(){
   seg($('#segDir'),[['fwd','→','Forward'],['rev','←','Backward'],['pp','↔','Ping-pong'],['rnd','?','Random (the same random order every loop)']],()=>pat().dir,v=>{sqUndoPush();pat().dir=v;sqChanged()});
   const len=d=>e=>{sqUndoPush();const p=pat();p.len=clamp(p.len+d*(e.shiftKey?4:1),1,64);U.page=Math.min(U.page,Math.ceil(p.len/16)-1);sqChanged()};
   $('#lenDn').onclick=len(-1);$('#lenUp').onclick=len(1);
-  $('#bTr').onclick=()=>send({t:'tr',v:0});
+  $('#bTr').onclick=()=>{send({t:'tr',v:0});U.tr=0;renderSeq()};/* an idle engine reports nothing back */
   /* grid */
   const g=$('#grid');gridEls={hd:[],nc:[],rows:{}};
   g.append(h('div',{class:'rl'},''));for(let c=0;c<16;c++){const e=h('div',{class:'hd'});gridEls.hd.push(e);g.append(e)}
@@ -1058,10 +1058,10 @@ function buildDice(){const q=S.sq;
   fd($('#fChaos'),'Chaos',()=>q.chaos,v=>{q.chaos=v;saveSoon()},v=>v<.02?'tidy':pct(v),{nc:1,dbl:.15,title:'More rests, extra notes, chance, ratchets and stranger sounds'});
   $('#bDie').onclick=()=>roll();
   $('#dPrev').onclick=()=>histGo(-1);$('#dNext').onclick=()=>histGo(1);
-  $('#dFill').onclick=()=>{sqUndoPush();const p=pat(),r=rng(Math.random()*4294967296),sty=STY[q.style==='any'?'synthwave':q.style]||STY.synthwave;
+  $('#dFill').onclick=()=>{histMark();sqUndoPush();const p=pat(),r=rng(Math.random()*4294967296),sty=STY[q.style==='any'?'synthwave':q.style]||STY.synthwave;
     if(p.len<32&&p.len===16){for(let i=0;i<16;i++)p.st[16+i]=JSON.parse(JSON.stringify(p.st[i]));p.len=32}
     fill(p,r,q.chaos);histPush('Fill');sqChanged()};
-  $('#dNudge').onclick=()=>{sqUndoPush();const p=pat(),r=Math.random,iv=ivs();
+  $('#dNudge').onclick=()=>{histMark();sqUndoPush();const p=pat(),r=Math.random,iv=ivs();
     for(let i=0;i<p.len;i++){const s=p.st[i];if(r()<.12&&s.on&&!s.t)s.n=stepScale(s.n,r()<.5?-1:1);if(r()<.08)s.a=s.a?0:1;if(r()<.05&&i%4)s.on=s.on?0:1}
     remember();mutate(.06);S.name='';histPush('Nudge');syncAll();changed(true);sqChanged()};
   dieFace(5)}
@@ -1071,14 +1071,18 @@ function renderDice(){const q=S.sq;document.querySelectorAll('#styles .btn').for
 function fill(p,r,c){const L=p.len,d=k=>degS(k),k0=L-4;
   const runs=pick(r,[[0,d(2),d(4),12],[12,d(6),d(4),d(2)],[0,12,0,12],[d(4)-12,d(5)-12,d(6)-12,0],[0,0,12,12]]),rat=r()<.35+c*.3;
   for(let j=0;j<4;j++)p.st[k0+j]=Object.assign(E0(),{on:1,n:runs[j],a:j===0||j===3?1:0,r:rat&&j===2?2:1})}
-function snap(){return{P:JSON.parse(JSON.stringify(P)),name:S.name,pat:JSON.parse(JSON.stringify(pat())),root:S.sq.root,scale:S.sq.scale}}
+function snap(){return{cur:S.sq.cur,P:JSON.parse(JSON.stringify(P)),name:S.name,pat:JSON.parse(JSON.stringify(pat())),root:S.sq.root,scale:S.sq.scale}}
 function histPush(lab){U.dh=U.dh.slice(0,U.di+1);U.dh.push(Object.assign(snap(),{lab}));if(U.dh.length>40)U.dh.shift();U.di=U.dh.length-1;U.dLast=lab;renderDice()}
+/* the history runs across patterns: after switching, what this one was before the dice gets its own entry */
+function histMark(){if(U.dh.length&&U.dh[U.di].cur!==S.sq.cur)histPush('before')}
 function histGo(d){const i=U.di+d;if(i<0||i>=U.dh.length)return;U.di=i;const o=U.dh[i];
-  const k={};for(const x of KEEP)k[x]=P[x];Object.assign(P,o.P,k);S.name=o.name;S.sq.pats[S.sq.cur]=fixSeq({pats:[o.pat]}).pats[0];S.sq.root=o.root;S.sq.scale=o.scale;U.dLast=o.lab;
+  /* an entry goes back to the pattern it was made from (shown first; while playing, from the next bar) */
+  if(o.cur!==S.sq.cur)pickPat(o.cur);if(o.cur===S.sq.cur)sqUndoPush();
+  const k={};for(const x of KEEP)k[x]=P[x];Object.assign(P,o.P,k);S.name=o.name;S.sq.pats[o.cur]=fixSeq({pats:[o.pat]}).pats[0];S.sq.root=o.root;S.sq.scale=o.scale;U.dLast=o.lab;
   syncAll();changed(true);sqChanged()}
 function roll(){const q=S.sq,R=q.roll,c=q.chaos,r=rng(Math.random()*4294967296);
   const b=$('#bDie');b.classList.remove('roll');void b.offsetWidth;b.classList.add('roll');let k=0;const spin=setInterval(()=>{dieFace(1+Math.floor(Math.random()*6));if(++k>5)clearInterval(spin)},60);
-  if(!U.dh.length)histPush('before');
+  if(!U.dh.length)histPush('before');histMark();
   const sk=q.style==='any'?pick(r,Object.keys(STY).filter(x=>x!=='any')):q.style,sty=STY[sk];
   const parts=[];
   if(R.not){q.scale=pick(r,sty.sc);q.root=pick(r,sty.roots)}
@@ -1274,11 +1278,11 @@ if(window.RACK){
     key:()=>({root:((S.sq.root%12)+12)%12,ivs:SCALES[S.sq.scale]||SCALES.Minor}),
     keyMap(tab,t){send({t:'km',tab,at:t})},
     patterns:()=>({n:16,cur:S.sq.cur,label:i=>String(i+1),used:S.sq.pats.map(p=>!isEmpty(p))}),
-    cue(i,t){i=clamp(i|0,0,15);if(!U.playing){S.sq.cur=i;U.page=0;send({t:'cue',i});syncAll();renderSeq();saveSoon();return}send({t:'cue',i,at:t})},
+    cue(i,t){i=clamp(i|0,0,15);if(!U.playing){if(i!==S.sq.cur)U.sqU=[];S.sq.cur=i;U.page=0;send({t:'cue',i});syncAll();renderSeq();saveSoon();return}send({t:'cue',i,at:t})},
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
     /* since: how many 16ths this pattern has already been running at the start (the song started in the middle of it), so it stands where it does when the song plays from the top. at: the 16th the song itself is on, which the chords follow */
-    async start(t0,p,pat,since,at){if(!await ensureAudio())return;if(pat!=null){S.sq.cur=clamp(pat|0,0,15);U.page=0;syncAll()}
+    async start(t0,p,pat,since,at){if(!await ensureAudio())return;if(pat!=null){const i=clamp(pat|0,0,15);if(i!==S.sq.cur)U.sqU=[];S.sq.cur=i;U.page=0;syncAll()}
       clearTimeout(U.stopT);send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',p:p||0,s:since,o:at,pat:S.sq.cur,at:t0},rkMsg(t0)));U.playing=true;U.follow=true;renderPlay();render()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});clearTimeout(U.stopT);U.stopT=setTimeout(()=>{U.playing=false;renderPlay()},Math.max(0,(at-A.ctx.currentTime)*1000));return}
       send({t:'stop'});U.playing=false;U.sqI=-1;U.cue=null;renderPlay();renderSeq()}

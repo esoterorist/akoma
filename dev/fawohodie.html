@@ -365,9 +365,9 @@ class Eng{
       case'p':this.F[m.f][m.k]=m.v;if(this.au&&m.f===this.cur)this.au.own(m.k,m.v);this.fDirty=true;this.dirty=true;break;
       case'F':this.F[m.f]=Object.assign({},P0,m.P);if(this.au)this.au.reload(k=>k[1]!=='.');this.fDirty=true;this.dirty=true;break;
       case'G':{if(!(this.au&&this.au.own('G.'+m.k,m.v)))this.G[m.k]=m.v;if(m.k==='nv')this.setNV(m.v);if(m.k==='arp'&&!m.v){this.held=[];this.srcOff(4)}break}
-      case'pat':S.pats[m.i]=m.p;break;
+      case'pat':{const o=S.pats[m.i];S.pats[m.i]=m.p;/* the playing pattern's last lock was taken out (Clear): no later step would ever let it go */if(m.i===q.cur&&this.lkOn&&o&&o.st.some(s=>s.k)&&!m.p.st.some(s=>s.k)){this.lkOn=false;this.setLk(null)}break}
       case'bpm':S.bpm=m.v;if(!q.playing){q.stepLen=this.sr*60/S.bpm/4;q.aLen=q.stepLen}break;
-      case'face':this.goFace(m.i,!!m.now);break;
+      case'face':this.tf=null;/* a face picked by hand: Tumble goes on from it */this.goFace(m.i,!!m.now);break;
       case'play':this.play(m.pat);q.stopF=null;if(m.at!=null){if(this.cf!=null)this.startAt(m);else this.pend=m}break;
       case'stop':if(m.at!=null&&this.cf!=null&&q.playing)q.stopF=m.at*this.sr-this.cf;else this.stop();break;
       case'rsw':this.rsw=clamp(+m.v||0,0,.5);break;/* rack swing: 0 = the pattern's own */
@@ -384,7 +384,7 @@ class Eng{
   koff(n){this.held=this.held.filter(h=>h.n!==n);this.noteOff(1e9+n)}
   /* ---------- transport + sequencer ---------- */
   play(pat){const q=this.q;if(pat!=null)q.cur=clamp(pat|0,0,NPAT-1);this.srcOff(1);this.srcOff(4);
-    this.lkOn=false;this.setLk(null);q.playing=true;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.tdir=1;q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);
+    this.tf=null;this.lkOn=false;this.setLk(null);q.playing=true;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.tdir=1;q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);
     this.emit({t:'patsw',i:q.cur})}
   /* start on the rack's bar: if the audio thread only woke after that moment, join on the grid a few steps in instead of starting late */
   startAt(m){const q=this.q;q.nextTick=m.at*this.sr-this.cf;
@@ -742,7 +742,7 @@ function buildSeq(){const pr=$('#pats');for(let i=0;i<NPAT;i++)pr.append(h('butt
   $('#bPRoll').onclick=()=>{ensureAudio();S.pats[S.cur]=rollPattern(S.pd);U.sel=0;U.page=0;sendPat();renderSeq();ro(S.pd.style.toUpperCase()+' · '+NN[S.pd.root]+' '+S.pd.scale.toUpperCase())}}
 function selPat(i){if(U.playing){U.queued=i===S.cur?-1:i;send({t:'cur',i});renderPats()}else{S.cur=i;U.sel=0;U.page=0;send({t:'cur',i});renderSeq();saveSoon()}}
 function renderPats(){[...$('#pats').children].forEach((b,i)=>{b.setAttribute('aria-pressed',i===S.cur);b.classList.toggle('q',i===U.queued)})}
-function renderSeq(){renderPats();const p=P(),pg=Math.ceil(p.len/16);if(U.page>=pg)U.page=pg-1;
+function renderSeq(){renderPats();const p=P(),pg=Math.ceil(p.len/16);if(U.page>=pg)U.page=pg-1;if(U.sel>=p.len)U.sel=0;
   [...$('#plen').children].forEach((b,i)=>b.setAttribute('aria-pressed',p.len===[16,32,64][i]));$('#swing').value=p.sw;
   const pr=$('#pages');pr.replaceChildren(...Array.from({length:pg},(_,i)=>h('button',{class:'btn sm sq','aria-pressed':i===U.page,onclick:()=>{U.page=i;U.sel=i*16+(U.sel&15);renderSeq()}},i+1)));
   const tail=new Set();for(let i=0;i<p.len;i++){const s=p.st[i];if(s.n.length)for(let k=1;k<s.l;k++)tail.add((i+k)%p.len)}

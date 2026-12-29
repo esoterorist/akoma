@@ -237,7 +237,7 @@ class Core{
     this.bend=0; this.bS=0; this.mod=0; this.mS=0;
     this.EL=Math.ceil(sr*1.4); this.eb=new Float32Array(this.EL); this.ew=0; this.elp=0; this.edS=sr*0.3;
     this.dx=0; this.dy=0; this.kick=false; this.rk=null; this.cf=0; this.now=0; this.capAt=null;
-    this.cap=null; this.capArm=0; this.capI=0; this.capLen=0; this.capBars=0; this.capBpm=0; this.capB=-1;
+    this.cap=null; this.capArm=0; this.capI=0; this.capLen=0; this.capBars=0; this.capBpm=0; this.capB=-1; this.tc=null; this.isTail=false;
     this.nout=false; this.nq=[]; this.anx=null;   // note wires: announce notes out; incoming notes (absolute frames)
     this.pats=[{s:[],a:[],l:[]}]; this.pc=0; this.cue=null; this.fl=this.pats[0]; this.tf=Infinity;   // patterns: s notes, a accents, l slides; fl = the one playing
     this.slide=false; this.acT=0; this.acS=0;     // the last step slides into the next one; accent wanted / smoothed
@@ -267,9 +267,11 @@ class Core{
         const bp=d.bpm||Math.round(40+(this.p?this.p.rate:.38)*260);
         this.capLen=Math.round(d.bars*16*this.sr*15/bp); this.capBars=d.bars; this.capBpm=bp;
         this.cap=new Float32Array(this.capLen+(d.tail?Math.round(this.sr*2):0));
-        if(d.at!=null){ this.capAt=d.at; this.capArm=3; } else if(this.mode){ this.kick=true; this.si=-1; this.ai=-1; this.capStart(); } else this.capArm=1;
+        this.capAt=null; this.tc=null;
+        if(d.at!=null){ this.capAt=d.at; this.capArm=3; } else if(this.mode&&this.rk){ this.si=-1; this.ai=-1; this.capArm=4;   // the rack's grid runs on while it is stopped: start on its next step (part() finds it)
+        } else if(this.mode){ this.kick=true; this.si=-1; this.ai=-1; this.capStart(); } else this.capArm=1;
         break; }
-      case 'reccancel': this.cap=null; this.capArm=0; this.capAt=null; break;
+      case 'reccancel': this.cap=null; this.capArm=0; this.capAt=null; this.tc=null; break;
       case 'panic': this.held=[]; this.latched=[]; this.nq=[]; this.xn.clear(); if(this.gate) this.gateOff(); break;
       /* note wires: nout = tell the rack each arp / sequencer note one step before it sounds; nin = a note from another
          machine at an absolute frame, played as if its key were pressed (plays, feeds the arp, transposes the sequence) */
@@ -308,6 +310,20 @@ class Core{
     n=Math.max(0,Math.min(127,Math.round(n+[-12,0,12,24][at('range')]+[-12,0,12][at('trans')])));
     this.emit({t:'nout',k:'on',n,v,f:F}); this.emit({t:'nout',k:'off',n,v:0,f:F+len}); }
   capStart(){ this.capArm=2; this.capI=0; this.capB=-1; this.eb.fill(0); this.elp=0; if(this.emit) this.emit({t:'rs'}); }
+  /* The 2 s after the take's last bar are its tails: a copy of the voice plays them, note let go and nothing sequencing,
+     so the next pass is not layered over bar 1. It runs a few blocks at a time beside the live sound. */
+  tailFork(){
+    const c=Object.assign(Object.create(Core.prototype),this);
+    Object.assign(c,{p:Object.assign({},this.p),sm:this.sm.slice(),eb:this.eb.slice(),au:null,mode:0,rk:null,held:[],latched:[],nq:[],kmQ:[],xn:new Set(),nout:false,cue:null,isTail:true,tc:null,
+      emit:m=>{ if(m.t==='rd'&&this.emit) this.emit(m); }});
+    if(c.gate) c.gateOff();
+    this.tc=c; this.cap=null; this.capArm=0;
+  }
+  tailRun(n){
+    const c=this.tc; if(!this.tsc||this.tsc.length<n) this.tsc=new Float32Array(n);
+    for(let k=0;k<2&&c.cap;k++) c.part(this.tsc,0,Math.min(n,c.cap.length-c.capI));
+    if(!c.cap) this.tc=null;
+  }
   play(n,legato){
     const p=this.p, m=this.mode!==2&&this.xn.has(n)?n:this.kmap(n,this.now); this.note=n; this.target=m; this.acT=0;
     if(this.fresh||p.porta===0||(p.porta===2&&!legato)) this.cur=m;
@@ -376,9 +392,12 @@ class Core{
     // rack automation: in pieces of 16 frames, cut where a note starts, so the knobs move smoothly and each note gets the values of its own frame
     if(au&&au.m.size) for(let a=0,b;a<n;a=b){ b=Math.min(n,a+16); let e=this.mode&&rk&&rk.go!=null?Math.ceil(rk.go)-this.cf:n; if(e>a&&e<b) b=e; e=nq.length?Math.ceil(nq[0].f)-this.cf:n; if(e>a&&e<b) b=e; au.tick(this.cf+a); this.part(L,a,b); }
     else this.part(L,0,n);
+    if(this.tc) this.tailRun(n);
     if(R!==L) R.set(L);
   }
   part(L,from,to){
+    const left=this.capArm===2&&!this.isTail&&this.cap&&this.cap.length>this.capLen?this.capLen-this.capI:0;   // cut the block at the take's last frame
+    if(left>0&&left<to-from){ this.part(L,from,from+left); this.part(L,from+left,to); return; }
     const p=this.p;
     const sr=this.sr, sm=this.sm;
     const sat=x=>{ if(x>3) return 1; if(x<-3) return -1; const x2=x*x; return x*(27+x2)/(27+9*x2); };
@@ -405,6 +424,7 @@ class Core{
     let env=this.env,vg=this.vg,bS=this.bS,mS=this.mS,s1=this.s1,s2=this.s2,s3=this.s3,s4=this.s4;
     const cfr=this.cf, h=cfr+from, rk=this.rk;
     if(rk){ if(rk.gF==null){ let k=Math.max(0,Math.ceil((h-rk.f)/rk.gS)); if(k&&((rk.n0+k-1)&1)&&this.lastN===rk.n0+k-2&&rk.f+(k-1+this.swg)*rk.gS>=h) k--; /* a new tempo map between a grid line and its swung step must not drop the step */ rk.gF=rk.f+k*rk.gS; rk.n=rk.n0+k; this.rkGo(); } else if(rk.go<h-1){ /* take tempo segments that began while nothing ticked (not ARP, or asleep) before catching up, or the grid lands in the past and ticks every sample */ while(rk.q.length&&rk.q[0].f<=h){ const x=rk.q.shift(); rk.gS=x.s; rk.gF=x.f; rk.n=x.n; } if(rk.gF<h-1){ const k=Math.ceil((h-rk.gF)/rk.gS); rk.gF+=k*rk.gS; rk.n+=k; } this.rkGo(); } }
+    if(this.capArm===4){ if(rk){ this.capAt=Math.ceil(rk.go); this.capArm=3; } else { this.kick=true; this.capStart(); } }
     if(this.capAt!=null&&this.capAt<cfr+to&&this.cap){ const at=this.capAt; this.capAt=null; this.capStart(); this.capI=Math.round(h-at); }
     const rec=this.capArm===2, cap=this.cap, capT=cap?cap.length:0; let capI=this.capI;
     const eb=this.eb, EL=this.EL; let ew=this.ew,elp=this.elp,edS=this.edS,dx=this.dx,dy=this.dy;
@@ -482,9 +502,10 @@ class Core{
     this.ew=ew;this.elp=elp;this.edS=edS;this.dx=dx;this.dy=dy;
     if(rec){
       this.capI=capI;
-      const b=Math.min(this.capBars,Math.floor(capI/(this.capLen/this.capBars)));
+      const b=Math.max(0,Math.min(this.capBars,Math.floor(capI/(this.capLen/this.capBars))));
       if(b!==this.capB){ this.capB=b; if(this.emit) this.emit({t:'rp',b,n:this.capBars}); }
       if(capI>=capT){ const m={t:'rd',data:cap,len:this.capLen,sr,bars:this.capBars,bpm:this.capBpm}; this.cap=null; this.capArm=0; if(this.emit) this.emit(m); }
+      else if(!this.isTail&&capI>=this.capLen) this.tailFork();
     }
   }
 }
@@ -1179,6 +1200,7 @@ if(window.RACK){
     autoShow(k,n){ if(n==null) delete AS[k]; else AS[k]=KT[k].to?KT[k].to(n):n; vis(k); if(k==='lfoFast') vis('lfoRate'); },
     prepare(){ wake(); return new Promise(r=>{ let n=0; const go=()=>{ if(ready||n++>80){ rkSync(); r(); } else setTimeout(go,40); }; go(); }); },
     playing:()=>P.mode===2&&ui.play,
+    busy:()=>bx.state>0,   // the rack keeps this page awake until the recording is done, also on silence
     getTempo:()=>Math.round(40+P.rate*260),
     tempo(v){ const b=Math.max(40,Math.min(300,v)); if(Math.round(40+P.rate*260)!==Math.round(b)){ P.rate=(b-40)/260; send({t:'p',k:'rate',v:P.rate}); vis('rate'); save(); } info(); rkSync(); },
     unlink(){ if(ready) send({t:'rk',off:1}); },

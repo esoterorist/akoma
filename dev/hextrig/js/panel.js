@@ -543,7 +543,7 @@
     const src = b.dataset.src, n = +b.dataset.n, cat = libCat();
     const sound = () => (src === 'fs' ? LIB.factory(cat)[n] : S.project.library.sounds[n]);
     const kit = () => (src === 'fk' ? LIB.factoryKits()[n] : S.project.library.kits[n]);
-    const audition = () => { if (!HX.seq.playing) HX.seq.pad(st.track, 0.9); };
+    const audition = () => { if (!HX.seq.playing) HX.seq.pad(st.track, 0.9, 0, true); };
     if (a === 'pick') {
       S.commit(true);
       if (src === 'fk' || src === 'uk') { LIB.loadKit(S.pat(), kit()); HX.oled.show('KIT LOADED', kit().name, null); }
@@ -753,7 +753,7 @@
       T.machine = m.id;
       HX.PARAMS.filter(d => d.page === 'syn').forEach(d => { T.params[d.id] = m.defaults[d.id] !== undefined ? m.defaults[d.id] : d.def; });
       S.changed();
-      HX.seq.pad(st.track);
+      HX.seq.pad(st.track, 0.85, 0, true);
       return;
     }
     if (!ab) return;

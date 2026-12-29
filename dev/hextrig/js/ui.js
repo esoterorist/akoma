@@ -436,7 +436,8 @@
       const pr = S.project, from = pr.current;
       let to = -1;
       for (let n = 1; n < C.PATTERNS; n++) { const c = (from + n) % C.PATTERNS; if (S.isEmpty(pr.patterns[c])) { to = c; break; } }
-      if (to < 0) to = (from + 1) % C.PATTERNS;
+      // nothing to overwrite silently: that could not be undone
+      if (to < 0) { if (HX.oled) HX.oled.show('NO EMPTY SLOT', 'CLEAR A PATTERN FIRST', null); return; }
       pr.patterns[to] = JSON.parse(JSON.stringify(pr.patterns[from]));
       if (HX.oled) HX.oled.show('DUPLICATED', 'A' + (from + 1) + ' → A' + (to + 1), null);
       HX.seq.queue(to);
@@ -460,6 +461,9 @@
 
   /* ===================== render ===================== */
   ui.render = function () {
+    // Control all belongs to the pattern it was turned on in: another pattern or a loaded project ends it (Keep)
+    const all = HX.perform.all;
+    if (all && (all.patI !== S.project.current || all.project !== S.project)) HX.perform.all = null;
     const P = S.pat();
     const pages = Math.ceil(P.len / C.PAGE);
     if (ui.page >= pages) ui.page = pages - 1;

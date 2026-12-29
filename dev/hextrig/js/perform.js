@@ -25,7 +25,7 @@
   const PF = (HX.perform = {
     edit: null,      // 'a' | 'b' while editing that side's scene
     punch: null,     // 'a' | 'b' while a punch key is held
-    all: null,       // { patI, snap } while CONTROL ALL is on
+    all: null,       // { project, patI, snap } while CONTROL ALL is on
     sel: 1,          // scene selected in the SCENES panel
   });
   const S = () => HX.state;
@@ -190,7 +190,7 @@
   PF.allOn = function () {
     S().commit(true);
     PF.edit = null;
-    PF.all = { patI: S().project.current, snap: S().pat().tracks.map(T => Object.assign({}, T.params)) };
+    PF.all = { project: S().project, patI: S().project.current, snap: S().pat().tracks.map(T => Object.assign({}, T.params)) };
     changed();
   };
   PF.allSet = function (i, id, v) {

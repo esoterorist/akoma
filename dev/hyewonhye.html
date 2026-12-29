@@ -1961,7 +1961,7 @@ const S = {
   exp:{loops:2, sr:48000, bits:24, tail:1, stems:1},
 };
 function pat(i=S.pi){ if(!S.patterns[i]) S.patterns[i] = newPattern(S.patterns[S.pi]?S.patterns[S.pi].sounds:null, S.patterns[S.pi]?S.patterns[S.pi].fx:null); return S.patterns[i]; }
-function curKit(){ return pat().sounds; }
+function curKit(){ return S.kitLock ? S.lockKit : pat().sounds; } // the kit that is heard: the locked one when Kit Lock is on
 
 /* ============================================================
    SEQUENCER (shared live / offline)
@@ -2063,7 +2063,7 @@ async function renderPattern({pi, loops, sr, solo, tail, bpm}){
   const seq = new Seq(G,{
     patterns:()=>pats, bpm:()=>bpm, perf:()=>({kill:[]}),
     kit:p=> S.kitLock ? curKit() : p.sounds,
-    mute:i=> solo!=null ? (i!==solo && i!==ACC) : S.mutes[i]
+    mute:i=> solo!=null ? (i!==solo && (i!==ACC || isMuted(i))) : isMuted(i)
   });
   seq.start(0,pi);
   for(let i=0;i<3;i++) G.fx[i].set(p0.fx[i],0,bpm);
@@ -2110,9 +2110,9 @@ function midiFile(pi,loops,bpm,songList){
     const p = pats[row.p], stepT = Math.round(PPQ*4*BEATS[p.beat|0][1]);
     for(let rep=0;rep<row.r;rep++){
       for(let n=0;n<p.len;n++){
-        const at = p.tracks[ACC], aon = at.steps[n%(at.len||p.len)].on;
+        const at = p.tracks[ACC], aon = at.steps[n%(at.len||p.len)].on && !isMuted(ACC);
         for(let i=0;i<14;i++){
-          if(S.mutes[i]) continue;
+          if(isMuted(i)) continue;
           const tr = p.tracks[i], L = tr.len||p.len, st = tr.steps[(rep*p.len+n)%L];
           if(!st.on) continue;
           const sw = (n%2 && (p.beat|0)<2) ? Math.round((p.swing-50)/50*stepT) : 0;
@@ -2121,7 +2121,7 @@ function midiFile(pi,loops,bpm,songList){
           for(let r=0;r<rolls;r++){
             const tr0 = t+Math.round(r*stepT/rolls);
             if(isDrum(i)) ev[i].push([tr0,0x99,GM_DRUM[i],vel],[tr0+Math.max(6,Math.round(stepT/rolls/2)),0x89,GM_DRUM[i],0]);
-            else { const ch = i-9, note = clamp((st.note==null?48:st.note)+MAP.sPitch(p.sounds[i].pitch),0,127), len = Math.max(4,Math.round(stepT*(rolls>1?.8/rolls:(st.gate==null?1:st.gate))*.98)); ev[i].push([tr0,0x90|ch,note,vel],[tr0+len,0x80|ch,note,0]); }
+            else { const ch = i-9, note = clamp((st.note==null?48:st.note)+MAP.sPitch((S.kitLock?S.lockKit:p.sounds)[i].pitch),0,127), len = Math.max(4,Math.round(stepT*(rolls>1?.8/rolls:(st.gate==null?1:st.gate))*.98)); ev[i].push([tr0,0x90|ch,note,vel],[tr0+len,0x80|ch,note,0]); }
           }
         }
       }
@@ -2203,16 +2203,29 @@ let saveT = 0;
 function markDirty(){ clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; save(); },700); }
 // an edit still waiting to be saved is kept when the rack takes this machine off or reloads
 addEventListener('pagehide', () => { if (saveT) { clearTimeout(saveT); saveT = 0; save(); } });
+// the locked kit is what is heard, so it goes into the save and into project files
+function lockSet(){ return {kitLock:S.kitLock, lockKit:S.kitLock?S.lockKit:null}; }
 function save(){
   try{ localStorage.setItem(STORE, JSON.stringify({v:1, patterns:S.patterns.map(serPattern), pi:S.pi, bank:S.bank, bpm:S.bpm, song:S.song, master:S.master,
-    set:{tempoLock:S.tempoLock, haptics:S.haptics, buffer:S.buffer, ribbon:S.ribbon, kb:S.kb, exp:S.exp}})); }catch(e){}
+    set:{tempoLock:S.tempoLock, haptics:S.haptics, buffer:S.buffer, ribbon:S.ribbon, kb:S.kb, exp:S.exp, ...lockSet(), mutes:S.mutes, solos:S.solos, songMode:S.songMode}})); }catch(e){}
 }
 function applyProject(o){
   if(!o || !Array.isArray(o.patterns)) throw new Error('not a project');
   S.patterns = o.patterns.map(deserPattern); while(S.patterns.length<64) S.patterns.push(null);
-  S.pi = o.pi||0; S.bank = o.bank||0; S.bpm = o.bpm||128; if(o.song) S.song = o.song; if(o.master) Object.assign(S.master,o.master);
+  S.pi = o.pi||0; S.bank = o.bank||0; if(!rackOn()) S.bpm = o.bpm||128; /* in the rack the rack's tempo stays */ if(o.song) S.song = o.song; if(o.master) Object.assign(S.master,o.master);
   if(o.set){ for(const k of ['tempoLock','haptics','buffer']) if(o.set[k]!=null) S[k] = o.set[k]; if(o.set.ribbon) Object.assign(S.ribbon,o.set.ribbon); if(o.set.kb) Object.assign(S.kb,o.set.kb); if(o.set.exp) Object.assign(S.exp,o.set.exp); }
-  pat();
+  if(o.set){ const t = o.set;
+    if(t.kitLock!=null){ S.kitLock = !!t.kitLock; const k = t.lockKit; S.lockKit = S.kitLock ? (Array.isArray(k) ? defaultKit().map((d,i)=>Object.assign(d,k[i])) : clone(pat().sounds)) : null; }
+    for(const key of ['mutes','solos']) if(Array.isArray(t[key])) S[key].forEach((_,i)=>S[key][i] = !!t[key][i]);
+    if(t.songMode!=null) S.songMode = !!t.songMode; }
+  pat(); reseq();
+}
+/* the patterns were replaced under a running sequencer: it goes to the pattern on screen, and a song starts again from row 1 at the next bar.
+   Under the rack's Arranger the clip's pattern number keeps playing, and the screen follows it. */
+function reseq(){
+  S.queued = -1; if(!seq) return;
+  if(S.playing && RKS.arr){ S.pi = seq.pi; S.bank = Math.floor(S.pi/16); if(seq.cue) pat(seq.cue.pi); } else { seq.pi = S.pi; seq.cue = null; }
+  seq.n %= pat().len; seq.songPos = 0; seq.songRep = -1;
 }
 function load(){ try{ const raw = localStorage.getItem(STORE); if(raw) applyProject(JSON.parse(raw)); }catch(e){} }
 
@@ -2303,10 +2316,10 @@ function trackIdx(i,total){ const p = pat(), L = p.tracks[i].len||p.len; return 
 function buzz(){ if(S.haptics) try{ navigator.vibrate && navigator.vibrate(6); }catch(e){} }
 
 /* ---------- undo ---------- */
-function commit(){ undoStack.push({pi:S.pi, d:JSON.stringify(serPattern(pat()))}); if(undoStack.length>60) undoStack.shift(); }
+function commit(){ undoStack.push({pi:S.pi, d:JSON.stringify(serPattern(pat())), k:S.kitLock?JSON.stringify(S.lockKit):null}); if(undoStack.length>60) undoStack.shift(); }
 function undo(){
   const u = undoStack.pop(); if(!u){ toast('NOTHING TO UNDO'); return; }
-  S.patterns[u.pi] = deserPattern(JSON.parse(u.d)); if(G && u.pi===S.pi) applyFx();
+  S.patterns[u.pi] = deserPattern(JSON.parse(u.d)); if(u.k && S.kitLock) S.lockKit = JSON.parse(u.k); if(G && u.pi===S.pi) applyFx();
   toast('UNDO '+patLabel(u.pi)); deckDirty = stepsDirty = true; renderRib(); markDirty();
 }
 
@@ -2549,7 +2562,7 @@ function renderDeck(){
 function renderSongPanel(d){
   const wrap = h('div','panel');
   const top = h('div','subbar'); top.style.marginTop = '0';
-  const sm = h('button','chip'+(S.songMode?' on':''),'SONG MODE'); sm.onclick = ()=>{ S.songMode = !S.songMode; deckDirty = true; toast(S.songMode?'SONG PLAYS FROM ROW 1':'PATTERN MODE'); };
+  const sm = h('button','chip'+(S.songMode?' on':''),'SONG MODE'); sm.onclick = ()=>{ S.songMode = !S.songMode; deckDirty = true; markDirty(); if(S.songMode && seq){ seq.songPos = 0; seq.songRep = -1; } /* row 1 comes at the next bar, not row 2 */ toast(S.songMode?'SONG PLAYS FROM ROW 1':'PATTERN MODE'); };
   const add = h('button','chip','+ ADD ROW'); add.onclick = ()=>{ S.song.push({p:S.pi,r:1}); deckDirty = true; markDirty(); };
   const tot = S.song.reduce((a,r)=>a+r.r*(S.patterns[r.p]?S.patterns[r.p].len:16),0);
   top.append(sm,add,h('span','sp'),h('span','legend dim',S.song.length+' ROWS · '+Math.round(tot/16)+' BARS'));
@@ -2567,7 +2580,9 @@ function renderSongPanel(d){
     const ops = h('div','subbar'); ops.style.margin = '0';
     const upb = h('button','chip','↑'), del = h('button','chip','✕');
     upb.onclick = ()=>{ if(k>0){ [S.song[k-1],S.song[k]] = [S.song[k],S.song[k-1]]; deckDirty = true; markDirty(); } };
-    del.onclick = ()=>{ S.song.splice(k,1); deckDirty = true; markDirty(); };
+    del.onclick = ()=>{ S.song.splice(k,1); deckDirty = true; markDirty();
+      // the playing position counts rows: keep it on its row; if that row went, the one now in its place comes at the next bar
+      if(seq){ if(k<seq.songPos) seq.songPos--; else if(k===seq.songPos){ seq.songPos = k%(S.song.length||1); seq.songRep = -1; } } };
     ops.append(upb,del); row.appendChild(ops);
     list.appendChild(row);
   });
@@ -2595,9 +2610,9 @@ function renderFile(d){
   c.appendChild(ex);
 
   const pr = h('div','box'); pr.appendChild(h('h3',null,'Project'));
-  const sv = h('button','chip','SAVE PROJECT .JSON'); sv.onclick = async()=>{ const ok = await saveFile('hye-mx-project.json', JSON.stringify({v:1, patterns:S.patterns.map(serPattern), pi:S.pi, bank:S.bank, bpm:S.bpm, song:S.song, master:S.master}), $('projStatus')); if(ok) $('projStatus').textContent = 'Saved.'; };
+  const sv = h('button','chip','SAVE PROJECT .JSON'); sv.onclick = async()=>{ const ok = await saveFile('hye-mx-project.json', JSON.stringify({v:1, patterns:S.patterns.map(serPattern), pi:S.pi, bank:S.bank, bpm:S.bpm, song:S.song, master:S.master, ...(S.kitLock?{set:lockSet()}:{})}), $('projStatus')); if(ok) $('projStatus').textContent = 'Saved.'; };
   const ld = h('button','chip','LOAD PROJECT'); ld.onclick = ()=>$('fileIn').click();
-  const rs = h('button','chip','RESTORE DEMO'); rs.onclick = ()=>{ if(rs.dataset.arm){ S.patterns = demoPatterns(); S.pi = 0; S.bank = 0; S.bpm = 128; applyFx(); undoStack.length = 0; markDirty(); deckDirty = stepsDirty = true; toast('DEMO RESTORED'); } else { rs.dataset.arm = 1; rs.textContent = 'TAP AGAIN: REPLACES ALL'; setTimeout(()=>{ delete rs.dataset.arm; rs.textContent = 'RESTORE DEMO'; },2500); } };
+  const rs = h('button','chip','RESTORE DEMO'); rs.onclick = ()=>{ if(rs.dataset.arm){ S.patterns = demoPatterns(); S.pi = 0; S.bank = 0; if(!rackOn()) S.bpm = 128; reseq(); applyFx(); undoStack.length = 0; markDirty(); deckDirty = stepsDirty = true; toast('DEMO RESTORED'); } else { rs.dataset.arm = 1; rs.textContent = 'TAP AGAIN: REPLACES ALL'; setTimeout(()=>{ delete rs.dataset.arm; rs.textContent = 'RESTORE DEMO'; },2500); } };
   const row = h('div','subbar'); row.style.margin = '0'; row.append(sv,ld,rs);
   const ps = h('div','status'); ps.id = 'projStatus';
   pr.append(row,ps,h('p','hintline','Your patterns save in this browser as you work. Save a project file to move them to another device.'));
@@ -2715,7 +2730,7 @@ function renderSub(){
     s.appendChild(chip('DUP →',false,dupPattern));
   } else if(S.keyMode==='mute'){
     s.appendChild(chip('SOLO',S.soloMode,()=>{ S.soloMode = !S.soloMode; renderSub(); }));
-    s.appendChild(chip('ALL ON',false,()=>{ S.mutes.fill(false); S.solos.fill(false); refreshParts(); stepsDirty = true; }));
+    s.appendChild(chip('ALL ON',false,()=>{ S.mutes.fill(false); S.solos.fill(false); refreshParts(); stepsDirty = true; markDirty(); }));
     s.appendChild(h('span','sp'));
     s.appendChild(h('span','legend dim',S.soloMode?'TAP PARTS TO SOLO':'LIT = PLAYING'));
   } else {
@@ -2788,7 +2803,7 @@ function keyDown(k,e){
   else if(m==='mute'){
     if(k===15){ S.soloMode = !S.soloMode; renderSub(); stepsDirty = true; return; }
     if(S.soloMode) S.solos[k] = !S.solos[k]; else S.mutes[k] = !S.mutes[k];
-    refreshParts(); stepsDirty = true;
+    refreshParts(); stepsDirty = true; markDirty();
   } else if(m==='perf'){
     const on = S.perf.latch ? !perfActive(k) : true; perfSet(k,on);
   }
@@ -2881,8 +2896,23 @@ function renderSteps(){
 let ribX = .5, ribTimer = 0;
 const ARP = {active:false, next:0, i:0, voices:[]};
 function renderRibSoon(){ clearTimeout(ribTimer); ribTimer = setTimeout(renderRib,60); }
+/* one ribbon element for good: a redraw under a finger (a queued pattern coming in) takes the touch up again, so the release still arrives */
+let ribEl = null, ribPid = null, ribOn = null, ribBent = null; // ribOn = the mode the open touch started in, ribBent = the part it bent
+function makeRib(){
+  const rb = h('div','ribbon'); rb.id = 'ribbon';
+  const at = e=>{ const b = rb.getBoundingClientRect(); return clamp((e.clientX-b.left)/b.width,0,1); };
+  const move = e=>{ ribX = at(e); rb.querySelector('.pos').style.transform = 'translateX('+ribX*rb.clientWidth+'px)'; };
+  rb.addEventListener('pointerdown',e=>{ e.preventDefault(); ensureAudio(); try{ rb.setPointerCapture(e.pointerId); }catch(_){} ribPid = e.pointerId; rb.classList.add('touch'); move(e); ribbonStart(); });
+  rb.addEventListener('pointermove',e=>{ if(e.pointerId!==ribPid) return; move(e); ribbonMove(); });
+  const end = e=>{ if(e.pointerId===ribPid) ribDrop(); };
+  rb.addEventListener('pointerup',end); rb.addEventListener('pointercancel',end);
+  return rb;
+}
+function ribDrop(){ if(ribPid==null) return; ribPid = null; ribEl.classList.remove('touch'); ribbonEnd(); }
 function renderRib(){
-  const r = $('ribsect'); r.innerHTML = '';
+  const r = $('ribsect');
+  if(ribPid!=null && (held!=null || S.ribbon.mode!==ribOn)) ribDrop(); // the ribbon is going away, or turning into another one
+  r.innerHTML = '';
   if(held!=null) return renderEdit(r);
   const top = h('div','ribtop');
   top.appendChild(h('span','legend','Ribbon'));
@@ -2895,22 +2925,17 @@ function renderRib(){
     top.appendChild(chip(S.ribbon.span+' OCT',false,()=>{ S.ribbon.span = S.ribbon.span%3+1; renderRib(); markDirty(); },'num'));
   }
   r.appendChild(top);
-  const rb = h('div','ribbon'); rb.id = 'ribbon';
+  const rb = ribEl || (ribEl = makeRib()); rb.innerHTML = '';
   const ticks = h('div','ticks'); const sc = SCALES[S.ribbon.scale][1];
   const N = S.ribbon.mode==='ARP' ? sc.length*S.ribbon.span+1 : S.ribbon.mode==='PITCH' ? 24 : 2;
   for(let k=0;k<N;k++){ const t = h('i',S.ribbon.mode==='ARP' && (k+1)%sc.length===0 ? 'oct' : (S.ribbon.mode==='PITCH' && k===11) ? 'oct' : ''); ticks.appendChild(t); }
   rb.appendChild(ticks); const pos = h('i','pos'); rb.appendChild(pos);
   rb.appendChild(h('span','hint',S.ribbon.mode==='ARP' ? 'TOUCH TO ARPEGGIATE '+partName(S.part) : S.ribbon.mode==='PITCH' ? 'BEND ±12 · SPRINGS BACK' : 'LOW PASS ◀  ·  ▶ HIGH PASS'));
   r.appendChild(rb);
-  let pid = null;
-  const at = e=>{ const b = rb.getBoundingClientRect(); return clamp((e.clientX-b.left)/b.width,0,1); };
-  rb.addEventListener('pointerdown',e=>{ e.preventDefault(); ensureAudio(); try{ rb.setPointerCapture(e.pointerId); }catch(_){} pid = e.pointerId; rb.classList.add('touch'); ribX = at(e); pos.style.transform = 'translateX('+ribX*rb.clientWidth+'px)'; ribbonStart(); });
-  rb.addEventListener('pointermove',e=>{ if(e.pointerId!==pid) return; ribX = at(e); pos.style.transform = 'translateX('+ribX*rb.clientWidth+'px)'; ribbonMove(); });
-  const end = e=>{ if(e.pointerId!==pid) return; pid = null; rb.classList.remove('touch'); ribbonEnd(); };
-  rb.addEventListener('pointerup',end); rb.addEventListener('pointercancel',end);
+  if(ribPid!=null){ try{ rb.setPointerCapture(ribPid); }catch(_){} pos.style.transform = 'translateX('+ribX*rb.clientWidth+'px)'; }
 }
 function ribbonStart(){
-  const m = S.ribbon.mode;
+  const m = ribOn = S.ribbon.mode;
   if(m==='ARP'){
     const dur = 60/S.bpm*ARP_RES[S.ribbon.res][1], now = AC.currentTime+.012;
     let g = now; if(S.playing && CLOCK){ g = CLOCK.t; while(g - dur > now) g -= dur; while(g < now) g += dur; }
@@ -2918,17 +2943,17 @@ function ribbonStart(){
   } else ribbonMove();
 }
 function ribbonMove(){
-  const m = S.ribbon.mode;
-  if(m==='PITCH'){ const b = (ribX-.5)*24; S.ribbon.bend = b; bendVoices(b); }
+  const m = ribOn;
+  if(m==='PITCH'){ const b = (ribX-.5)*24; S.ribbon.bend = b; if(ribBent!=null && ribBent!==S.part) bendVoices(0,.08,ribBent); ribBent = S.part; bendVoices(b); }
   else if(m==='FILTER') applyDJ();
 }
 function ribbonEnd(){
-  const m = S.ribbon.mode;
+  const m = ribOn;
   if(m==='ARP'){ ARP.active = false; }
-  else if(m==='PITCH'){ S.ribbon.bend = 0; bendVoices(0,.08); }
+  else if(m==='PITCH'){ S.ribbon.bend = 0; if(ribBent!=null) bendVoices(0,.08,ribBent); ribBent = null; }
   else { ribX = .5; applyDJ(); }
 }
-function bendVoices(semis,tc=.012){ if(!G) return; G.post({c:'bend', i:S.part, s:semis, tc}); }
+function bendVoices(semis,tc=.012,i=S.part){ if(!G) return; G.post({c:'bend', i, s:semis, tc}); }
 function arpRun(horizon){
   if(!ARP.active || !G) return;
   const dur = 60/S.bpm*ARP_RES[S.ribbon.res][1];
@@ -3095,7 +3120,7 @@ async function doExport(btn,st){
     }
     files.push({name:base+'/'+base+'.mid', data:midiFile(S.pi,E.loops,bpmFor(list[0].p),song?list:null)});
     const pats = [...new Set(list.map(r=>r.p))];
-    files.push({name:base+'/project.json', data:JSON.stringify({v:1, patterns:S.patterns.map((p,i)=>pats.includes(i)?serPattern(p):null), pi:list[0].p, bpm:bpmFor(list[0].p), song:song?S.song:[], master:S.master},null,1)});
+    files.push({name:base+'/project.json', data:JSON.stringify({v:1, patterns:S.patterns.map((p,i)=>pats.includes(i)?serPattern(p):null), pi:list[0].p, bpm:bpmFor(list[0].p), song:song?S.song:[], master:S.master, ...(S.kitLock?{set:lockSet()}:{})},null,1)});
     files.push({name:base+'/readme.txt', data:[
       'HYE-MX export', '',
       'Source: '+(song?'song, '+list.length+' rows':'pattern '+patLabel(S.pi)+' '+(pat().name||'')+', '+E.loops+' loop(s)'),
@@ -3156,11 +3181,11 @@ function midiStop(){ if(S.midiClock) for(const o of midiOuts()) o.send([0xFC]); 
 function midiNote(i,t,st){
   // rack note wires: drum parts as their GM note, synth parts at their pitch (the accent part sends nothing)
   if(window.RACK && RACK.notes && window.HWN_RKN && i!==ACC){
-    const n = isDrum(i)?GM_DRUM[i]:clamp((st.note==null?48:st.note)+MAP.sPitch(pat().sounds[i].pitch),0,127), v = clamp(st.vel==null?100:st.vel,1,127);
+    const n = isDrum(i)?GM_DRUM[i]:clamp((st.note==null?48:st.note)+MAP.sPitch(editKit()[i].pitch),0,127), v = clamp(st.vel==null?100:st.vel,1,127);
     RACK.notes({k:'on',n,v,t}); RACK.notes({k:'off',n,v:0,t:t+(isDrum(i) ? .05 : CLOCK.dur*(st.gate==null?1:st.gate)*.95)});
   }
   if(!S.midiNotes || !MIDI) return;
-  const ch = isDrum(i)?9:i-9, note = isDrum(i)?GM_DRUM[i]:clamp((st.note==null?48:st.note)+MAP.sPitch(pat().sounds[i].pitch),0,127), vel = clamp(st.vel==null?100:st.vel,1,127);
+  const ch = isDrum(i)?9:i-9, note = isDrum(i)?GM_DRUM[i]:clamp((st.note==null?48:st.note)+MAP.sPitch(editKit()[i].pitch),0,127), vel = clamp(st.vel==null?100:st.vel,1,127);
   const len = isDrum(i) ? .05 : CLOCK.dur*(st.gate==null?1:st.gate)*.95;
   for(const o of midiOuts()){ o.send([0x90|ch,note,vel],perfTime(t)); o.send([0x80|ch,note,0],perfTime(t+len)); }
 }

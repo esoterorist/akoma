@@ -329,7 +329,7 @@
   seq.audible = i => (seq.solos.some(Boolean) ? !!seq.solos[i] : !seq.mutes[i]);
 
   /* ---------- live play, preview, recording ---------- */
-  seq.pad = function (i, vel = 0.85, note = 0) {
+  seq.pad = function (i, vel = 0.85, note = 0, preview = false) {    // preview: hear it, never record it
     A.ensure();
     A.triedSound = true;
     const T = S.track(i);
@@ -337,8 +337,8 @@
     const snd = resolve(i, T, st, 0);
     const t = fireNow(i, snd, vel);
     if (HX.rec && seq.playing) HX.rec.note(map.posAt(t), i, T, st || S.mkStep(), snd, vel, HX.SPEEDS[T.speed].len);
-    if (T.midiCh && HX.midi) HX.midi.note(T.midiCh, U.clamp(T.midiNote + note, 0, 127), vel, t, stepSec(T) * 0.9);
-    if (seq.rec) record(i, Math.round(vel * 127), note, t);
+    if (T.midiCh && HX.midi) HX.midi.note(T.midiCh, U.clamp(T.midiNote + note + (T.machine === 'tone' || T.machine === 'chord' ? T.params.pitch : 0), 0, 127), vel, t, stepSec(T) * 0.9);
+    if (seq.rec && !preview) record(i, Math.round(vel * 127), note, t);
   };
 
   seq.preview = function (i, k) {

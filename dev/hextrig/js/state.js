@@ -286,7 +286,9 @@
     const s = JSON.parse(json);
     // version 2: the snapshot is already current, so no v1 migration may touch it
     S.project.patterns[s.i] = normalize({ version: 2, patterns: [s.pat] }).patterns[0];
-    S.project.bpm = s.bpm; S.project.swing = s.swing;
+    // linked to the rack, the tempo is the rack's: an old snapshot must not set it back
+    if (!(window.RACK && RACK.linked())) S.project.bpm = s.bpm;
+    S.project.swing = s.swing;
     if (s.scenes) S.project.perform.scenes = HX.perform.normalize({ scenes: s.scenes }).scenes;
   }
   // Call BEFORE a mutation. Repeated calls within 250 ms (one gesture) collapse.
@@ -300,8 +302,8 @@
     if (undoStack.length > 100) undoStack.shift();
     redoStack.length = 0;
   };
-  S.undo = () => { if (!undoStack.length) return false; redoStack.push(snap()); restore(undoStack.pop()); S.changed(); return true; };
-  S.redo = () => { if (!redoStack.length) return false; undoStack.push(snap()); restore(redoStack.pop()); S.changed(); return true; };
+  S.undo = () => { if (!undoStack.length) return false; redoStack.push(snap()); restore(undoStack.pop()); S.changed(); HX.perform.refresh(); return true; };
+  S.redo = () => { if (!redoStack.length) return false; undoStack.push(snap()); restore(redoStack.pop()); S.changed(); HX.perform.refresh(); return true; };
 
   /* ---------- storage (per-browser autosave) ---------- */
   let saveTimer = null;
@@ -323,7 +325,12 @@
     if (!p && window.RACK) S.project.patterns.forEach(P => P.tracks.forEach(t => { t.steps = t.steps.map(() => null); }));
   };
   S.exportJSON = () => JSON.stringify(S.project);
-  S.importJSON = text => { const p = JSON.parse(text); S.commit(true); S.project = normalize(p); S.changed(); };
+  S.importJSON = text => {
+    const p = JSON.parse(text);
+    // other JSON (a rack session, {}) would be read as "the demo patterns": refuse it
+    if (!p || !Array.isArray(p.patterns) || !p.patterns.some(q => q && Array.isArray(q.tracks))) throw new Error('not a HEX-6 project');
+    S.commit(true); S.project = normalize(p); S.changed(); HX.perform.refresh();    // the loaded FX reach the audio
+  };
   S.reset = () => { S.project = S.defaultProject(); S.changed(); };
 
   /* ---------- pattern + track operations ---------- */

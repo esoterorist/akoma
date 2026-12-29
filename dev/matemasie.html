@@ -252,7 +252,13 @@ const P0={eng:0,E:EK.map(a=>a.slice()),a:.04,d:.45,s:.55,r:.35,mode:0,gld:0,oct:
 const G0={vol:.8,tune:0,arp:0,arpM:0,arpO:1,arpR:2};
 const T0={len:4,lv:[.8,.8,.8,.8],pn:[0,0,0,0],mu:[0,0,0,0],rv:[0,0,0,0],arm:0,wear:.2,inp:1,src:2,repl:0,q:1};
 function blankPat(len){return{len:len||16,sw:50,st:Array.from({length:MAXS},()=>({n:[],l:1,v:100}))}}
-function cloneP(p){const o=Object.assign({},P0,p);o.E=P0.E.map((a,i)=>(p&&p.E&&p.E[i]||a).slice(0,4));o.X=P0.X.map((a,i)=>(p&&p.X&&p.X[i]||a).slice(0,4));return o}
+/* a number held in its range (i: a whole one); missing or not a number = the default */
+const num=(v,a,b,d,i)=>{const n=v==null?NaN:+v;return n===n?clamp(i?Math.round(n):n,a,b):d};
+/* a saved patch may hold anything: every knob comes back inside its range */
+function cloneP(p){const o=Object.assign({},P0,p),row=k=>P0[k].map((a,i)=>a.map((d,j)=>num(p&&p[k]&&p[k][i]&&p[k][i][j],0,1,d)));
+  for(const k of['a','d','s','r','gld','lvl','lr','ld'])o[k]=num(o[k],0,1,P0[k]);
+  for(const[k,a,b]of[['eng',0,7],['mode',0,3],['oct',-2,2],['fx',0,7],['lw',0,LFW.length-1],['lt',0,LTG.length-1],['ls',0,1]])o[k]=num(o[k],a,b,P0[k],1);
+  o.E=row('E');o.X=row('X');return o}
 /* the keys the rack knows these knobs by (kept in songs): engine.knob, fx.effect.knob, or a plain knob of the sound → where it sits in the patch */
 const KK=(a,i)=>a[i].toLowerCase(),EKEY=EKN.map((a,e)=>a.map((_,i)=>KK(ENGS,e)+'.'+KK(a,i))),XKEY=FXN.map((a,x)=>a.map((_,i)=>x?'fx.'+KK(FXS,x)+'.'+KK(a,i):''));
 const KAT={};for(const k of['eng','a','d','s','r','gld','oct','lvl','fx','lw','lr','ld','lt','ls'])KAT[k]=[null,k];
@@ -405,7 +411,7 @@ class Eng{
       case'tclr':{if(x.rec||x.recIn!=null)this.recStop(true);const t=this.Tk[m.i];this.Tk[m.i]=null;if(t)this.retBufs([t.L,t.R]);if(this.undo&&this.undo.i===m.i)this.undo=null;
         this.peaks[m.i].fill(0);this.pkDirty|=1<<m.i;
         if(this.Tk.every(t=>!t)){this.Lf=0;this.spf0=0;this.undo=null;if(this.bak){this.retBufs([this.bak.L,this.bak.R]);this.bak=null}this.L16=(this.T.len|0||4)*16}
-        this.emit({t:'tst'});break}
+        this.emit({t:'tst',Lf:this.Lf});break}
       case'tlen':if(!this.Lf)this.L16=m.L16;break;
       case'trsz':{/* a new length with tape on it: repeat or cut what is there into new buffers, then swap them in on one sample */
         if(x.rec||x.recIn!=null)this.recStop(true);const oLf=this.Lf,nLf=m.Lf,list=m.bufs;let i=0,j=0;
@@ -413,7 +419,7 @@ class Eng{
             const j0=j;for(;j<e;j++){const s=j%oLf;b.L[j]=t.L[s];b.R[j]=t.R[s]}n-=j-j0;if(j>=nLf){i++;j=0}if(n<=0)return false}
           const olds=[];for(const b of list){const t=this.Tk[b.i];if(t){olds.push(t.L,t.R);this.Tk[b.i]={L:b.L,R:b.R,has:t.has}}}
           if(this.bak)olds.push(this.bak.L,this.bak.R);this.bak=m.bak?{L:m.bak.L,R:m.bak.R}:null;this.undo=null;
-          this.Lf=nLf;this.L16=m.L16;this.retBufs(olds);for(let k=0;k<NT;k++)if(this.Tk[k])this.peakTrack(k);this.emit({t:'tst'});return true});break}
+          this.Lf=nLf;this.L16=m.L16;this.retBufs(olds);for(let k=0;k<NT;k++)if(this.Tk[k])this.peakTrack(k);this.emit({t:'tst',Lf:this.Lf});return true});break}
       case'tsnap':{const list=m.bufs;let i=0,j=0;const Lf=this.Lf;
         this.jobs.push(n=>{while(i<list.length){const b=list[i],t=this.Tk[b.i];if(!t||b.L.length!==Lf){b.bad=1;i++;j=0;continue}const e=Math.min(Lf,j+n);
             b.L.set(t.L.subarray(j,e),j);b.R.set(t.R.subarray(j,e),j);n-=e-j;j=e;if(j>=Lf){b.has=t.has;i++;j=0}if(n<=0)return false}
@@ -634,13 +640,13 @@ class Eng{
       L[i]=ol;R[i]=or;
       this.frame++}}
 }
-return{EKEY,XKEY,KAT,create:sr=>new Eng(sr),P0,G0,T0,ENGS,EKN,EK,FXS,FXN,FXK,LFW,LTG,LSYNC,DDIV,FRAT,blankPat,cloneP,NV,NPAT,MAXS,NT,NSND,PKN,tA,tD};
+return{EKEY,XKEY,KAT,create:sr=>new Eng(sr),P0,G0,T0,ENGS,EKN,EK,FXS,FXN,FXK,LFW,LTG,LSYNC,DDIV,FRAT,blankPat,cloneP,num,NV,NPAT,MAXS,NT,NSND,PKN,tA,tD};
 }
 
 </script>
 <script>
 'use strict';
-const ENG=MMS_ENGINE(),{EKEY,XKEY,KAT,P0,G0,T0,ENGS,EKN,FXS,FXN,LFW,LTG,LSYNC,DDIV,FRAT,blankPat,cloneP,NPAT,MAXS,NT,NSND,PKN,tA,tD}=ENG;
+const ENG=MMS_ENGINE(),{EKEY,XKEY,KAT,P0,G0,T0,ENGS,EKN,FXS,FXN,LFW,LTG,LSYNC,DDIV,FRAT,blankPat,cloneP,num,NPAT,MAXS,NT,NSND,PKN,tA,tD}=ENG;
 const $=(s,r)=>(r||document).querySelector(s);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -684,6 +690,11 @@ function fixPat(p){const b=blankPat(16);if(!p||!Array.isArray(p.st))return b;b.l
   for(let i=0;i<MAXS;i++){const s=p.st[i];if(s)b.st[i]={n:(Array.isArray(s.n)?s.n:[]).filter(n=>n>=0&&n<128).slice(0,8),l:clamp(s.l|0||1,1,MAXS),v:clamp(s.v|0||100,1,127)}}return b}
 
 /* ---------- state ---------- */
+function fixG(g){const o=Object.assign({},G0,g);o.vol=num(o.vol,0,1,G0.vol);o.tune=num(o.tune,-24,24,0);
+  for(const[k,a,b]of[['arp',0,1],['arpM',0,4],['arpO',1,4],['arpR',0,3]])o[k]=num(o[k],a,b,G0[k],1);return o}
+function fixT(t){const o=Object.assign(clone(T0),t),row=(k,a,b)=>T0[k].map((d,i)=>num(o[k]&&o[k][i],a,b,d));
+  o.lv=row('lv',0,1.2);o.pn=row('pn',-1,1);o.mu=row('mu',0,1);o.rv=row('rv',0,1);o.wear=num(o.wear,0,1,T0.wear);o.inp=num(o.inp,0,1.5,T0.inp);
+  for(const[k,a,b]of[['len',1,16],['arm',0,NT-1],['src',0,2],['repl',0,1],['q',0,1]])o[k]=num(o[k],a,b,T0[k],1);return o}
 const RACKED=!!window.RACK,LS=RACKED?'mms01.rack.v1':'mms01.v1';
 function defaultState(){const pats=Array.from({length:NPAT},()=>blankPat(16));
   if(!RACKED){pats[0]=rollPattern({root:9,scale:'Minor',style:'Arp'});pats[1]=rollPattern({root:9,scale:'Minor',style:'Bass'})}
@@ -691,7 +702,7 @@ function defaultState(){const pats=Array.from({length:NPAT},()=>blankPat(16));
     page:'syn',pd:{root:9,scale:'Minor',style:'Bass'},hold:false,oct:0,trk:0}}
 function loadState(){try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(!s||!Array.isArray(s.sounds))return null;const d=defaultState(),o=Object.assign(d,s);
   o.sounds=Array.from({length:NSND},(_,i)=>cloneP(s.sounds[i]||d.sounds[i]));o.names=Array.from({length:NSND},(_,i)=>(s.names&&s.names[i])||FACTORY[i][0]);
-  o.pats=Array.from({length:NPAT},(_,i)=>fixPat(s.pats&&s.pats[i]));o.G=Object.assign({},G0,s.G);o.T=Object.assign(clone(T0),s.T);o.pd=Object.assign(defaultState().pd,s.pd);
+  o.pats=Array.from({length:NPAT},(_,i)=>fixPat(s.pats&&s.pats[i]));o.G=fixG(s.G);o.T=fixT(s.T);o.pd=Object.assign(defaultState().pd,s.pd);
   o.cur=clamp(o.cur|0,0,NPAT-1);o.snd=clamp(o.snd|0,0,NSND-1);o.bpm=clamp(+o.bpm||120,40,240);o.trk=clamp(o.trk|0,0,3);if(!['syn','env','fx','lfo','tape'].includes(o.page))o.page='syn';return o}catch(e){return null}}
 let S=loadState()||defaultState();
 const U={playing:false,pos:-1,ppat:0,sel:0,page:0,write:false,wOpen:false,phys:new Map(),latch:[],hist:[],pclip:null,queued:-1,nin:new Set(),vu:null,vuT:0,lfo:0,on:0,tapeRec:0,plug:0,rackKey:null};
@@ -737,7 +748,7 @@ function onEng(m){switch(m.t){
   case'vu':U.vu=m;U.vuT=performance.now();U.lfo=m.lfo;U.on=m.on;tapeVu(m);break;
   case'pk':TP.pk[m.i]=Float32Array.from(m.a);drawTrack(m.i);break;
   case'take':tapeTake(m);break;
-  case'tst':if(m.undo)status(m.undo===1?'Take undone. Undo again brings it back.':'Take back.');tapeSaveSoon();renderTape();break;
+  case'tst':if(m.undo)status(m.undo===1?'Take undone. Undo again brings it back.':'Take back.');tapeSave(m.Lf||TP.Lf);renderTape();break;
   case'snap':tapeSnapped(m);break;
   case'ret':break}}
 
@@ -745,8 +756,9 @@ function onEng(m){switch(m.t){
 const TP={Lf:0,spf0:0,L16:0,alloc:[0,0,0,0],has:[0,0,0,0],bak:0,pk:[0,1,2,3].map(()=>new Float32Array(PKN)),rec:0,out:false,tp:-1,undo:false,saving:false};
 const curBpm=()=>RACKED&&RACK.linked&&RACK.linked()&&RACK.bpm?+RACK.bpm():+S.bpm;
 const MAXSEC=150;
-function tapeVu(m){const was=TP.Lf;TP.Lf=m.Lf;TP.spf0=m.spf0;TP.L16=m.L16;TP.tp=m.tp;TP.rec=m.rec;TP.out=m.out;TP.job=m.job;
-  for(let i=0;i<NT;i++)TP.has[i]=m.has[i];if(!m.Lf&&was){TP.alloc=[0,0,0,0];TP.bak=0}
+/* a report sent before the engine had the buffers just made says "no tape": the page keeps what it made (Clr resets its own marks) */
+function tapeVu(m){if(m.Lf||!TP.alloc.some(Boolean)){TP.Lf=m.Lf;TP.spf0=m.spf0;TP.L16=m.L16}TP.tp=m.tp;TP.rec=m.rec;TP.out=m.out;TP.job=m.job;
+  for(let i=0;i<NT;i++)TP.has[i]=m.has[i];
   const rb=$('#bRec');const on=m.rec===1,w=m.rec===2||(on&&m.out);if(rb.getAttribute('aria-pressed')!==String(on))rb.setAttribute('aria-pressed',on);rb.classList.toggle('wait',w)}
 function tapeInfo(){const e=$('#tInfo');if(!TP.Lf){e.textContent='Empty tape · '+S.T.len+' bar'+(S.T.len>1?'s':'')+' · the first take sets its speed from the tempo';return}
   const bpm=A.ctx?A.ctx.sampleRate*60/4/TP.spf0:S.bpm,sec=TP.Lf/(A.ctx?A.ctx.sampleRate:48000),now=curBpm(),vs=Math.abs(now-bpm)>.05;
@@ -761,13 +773,17 @@ function ensureTrack(i){if(!A.ctx)return false;if(TP.alloc[i])return true;const 
 async function recToggle(){if(!await ensureAudio())return;
   if(TP.rec){send({t:'trec',on:false});return}
   if(TP.job){status('The tape is busy for a moment.');return}
+  /* tracks made for a take that never happened still have the old length and speed: start the empty tape again */
+  if(TP.Lf&&!TP.has.some(Boolean)&&(TP.L16!==S.T.len*16||Math.abs(TP.spf0-A.ctx.sampleRate*60/curBpm()/4)>.5))emptyTape();
   if(!ensureTrack(S.T.arm))return;
-  send({t:'trec',on:true});
+  send({t:'trec',on:true});TP.rec=2;/* until the engine says: a track armed before then needs its buffers too */
   if(!U.playing){if(RACKED&&RACK.linked()){RACK.toggle()}else{send({t:'play',pat:S.cur});U.playing=true;renderTransport()}}
   status(S.T.q?'Recording from the next bar onto track '+(S.T.arm+1)+'.':'Recording onto track '+(S.T.arm+1)+'.')}
-function tapeTake(m){U.lastTake=m;$('#bUndo').disabled=!m.undo;if(m.n>0){status('Take on track '+(m.i+1)+(m.hard?' (cut short by Stop)':'')+'.');tapeSaveSoon()}renderTape()}
+function tapeTake(m){U.lastTake=m;$('#bUndo').disabled=!m.undo;if(m.n>0){TP.has[m.i]=1;status('Take on track '+(m.i+1)+(m.hard?' (cut short by Stop)':'')+'.');tapeSave(TP.Lf)}renderTape()}
+function emptyTape(){for(let i=0;i<NT;i++)if(TP.alloc[i])send({t:'tclr',i});TP.alloc=[0,0,0,0];TP.bak=0;TP.Lf=0}
 function setLen(b){if(b===S.T.len&&(!TP.Lf||TP.L16===b*16))return;
-  if(!TP.Lf||!TP.has.some(Boolean)){S.T.len=b;sendT();send({t:'tlen',L16:b*16});renderTape();return}
+  if(!TP.Lf||!TP.has.some(Boolean)){if(TP.Lf){if(TP.rec){status('Stop recording first.');return}emptyTape()}
+    S.T.len=b;TP.L16=b*16;sendT();send({t:'tlen',L16:b*16});renderTape();return}
   if(TP.rec){status('Stop recording first.');return}
   const sr=A.ctx.sampleRate,L16=b*16,Lf=Math.ceil(L16*TP.spf0)+1;if(Lf/sr>MAXSEC){status('That is longer than '+MAXSEC+' s of tape.');return}
   const bufs=[],tr=[];for(let i=0;i<NT;i++)if(TP.alloc[i]){const[L,R]=alloc(Lf);bufs.push({i,L,R});tr.push(L.buffer,R.buffer)}
@@ -781,12 +797,10 @@ const IDB={db:null,open(){if(this.db)return Promise.resolve(this.db);return new 
   async get(k){const db=await this.open();if(!db)return null;return new Promise(r=>{try{const q=db.transaction('tape').objectStore('tape').get(k);q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null)}catch(e){r(null)}})},
   async put(k,v){const db=await this.open();if(!db)return false;return new Promise(r=>{try{const t=db.transaction('tape','readwrite');t.objectStore('tape').put(v,k);t.oncomplete=()=>r(true);t.onerror=()=>r(false)}catch(e){r(false)}})},
   async del(k){const db=await this.open();if(!db)return;try{db.transaction('tape','readwrite').objectStore('tape').delete(k)}catch(e){}}};
-const TKEY=LS+'.tape';let tsT=0;
-function tapeSaveSoon(){clearTimeout(tsT);tsT=setTimeout(()=>{tsT=0;tapeSave()},1500)}
-addEventListener('pagehide',()=>{if(tsT){clearTimeout(tsT);tsT=0;tapeSave()}});/* a take still waiting to be kept starts saving when the rack saves a session (the rack waits for it there) */
-function tapeSave(){if(TP.rec||TP.job){tapeSaveSoon();return}
-  if(!TP.Lf||!TP.has.some(Boolean)){IDB.del(TKEY);return}
-  const bufs=[],tr=[];for(let i=0;i<NT;i++)if(TP.has[i]){const[L,R]=alloc(TP.Lf);bufs.push({i,L,R});tr.push(L.buffer,R.buffer)}
+const TKEY=LS+'.tape';
+/* asked for the moment the tape changes: the rack drops this page as soon as the machine is removed, so a delayed save never ran */
+function tapeSave(Lf){const bufs=[],tr=[];for(let i=0;i<NT;i++)if(TP.alloc[i]){const[L,R]=alloc(Lf);bufs.push({i,L,R});tr.push(L.buffer,R.buffer)}
+  if(!bufs.length){IDB.del(TKEY);return}
   send({t:'tsnap',bufs},tr)}
 async function tapeSnapped(m){const tracks=m.bufs.filter(b=>!b.bad&&b.has).map(b=>({i:b.i,L:b.L,R:b.R}));
   if(!tracks.length){IDB.del(TKEY);return}
@@ -903,7 +917,7 @@ function buildTape(){
   $('#tq').replaceChildren(...['Bar','Free'].map((l,i)=>{const e=h('button',{class:'btn sm',title:i?'In and out the moment you press':'In and out on the next bar line'},l);e.onclick=()=>{S.T.q=i?0:1;sendT();renderTape()};return e}));
   $('#bUndo').onclick=()=>send({t:'tund'});
   const host=$('#tracks');host.replaceChildren();TRKS.length=0;
-  for(let i=0;i<NT;i++){const arm=h('button',{class:'btn arm',title:'Arm track '+(i+1)+' (the take goes here)'},String(i+1));arm.onclick=()=>{S.T.arm=i;S.trk=i;sendT();renderTape();if(S.page==='tape')renderEncs()};
+  for(let i=0;i<NT;i++){const arm=h('button',{class:'btn arm',title:'Arm track '+(i+1)+' (the take goes here)'},String(i+1));arm.onclick=()=>{if(TP.rec===2&&ensureTrack(i))status('Recording from the next bar onto track '+(i+1)+'.');S.T.arm=i;S.trk=i;sendT();renderTape();if(S.page==='tape')renderEncs()};
     const cv=h('canvas',{width:600,height:88,'aria-label':'Track '+(i+1)});cv.onclick=()=>{S.trk=i;saveSoon();renderTape();goPage('tape')};
     const mu=h('button',{class:'btn',title:'Mute'},'M');mu.onclick=()=>{S.T.mu[i]=S.T.mu[i]?0:1;sendT();renderTape()};
     const rv=h('button',{class:'btn',title:'Play this track backwards'},'Rev');rv.onclick=()=>{S.T.rv[i]=S.T.rv[i]?0:1;sendT();renderTape()};
@@ -934,7 +948,7 @@ function drawTrack(i,ph){const t=TRKS[i];if(!t)return;const c=t.cv,g=c.getContex
 const PATN='ABCDEFGH';
 function renderPats(){const s=$('#pats');if(!s.children.length)for(let i=0;i<NPAT;i++){const b=h('button',{class:'btn sq pat'},PATN[i]);b.onclick=()=>pickPat(i);s.append(b)}
   [...s.children].forEach((b,i)=>{b.setAttribute('aria-pressed',i===S.cur);b.classList.toggle('used',S.pats[i].st.some((x,k)=>k<S.pats[i].len&&x.n.length));b.classList.toggle('q',i===U.queued)})}
-function pickPat(i){if(i===S.cur)return;if(U.playing){U.queued=i;send({t:'cur',i});renderPats();return}S.cur=i;U.sel=0;U.page=0;send({t:'cur',i});saveSoon();renderSeq()}
+function pickPat(i){if(i===S.cur&&!(U.playing&&U.queued>=0))return;if(U.playing){U.queued=i===S.cur?-1:i;/* the playing one again: stay */send({t:'cur',i});renderPats();return}S.cur=i;U.sel=0;U.page=0;send({t:'cur',i});saveSoon();renderSeq()}
 function buildSeq(){
   const L=[8,16,32,64];$('#plen').replaceChildren(...L.map(n=>{const b=h('button',{class:'btn sm'},String(n));b.onclick=()=>{PAT().len=n;if(U.sel>=n)U.sel=0;U.page=Math.min(U.page,(n-1)>>4);sendPat();renderSeq()};return b}));
   $('#swing').oninput=e=>{PAT().sw=+e.target.value;sendPat()};

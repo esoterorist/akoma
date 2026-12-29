@@ -417,7 +417,7 @@ class Engine{
     this.S={bpm:120,pats:Array.from({length:NPAT},blankPat)};
     this.vb=new Float32Array(2048);this.bl=new Float32Array(2048);this.br=new Float32Array(2048);this.bd=new Float32Array(2048);this.bv=new Float32Array(2048);
     this.verb=mkVerb(sr);this.echo=mkEcho(sr);this.fl=[new SVF(),new SVF()];
-    this.evq=[];this.rolls=new Map();this.sl=[{v:.5,tg:.5,held:false},{v:.5,tg:.5,held:false}];this.M={};
+    this.evq=[];this.rolls=new Map();this.sl=[{v:.5,tg:.5,hand:.5,ln:false,held:false},{v:.5,tg:.5,hand:.5,ln:false,held:false}];this.M={};
     this.q={playing:false,cur:0,queued:-1,cnt:0,tot:0,nextTick:0,stepLen:sr*60/120/4,rk:null,rkS:0,stopF:null,cueF:null,cueP:0,skip:new Array(NV).fill(-1)};
     this.km=null;this.kmQ=[];this.ext=false;this.xd=false;this.xb=false;this.nout=false;this.pend=null;this.bass=null;
     this.env=0;this.cg=1;this.RN=Math.round(sr*4);this.rbl=new Float32Array(this.RN);this.rbr=new Float32Array(this.RN);this.wi=0;
@@ -433,18 +433,18 @@ class Engine{
   msg(m){const q=this.q,S=this.S;
     switch(m.t){
       case'all':this.S=m.S;for(let i=0;i<NV;i++)this.P[i]=Object.assign({},V0,m.P[i]);this.G=Object.assign({},G0,m.G);this.mute=(m.mute||[]).slice(0,NV);while(this.mute.length<NV)this.mute.push(false);
-        this.sl[0].v=this.sl[0].tg=this.rest(0);this.sl[1].v=this.sl[1].tg=this.rest(1);if(this.au)this.au.reload();this.dirty=true;break;
+        for(let i=0;i<2;i++){const s=this.sl[i];s.v=s.tg=s.hand=this.rest(i);s.ln=false}if(this.au)this.au.reload();this.dirty=true;break;
       case'au':if(this.au)this.au.put(m.L.map(o=>o[1]==null?o:[o[0],o[1]-(this.cf||0),o[2],o[3]]),this.frame,this.sr);break;
       case'vp':if(!(this.au&&this.au.own(VK[m.v]+'.'+m.k,m.val)))this.P[m.v][m.k]=m.val;this.dirty=true;break;
       case'kit':for(let i=0;i<NV;i++)this.P[i]=Object.assign({},V0,m.P[i]);if(this.au)this.au.reload();this.dirty=true;break;
-      case'g':if(!(this.au&&this.au.own(m.k,m.val)))this.G[m.k]=m.val;if(m.k==='s1'||m.k==='s2'){const i=m.k==='s1'?0:1;this.sl[i].v=this.sl[i].tg=this.rest(i)}this.dirty=true;break;
+      case'g':if(!(this.au&&this.au.own(m.k,m.val)))this.G[m.k]=m.val;if(m.k==='s1'||m.k==='s2'){const i=m.k==='s1'?0:1;const s=this.sl[i];s.v=s.tg=s.hand=this.rest(i);s.ln=false}this.dirty=true;break;
       case'pat':S.pats[m.i]=m.p;break;
       case'st':{const tr=S.pats[m.pat].tr[m.tr];tr.v[m.i]=m.v;if(m.x)tr.x[m.i]=m.x;else delete tr.x[m.i];break}
       case'len':S.pats[m.pat].len=m.len;break;
       case'mute':this.mute[m.tr]=!!m.on;break;
       case'rec':this.recOn=!!m.on;this.quant=m.q!==false;break;
       case'bpm':S.bpm=m.v;if(!q.playing)q.stepLen=this.sr*60/S.bpm/4;break;
-      case'sl':{const s=this.sl[m.i];s.tg=clamp(+m.v||0,0,1);s.held=!!m.held;
+      case'sl':{const s=this.sl[m.i];s.tg=s.hand=clamp(+m.v||0,0,1);s.ln=false;s.held=!!m.held;
         if(m.held&&this.recOn&&q.playing){const p=S.pats[q.cur],n=Math.round(this.posOf(this.frame)),i=((q.cnt+n-q.tot)%p.len+p.len)%p.len;p.ln[m.i][i]=s.tg;this.emit({t:'lw',pat:q.cur,k:m.i,i,v:s.tg})}break}
       case'lnclr':S.pats[m.pat].ln[m.k].fill(null);break;
       case'hit':this.live(m.tr|0,clamp(+m.vel||.8,.05,1),m.p|0,!!m.rec);break;
@@ -476,7 +476,9 @@ class Engine{
     if(m.spf){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}
     const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick-sl*.05;/* a start only a few ms late still plays its downbeat (now); the catch-up is for joining mid-song */
     const k=late>0?Math.ceil(late/sl):0,p=this.S.pats[q.cur];q.nextTick+=k*sl;q.tot=k;q.cnt=(k+(m.since|0))%(p?p.len:16)/* m.since = 16ths the pattern has already run when a song starts midway */}
-  stop(){const q=this.q;q.playing=false;q.stopF=null;q.cueF=null;q.queued=-1;this.evq=this.evq.filter(e=>e.x);
+  /* a ribbon the beat's moves have moved goes back to where the hand left it */
+  letGo(i){const s=this.sl[i];if(s.ln&&!s.held){s.tg=s.hand;s.ln=false}}
+  stop(){const q=this.q;if(!this.keepLn){this.letGo(0);this.letGo(1)}q.playing=false;q.stopF=null;q.cueF=null;q.queued=-1;this.evq=this.evq.filter(e=>e.x);
     if(this.bass){this.emit({t:'nout',k:'off',n:this.bass.n,v:0,f:this.frame+(this.cf||0)});this.bass=null}
     this.emit({t:'pos',pl:0,s:-1,pat:q.cur})}
   push(e){const Q=this.evq;let i=Q.length;while(i>0&&Q[i-1].f>e.f)i--;Q.splice(i,0,e)}
@@ -490,7 +492,7 @@ class Engine{
       const x=tr.x[i];if(x&&x.c!=null&&x.c<100&&rnd01()*100>=x.c)continue;
       const vel=v>=3?1:v===2?nrm:nrm*.4,r=x&&x.r>1?Math.min(4,x.r|0):1,f0=tick+sw+(x&&x.t?clamp(x.t,-45,45)/100*stepLen:0);
       for(let k=0;k<r;k++)this.push({f:Math.max(this.frame,f0+k*stepLen/r),k:'h',tr:t,vel:k?vel*(.62+.1*k):vel,va:v>=3?0:(v===2?1:.4)*(k?.62+.1*k:1),p:x&&x.p?x.p:0,sl:!!(x&&x.s)&&k===0,st:q.tot})}
-    for(let k=0;k<2;k++){const sl=this.sl[k];if(sl.held&&this.recOn){p.ln[k][i]=sl.tg;this.emit({t:'lw',pat:q.cur,k,i,v:sl.tg});continue}const lv=p.ln[k][i];if(lv!=null&&!sl.held)this.push({f:tick,k:'ln',i:k,v:lv})}
+    for(let k=0;k<2;k++){const sl=this.sl[k];if(sl.held&&this.recOn){p.ln[k][i]=sl.tg;this.emit({t:'lw',pat:q.cur,k,i,v:sl.tg});continue}const lv=p.ln[k][i];if(lv!=null){if(!sl.held)this.push({f:tick,k:'ln',i:k,v:lv})}else if(!p.ln[k].some(v=>v!=null))this.push({f:tick,k:'ln',i:k,v:null})}
     this.push({f:tick,k:'pos',s:i,pat:q.cur});
     q.cnt++;q.tot++;q.nextTick=tick+stepLen}
   posOf(f){const q=this.q;return q.tot+(f-q.nextTick)/q.stepLen}
@@ -526,7 +528,7 @@ class Engine{
         if(this.G.nm){if(t===0){const n=clamp(36+(this.G.root|0)+p,0,127);if(this.bass)this.emit({t:'nout',k:'off',n:this.bass.n,v:0,f:F});
             this.emit({t:'nout',k:'on',n,v:Math.round(e.vel*127),f:F});this.bass={n,f:e.f+this.sr*clamp(.11*Math.pow(2,this.EP[0].dec*5.75)*.5,.08,2)}}}
         else{this.emit({t:'nout',k:'on',n:GM[t],v:Math.round(e.vel*127),f:F});this.emit({t:'nout',k:'off',n:GM[t],v:0,f:F+this.sr*.06})}}}
-    else if(e.k==='ln'){this.sl[e.i].tg=e.v}
+    else if(e.k==='ln'){if(e.v==null)this.letGo(e.i);else{const s=this.sl[e.i];s.tg=e.v;s.ln=true}}
     else if(e.k==='sw'){this.emit({t:'patsw',i:e.i})}
     else if(e.k==='pos'){this.emit({t:'pos',pl:1,s:e.s,pat:e.pat})}}
   /* ribbons → what they move, once a block */
@@ -770,7 +772,7 @@ function holdBtn(b,on,off){let id=null,t0=0,latched=false;
 
 /* ---------- undo ---------- */
 function snap(key){const now=performance.now();if(key&&U.snapK===key&&now-U.snapAt<900){U.snapAt=now;return}U.snapK=key||'';U.snapAt=now;U.undo.push({i:S.cur,p:JSON.stringify(pat())});if(U.undo.length>40)U.undo.shift()}
-function undo(){const u=U.undo.pop();if(!u){status('Nothing to undo.');return}S.pats[u.i]=fixPat(JSON.parse(u.p));sendPat(u.i);if(u.i===S.cur)renderBeat();status('Undone.')}
+function undo(){const u=U.undo.pop();if(!u){status('Nothing to undo.');return}clearTimeout(U.snapT);U.snapT=0;S.pats[u.i]=fixPat(JSON.parse(u.p));sendPat(u.i);if(u.i===S.cur)renderBeat();status('Undone.')}
 
 /* ---------- steps ---------- */
 function setStep(tr,i,v,x,quiet){const t=pat().tr[tr];t.v[i]=v;if(x&&Object.keys(x).length)t.x[i]=x;else delete t.x[i];if(!v)delete t.x[i];
@@ -795,8 +797,10 @@ function padDown(i,e){e.preventDefault();const b=padEls[i];try{b.setPointerCaptu
   if(m==='beats'){goBeat(i);return}
   const tg=padTarget(i,vel);if(!tg)return;
   if(m==='sounds'&&S.sel!==i){S.sel=i;renderSound();renderGl();renderPads();renderHint()}
+  /* one snapshot for a burst of recording into one beat, taken for a roll too */
+  if(U.rec&&U.playing&&!(U.snapT&&U.snapBeat===S.cur)){clearTimeout(U.snapT);snap();U.snapBeat=S.cur;U.snapT=setTimeout(()=>{U.snapT=0},4000)}
   if(U.roll){const id='p'+e.pointerId;ensureAudio().then(ok=>{if(ok&&U.held.has(e.pointerId))send({t:'roll',on:true,id,tr:tg.tr,vel:tg.vel,p:tg.p,rate:RATES[S.rate][0],rec:true})});U.held.set(e.pointerId,{roll:id})}
-  else{if(U.rec&&U.playing&&!U.snapT){snap();U.snapT=setTimeout(()=>{U.snapT=0},4000)}audition(tg.tr,tg.vel,tg.p,true);U.held.set(e.pointerId,{})}}
+  else{audition(tg.tr,tg.vel,tg.p,true);U.held.set(e.pointerId,{})}}
 function padMove(i,e){const hd=U.held.get(e.pointerId);if(hd&&hd.roll&&S.mode!=='levels')send({t:'rollv',id:hd.roll,vel:velOf(padEls[i],e)})}
 function padUp(i,e){padEls[i].classList.remove('dn');const hd=U.held.get(e.pointerId);if(!hd)return;U.held.delete(e.pointerId);
   if(hd.roll)send({t:'roll',on:false,id:hd.roll});
@@ -819,7 +823,7 @@ let hitT=0;function markHits(){const now=performance.now();let any=false;
   for(let t=0;t<NV;t++){const on=flash[t]>now;any=any||on;glEls[t].classList.toggle('hit',on);if(S.mode==='sounds'||S.mode==='mutes')padEls[t].classList.toggle('hit',on)}
   clearTimeout(hitT);if(any)hitT=setTimeout(markHits,60)}
 function renderHint(){const m=MODES.find(x=>x[0]===S.mode);$('#padHint').textContent=(m?m[2]:'').replace('the picked sound',VN[S.sel]);
-  $('#stepTools').hidden=S.mode!=='steps';$('#tuneTools').hidden=S.mode!=='tune';if(S.mode!=='steps')closeEdit();
+  $('#stepTools').hidden=S.mode!=='steps';$('#tuneTools').hidden=S.mode!=='tune';if(S.mode!=='steps')closeEdit();else renderEdit();/* an open step editor follows the picked sound */
   $('#octV').textContent=(S.oct>0?'+':'')+S.oct;
   $('#tuneNote').textContent=VF[S.sel]?(S.P[S.sel].kf?'In '+NOTE[S.G.root|0]+' '+S.scale.toLowerCase()+'. Home is '+noteName(S.sel)+'.':'Steps of '+S.scale.toLowerCase()+' from where '+VN[S.sel]+' is tuned ('+noteName(S.sel)+'). Switch Key on in Sound to tune it to the key.'):'Steps of '+S.scale.toLowerCase()+' above where '+VN[S.sel]+' is tuned.'}
 function setMode(m){S.mode=m;[...$('#modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(MODES[i][0]===m)));for(const [pid,hd] of U.held){if(hd.roll)send({t:'roll',on:false,id:hd.roll});if(hd.long)clearTimeout(hd.long)}U.held.clear();renderHint();renderPads();saveSoon()}
@@ -862,10 +866,10 @@ function drawRibs(){for(let k=0;k<2;k++){const R=ribEls[k];if(!R)continue;const 
 
 /* ---------- the grid ---------- */
 const glEls=[];let GC=null;
-function buildGrid(){const gl=$('#gl');for(let t=0;t<NV;t++){const b=h('button',{title:VL[t],onclick:()=>{S.sel=t;renderSound();renderGl();renderPads();renderHint();saveSoon();if(!U.playing)audition(t,.8,0)}},VN[t]);glEls.push(b);gl.append(b)}
+function buildGrid(){const gl=$('#gl');for(let t=0;t<NV;t++){const b=h('button',{title:VL[t],onclick:()=>{S.sel=t;renderSound();renderGl();renderPads();renderHint();renderEdit();saveSoon();if(!U.playing)audition(t,.8,0)}},VN[t]);glEls.push(b);gl.append(b)}
   const c=$('#grid');
   c.addEventListener('click',e=>{const r=c.getBoundingClientRect(),col=Math.floor((e.clientX-r.left)/r.width*16),row=Math.floor((e.clientY-r.top)/r.height*NV);if(col<0||col>15||row<0||row>=NV)return;const st=U.page*16+col;if(st>=pat().len)return;
-    if(S.sel!==row){S.sel=row;renderSound();renderGl();renderHint();renderPads()}tapStep(row,st)});
+    if(S.sel!==row){S.sel=row;renderSound();renderGl();renderHint();renderPads()}tapStep(row,st);renderEdit()});
   new ResizeObserver(()=>drawGrid()).observe(c)}
 function renderGl(){for(let t=0;t<NV;t++){glEls[t].classList.toggle('sel',t===S.sel);glEls[t].classList.toggle('m',!!S.mute[t])}}
 function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
@@ -939,7 +943,7 @@ function autoShow(k,n){if(n==null)delete AS[k];else AS[k]=n;const i=k.indexOf('.
 function renderTransport(){$('#bPlay').textContent=U.playing?'Stop':'Play';$('#bPlay').setAttribute('aria-pressed',String(U.playing));$('#bRec').setAttribute('aria-pressed',String(U.rec));$('#bQ').setAttribute('aria-pressed',String(U.quant))}
 function togglePlay(){if(RACKED&&RACK.linked()){ensureAudio();RACK.toggle();return}
   ensureAudio().then(ok=>{if(!ok)return;if(U.playing){send({t:'stop'});U.playing=false;U.queued=-1}else{send({t:'play',pat:S.cur});U.playing=true}renderTransport();renderPads()})}
-function setBpm(v,quiet){S.bpm=clamp(Math.round(v*2)/2,40,240);if(!quiet)$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});saveSoon()}
+function setBpm(v,quiet){S.bpm=clamp(RACKED?Math.round(v*10)/10:Math.round(v*2)/2,40,240);/* the rack's own steps are tenths: exports must match it */if(!quiet)$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});saveSoon()}
 function renderPages(){const n=pat().len/16;if(U.page>=n)U.page=n-1;
   segBtns($('#bars'),[[1,'1'],[2,'2'],[3,'3'],[4,'4']],()=>pat().len/16,v=>{snap();const p=pat(),old=p.len;p.len=v*16;if(U.es>=p.len)closeEdit();
     if(p.len>old&&!p.tr.some(t=>t.v.slice(old,p.len).some(Boolean))){for(const t of p.tr)for(let i=old;i<p.len;i++){t.v[i]=t.v[i%old];if(t.x[i%old])t.x[i]=Object.assign({},t.x[i%old])}for(const l of p.ln)for(let i=old;i<p.len;i++)l[i]=l[i%old]}
@@ -954,7 +958,7 @@ function wav24(L,R,sr){const n=L.length,b=new DataView(new ArrayBuffer(44+n*6)),
   let o=44;for(let i=0;i<n;i++)for(const c of[L,R]){const v=Math.round(clamp(c[i],-1,1)*8388607);b.setUint8(o,v&255);b.setUint8(o+1,(v>>8)&255);b.setUint8(o+2,(v>>16)&255);o+=3}return new Blob([b.buffer],{type:'audio/wav'})}
 async function saveWav(){if(A.dl===undefined){try{A.dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){A.dl=null}}
   if(!A.dl){status('Saving files works when this page is open in Claude.',true);return}
-  const sr=48000,e=ENG.create(sr);e.cf=0;e.msg(JSON.parse(JSON.stringify({t:'all',S:{bpm:S.bpm,pats:S.pats},P:S.P,G:S.G,mute:S.mute})));
+  const sr=48000,e=ENG.create(sr);e.cf=0;e.keepLn=1;/* the file's tail rings out as the last move left it */e.msg(JSON.parse(JSON.stringify({t:'all',S:{bpm:S.bpm,pats:S.pats},P:S.P,G:S.G,mute:S.mute})));
   const loops=2,spf=sr*60/S.bpm/4,body=Math.round(pat().len*loops*spf),N=body+sr*3,L=new Float32Array(N),R=new Float32Array(N);status('Rendering…');
   e.msg({t:'play',pat:S.cur,at:2/sr,spf,q:[]});e.msg({t:'stop',at:(body+1)/sr});
   for(let o=0,k=0;o<N;o+=128,k++){e.frame=o;const n=Math.min(128,N-o);e.process(L.subarray(o,o+n),R.subarray(o,o+n),n);if(k%2000===1999)await new Promise(r=>setTimeout(r))}
@@ -1002,14 +1006,16 @@ function init(){
   holdBtn($('#bRev'),()=>{U.rev=true;ensureAudio().then(()=>{if(U.rev)send({t:'rev',on:true})})},()=>{U.rev=false;send({t:'rev',on:false})});
   /* keys */
   const PK='1234qwerasdfzxcv';const kd=new Map();
-  window.addEventListener('keydown',e=>{if(e.target&&/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key.length===1?e.key.toLowerCase():e.key;
+  // the digit keys by their place: with Shift held (roll) e.key is a punctuation mark
+  const keyOf=e=>/^Digit[1-4]$/.test(e.code)?e.code[5]:e.key.length===1?e.key.toLowerCase():e.key;
+  window.addEventListener('keydown',e=>{if(e.target&&/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.metaKey||e.ctrlKey||e.altKey)return;const k=keyOf(e);
     if(k===' '){e.preventDefault();togglePlay();return}if(k==='Shift'){U.roll=true;$('#bRoll').setAttribute('aria-pressed','true');return}
     if(k==='['||k===']'){const i=MODES.findIndex(m=>m[0]===S.mode);setMode(MODES[(i+(k===']'?1:MODES.length-1))%MODES.length][0]);return}
     if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();S.sel=(S.sel+(k==='ArrowDown'?1:NV-1))%NV;renderSound();renderGl();renderPads();renderHint();return}
     if(k==='ArrowLeft'||k==='ArrowRight'){e.preventDefault();const n=pat().len/16;U.page=(U.page+(k==='ArrowRight'?1:n-1))%n;U.follow=false;$('#bFollow').setAttribute('aria-pressed','false');renderPages();renderPads();drawGrid();return}
     const pi=PK.indexOf(k);if(pi>=0&&!e.repeat){kd.set(k,pi);padDown(pi,{preventDefault(){},pointerId:'k'+pi,pointerType:'keyboard',type:'pointerdown'});return}
     if(k==='Enter'&&!e.repeat){e.preventDefault();$('#bRec').click()}});
-  window.addEventListener('keyup',e=>{const k=e.key.length===1?e.key.toLowerCase():e.key;if(k==='Shift'){U.rollH.release();return}const pi=kd.get(k);if(pi!=null){kd.delete(k);padUp(pi,{pointerId:'k'+pi,type:'pointerup'})}});
+  window.addEventListener('keyup',e=>{const k=keyOf(e);if(k==='Shift'){U.rollH.release();return}const pi=kd.get(k);if(pi!=null){kd.delete(k);padUp(pi,{pointerId:'k'+pi,type:'pointerup'})}});
   window.addEventListener('blur',()=>{U.rollH.release()});
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{GC=null;drawGrid()});
   renderTransport();renderHint();renderBeat();renderSound();renderGl();requestAnimationFrame(frame);

@@ -428,7 +428,7 @@ class Eng{
       if(e.pat!==this.lp){this.lp=e.pat;this.ov={};this.dirty=true}
       if(p&&p.ln)for(const l of p.ln){if(!l.k||!(l.k in P0))continue;const v=l.v[e.s];if(v!=null){this.ov[l.k]=v;this.dirty=true}
         else if(l.r&&l.k in this.ov){/* Return: past its last point the lane lets the knob go */let m=e.s+1;while(m<p.len&&l.v[m]==null)m++;if(m>=p.len){delete this.ov[l.k];this.dirty=true}}}
-      for(const k in this.ov)if(!p||!p.ln||!p.ln.some(l=>l.k===k)){delete this.ov[k];this.dirty=true}this.emit({t:'pos',pl:true,s:e.s,pat:e.pat});break}}}
+      for(const k in this.ov)if(!p||!p.ln||!p.ln.some(l=>l.k===k&&l.v.some((v,i)=>i<p.len&&v!=null)/* a cleared lane lets go too */)){delete this.ov[k];this.dirty=true}this.emit({t:'pos',pl:true,s:e.s,pat:e.pat});break}}}
   /* ---------- audio ---------- */
   process(L,R,n,SL,SR){for(let a=0;a<n;a+=128){const m=Math.min(128,n-a);this.block(L.subarray(a,a+m),R.subarray(a,a+m),m,SL&&SL.subarray(a,a+m),SR&&SR.subarray(a,a+m));}}
   block(L,R,n,SL,SR){const sr=this.sr,q=this.q,V=this.v,x=this.x,G=this.G,evq=this.evq,W=this.w;

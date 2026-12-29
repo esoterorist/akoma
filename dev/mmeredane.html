@@ -283,7 +283,7 @@ function MMD_ENGINE(){
       case'cue':if(!Q)break;if(!run){Q.cur=clamp(m.i|0,0,Q.pats.length-1);cue=null}else cue={i:m.i|0,f:m.at!=null?F(m.at):null};break;
       case'nout':nout=!!m.on;break;
       case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat,s:m.s});break;
-      case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
+      case'stop':if(m.at==null)for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='play')evq.splice(i,1);/* a stop now cancels a start still waiting for its bar, which would otherwise land after it */push({f:m.at!=null?F(m.at):0,k:'stop'});break;
       case'rsw':rsw=clamp(+m.v||0,0,.5);break;
       case'rk':applyRk(m);break;
       case'bpm':if(!rk)spf=sr*60/m.v/4;break;
@@ -447,8 +447,10 @@ function onEng(m){switch(m.t){
 function hitPad(l,v){ensureAudio().then(ok=>{if(ok)send({t:'trig',l,v})})}
 
 /* ---------- history ---------- */
-function snap(){U.hist.push(JSON.stringify({P:S.P,pat:pat(),cur:S.sq.cur}));if(U.hist.length>40)U.hist.shift()}
-function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);Object.assign(P,fixP(o.P));S.sq.pats[o.cur]=fixPat(o.pat);S.sq.cur=o.cur;pSend();sqSend(true);saveSoon();syncAll()}
+function snap(){U.hist.push(JSON.stringify({P:S.P,pat:pat(),cur:S.sq.cur,name:S.name}));if(U.hist.length>40)U.hist.shift()}
+function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);
+  const{mute,vol,split}=P;Object.assign(P,fixP(o.P),{mute,vol,split});/* these take no snapshot of their own, so an older one must not put them back */if(typeof o.name==='string')S.name=o.name;
+  S.sq.pats[o.cur]=fixPat(o.pat);if(!U.playing)S.sq.cur=o.cur;/* playing: the panel stays on the pattern that sounds */pSend();sqSend(true);saveSoon();syncAll()}
 
 /* ---------- voice controls ---------- */
 const lg=(a,b)=>({to:x=>a*Math.pow(b/a,x),from:v=>Math.log(v/a)/Math.log(b/a)}),ln=(a,b)=>({to:x=>a+(b-a)*x,from:v=>(v-a)/(b-a)});

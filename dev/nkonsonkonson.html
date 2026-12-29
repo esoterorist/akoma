@@ -1306,7 +1306,9 @@ function trigger(ti,t,o){
   src.start(t,off,len); src.stop(end+0.02);
   const v={src,env,end,t}; LIVE.add(v); if(LIVE.size>48){ const now=ctx.currentTime; LIVE.forEach(x=>{ if(x.end<now-0.5) LIVE.delete(x); }); }
   if(g('rvb')>0||au&&PA.m.has('t'+(ti+1)+'.rvb')) feedRev(t);
-  if(p.mono){ const pv=VO[ti]; if(pv&&pv.end>t&&pv!==v) choke(pv,t); VO[ti]=v; }
+  // mono: VO[ti] chains back by start time, so a trig already scheduled after a pad hit (nx) still sounds and chokes it
+  if(p.mono){ let w=VO[ti], nx=null; while(w&&w.t>t){ nx=w; w=w.prev; } if(w&&w.end>t) choke(w,t); v.prev=w; if(w&&w.t<=ctx.currentTime) w.prev=null;
+    if(nx){ if(v.end>nx.t) choke(v,nx.t); nx.prev=v; } else VO[ti]=v; }
   T.ev.push({t,kind:'trig',ti,a:p.rev?1-b:a,b:p.rev?1-a:b,d:dur});
 }
 function choke(v,t){ const p=v.env.gain; try{ if(p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(t); else p.cancelScheduledValues(t); p.setTargetAtTime(0,t,0.003); }catch(e){} try{ v.src.stop(t+0.03); }catch(e){} v.end=t; }
@@ -1321,12 +1323,12 @@ function stopTimer(){ if(timerW) timerW.postMessage(0); if(timerI){ clearInterva
 const swingOff=d=>(S.swing/50-1)*d;
 function condOK(c,loop,ts){ switch(c){ case 'FILL': return S.fill; case '!FILL': return !S.fill; case 'PRE': return ts.pre; case '!PRE': return !ts.pre; case '1ST': return loop===0; case '!1ST': return loop>0; }
   const k=c.indexOf(':'); const x=+c.slice(0,k), y=+c.slice(k+1); return loop%y===x-1; }
-function resetTracks(t){ T.gen++; T.trs=S.tracks.map(()=>({n:0,next:t,pre:false})); }
+function resetTracks(t){ T.gen++; T.sw=null; T.trs=S.tracks.map(()=>({n:0,next:t,pre:false})); }
 function play(at,since){ if(at==null&&window.RACK&&RACK.linked()){ ensureCtx(); RACK.toggle(); return; } const ctx=ensureCtx(); if(T.running) return; const t=at!=null?at:ctx.currentTime+0.08; T.stopAt=null;
   if(S.queued!=null){ S.pat=S.queued; S.queued=null; }
   T.running=true; T.cue=null; T.master={n:0,next:t}; T.patStart=0; T.barT.clear(); resetTracks(t); T.ev.length=0; T.ph.fill(-1);
   if(since>0){ T.patStart=-since; T.trs.forEach((x,i)=>{ const sc=tpat(i).scale; x.n=Math.ceil(since*sc-1e-6); x.next=RKADV(t,x.n/sc-since); }); }   // a song started midway: every track stands where it would have
-  S.lanes.forEach(L=>{ if(L.pend) L.pend=null; L.anchor=0; L._last=null; });
+  S.lanes.forEach(L=>{ const p=L.pend; if(p&&p.kind==='rec'&&p.state==='arm') p.start=0; else L.pend=null; L.anchor=0; L._last=null; });   // Rec pressed while the rack was bringing this machine in stays armed
   startTimer(); if(PA&&at!=null) Promise.resolve().then(()=>0).then(()=>0).then(tick); else tick(); refreshTransport(); }   // started by the rack: its lanes arrive as its call returns, so the first trigs are scheduled right after that
 function stop(){ if(T._st){ clearTimeout(T._st); T._st=0; } if(!T.running) return; T.stopAt=null; T.running=false; stopTimer(); silence(); const t=S.ctx.currentTime;
   S.lanes.forEach(L=>{ L.pend=null; if(L._src) L._src.forEach(s=>{ try{ s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(0,t,0.01); s.src.stop(t+0.08); }catch(e){} }); L._src=[]; });
@@ -1334,7 +1336,10 @@ function stop(){ if(T._st){ clearTimeout(T._st); T._st=0; } if(!T.running) retur
   T.ph.fill(-1); T.ev.length=0; S.queued=null; refreshTransport(); dirty.grid=true; dirty.ph=true; }
 function tick(){
   if(!T.running) return; let h=S.ctx.currentTime+LOOK; let guard=0;
-  { let ex=0; for(let i=0;i<NT;i++){ const tr=tpat(i); if(tr&&tr.steps&&tr.steps.some(x=>x&&x.micro<0)) ex=Math.max(ex,stepDur()/(tr.scale||1)); } h+=ex; }   // a step pulled early by micro-timing plays up to a step before its grid: look that much further ahead
+  { let ex=0; const nx=S.queued!=null?S.queued:T.cue?T.cue.pat:S.chain&&!T.arr?nextFilled(S.pat):null;
+    for(let i=0;i<NT;i++){ const tr=tpat(i); if(tr&&tr.steps&&tr.steps.some(x=>x&&x.micro<0)) ex=Math.max(ex,stepDur()/(tr.scale||1));
+      const u=nx!=null&&S.pats[nx].tr[i]; if(u&&u.steps[0].on&&u.steps[0].micro<0) ex=Math.max(ex,stepDur()/(u.scale||1)); }   // and the first step of the pattern coming next
+    h+=ex; }   // a step pulled early by micro-timing plays up to a step before its grid: look that much further ahead
   if(T.stopAt!=null){ const e=T.stopAt-1e-4; if(T.master.next>=e&&T.trs.every(x=>x.next>=e)){ /* everything up to the stop is scheduled, but it hasn't sounded yet: stop when the time comes, or silence() cuts the last notes */ if(!T._st) T._st=setTimeout(()=>{ T._st=0; if(T.running&&T.stopAt!=null) stop(); },Math.max(0,(T.stopAt-S.ctx.currentTime)*1000)); return; } h=Math.min(h,e); }
   while(guard++<4000){
     let ti=-1, tn=T.master.next;
@@ -1346,13 +1351,15 @@ function tick(){
 }
 function nextFilled(i){ for(let k=1;k<=8;k++){ const j=(i+k)%8; if(patHas(j)) return j; } return i; }
 function patHas(j){ return S.pats[j].tr.some(tr=>tr.steps.some((s,k)=>k<tr.len&&s.on)); }
+// the switch is scheduled before it is heard: keep where the old pattern's tracks stood, for pad hits that still belong to it
+function switchPat(np,n,t){ const sw={t,pat:S.pat,trs:T.trs}; S.pat=np; T.patStart=n; resetTracks(t); if(sw.pat!==np) T.sw=sw; T.ev.push({t,kind:'pat'}); }
 function masterStep(n,t){
   // a cue from the rack's Arranger: start that pattern from its top on this step
-  if(T.cue&&t>=T.cue.t-1e-4){ const np=T.cue.pat; T.cue=null; S.queued=null; S.pat=np; T.patStart=n; resetTracks(t); T.ev.push({t,kind:'pat'}); }
+  if(T.cue&&t>=T.cue.t-1e-4){ const np=T.cue.pat; T.cue=null; S.queued=null; switchPat(np,n,t); }
   const P=pat(), pos=n-T.patStart;
   if(pos>0&&pos%P.len===0){
     let np=S.queued; if(np==null&&S.chain&&!T.arr) np=nextFilled(S.pat);
-    if(np!=null&&np!==S.pat){ S.pat=np; T.patStart=n; resetTracks(t); T.ev.push({t,kind:'pat'}); }
+    if(np!=null&&np!==S.pat) switchPat(np,n,t);
     else if(S.queued!=null) T.ev.push({t,kind:'pat'});
     S.queued=null;
   }
@@ -1482,7 +1489,7 @@ function finishTake(){ const k=S.take; if(!k) return; S.take=null; refreshTransp
   const n=k.chunks.reduce((s,c)=>s+c.L.length,0); if(n<64){ toast('That take was empty.'); return; }
   const L=new Float32Array(n), R=new Float32Array(n); let o=0; k.chunks.forEach(c=>{ L.set(c.L,o); R.set(c.R,o); o+=c.L.length; });
   const bars=Math.max(1,Math.round(n/S.ctx.sampleRate/barDur()));
-  S.takes.unshift({name:`take_${pad2(S.takes.length+1)}_${Math.round(S.bpm)}bpm`,L,R,sr:S.ctx.sampleRate,bars,dur:n/S.ctx.sampleRate});
+  S.takes.unshift({name:`take_${pad2(S.takes.length+1)}_${Math.round(S.bpm)}bpm`,L,R,sr:S.ctx.sampleRate,bars,bd:barDur(),dur:n/S.ctx.sampleRate});
   renderTakes(); toast(`Take recorded: ${bars} bar${bars>1?'s':''}. Find it under Export.`); }
 function printBars(N){
   if(!T.running){ toast('Print grabs the last bars while the sequencer plays. Press Play first.'); return; }
@@ -1556,9 +1563,13 @@ function grabNotes(){
   if(!hs.length){ toast(`No pad hits in the last ${pat().len/16} bar${pat().len>16?'s':''}. Play the pads first, Grab keeps what you just did.`); return; }
   pushUndo(); hs.forEach(h=>writeHit(h.ti,h.kf,h.vel,h.slice)); dirty.grid=true; save();
   toast(`Grabbed ${hs.length} hit${hs.length>1?'s':''} into pattern ${PATN[S.pat]}.`); }
-function writeHit(ti,kf,vel,slice){ const tr=tpat(ti), k=Math.round(kf), idx=((k%tr.len)+tr.len)%tr.len, st=tr.steps[idx];
+// which pattern a pad hit at time t is written in, and where
+function hitPlace(ti,t){ const w=T.sw;
+  if(T.running&&w&&t<w.t){ const ts=w.trs[ti], d=stepDur()/S.pats[w.pat].tr[ti].scale, kf=ts.n+(t-ts.next)/d; if(ts.next+(Math.round(kf)-ts.n)*d<w.t-1e-4) return {pat:w.pat,kf}; }
+  return {pat:S.pat,kf:trackFrac(ti,t)}; }
+function writeHit(ti,kf,vel,slice,pi=S.pat){ const tr=S.pats[pi].tr[ti], k=Math.round(kf), idx=((k%tr.len)+tr.len)%tr.len, st=tr.steps[idx];
   st.on=true; st.vel=vel; st.slice=slice; st.cond=''; st.prob=100; st.roll=0; st.micro=S.quant?0:clamp(Math.round((kf-k)*24),-23,23);
-  if(T.running&&k>=T.trs[ti].n) st._skip=k; dirty.grid=true; }
+  if(T.running&&pi===S.pat&&k>=T.trs[ti].n) st._skip=k; dirty.grid=true; }
 function trackFrac(ti,t){ if(!T.running) return null; const ts=T.trs[ti], d=stepDur()/tpat(ti).scale; return ts.n+(t-ts.next)/d; }
 function padHit(pi,vel){
   const ctx=ensureCtx(); let ti=pi, slice=-1;
@@ -1566,9 +1577,9 @@ function padHit(pi,vel){
   if(!S.tracks[ti].buf){ toast(`Track ${pad2(ti+1)} is empty. Drop a sample on it.`); return; }
   const t=ctx.currentTime+0.004;
   trigger(ti,t,{vel,lk:null,slice:slice>=0?slice:0,stepIdx:0});
-  const kf=trackFrac(ti,t);
-  S.hits.push({ti,kf,t,vel,slice,pat:S.pat,gen:T.gen}); if(S.hits.length>600) S.hits.splice(0,200);
-  if(S.rec&&T.running&&kf!=null){ writeHit(ti,kf,vel,slice); save(); }
+  const {pat:hp,kf}=hitPlace(ti,t);
+  S.hits.push({ti,kf,t,vel,slice,pat:hp,gen:T.gen}); if(S.hits.length>600) S.hits.splice(0,200);
+  if(S.rec&&T.running&&kf!=null){ writeHit(ti,kf,vel,slice,hp); save(); }
   flashPad(pi);
 }
 function flashPad(pi){ const el=padEls[pi]; if(!el) return; el.classList.add('hit'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('hit'),110); }
@@ -1600,7 +1611,7 @@ function refreshAll(){ REFRESH.forEach(f=>f()); refreshHeads(); refreshTransport
 function refreshSoundOnly(){ REFRESH.forEach(f=>f()); dirty.wave=true; }
 function setTab(t){ S.tab=t; $$('#tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===t))); $$('.tabbody').forEach(p=>p.hidden=p.dataset.panel!==t); dirty.wave=true; }
 function setStatus(m){ $('#st-l').textContent=m; }
-const scaleLbl=s=>(SCALES.find(x=>x[0]===s)||[0,s+'×'])[1];
+const scaleLbl=s=>(SCALES.find(x=>x[0]===s)||[0,+s.toFixed(2)+'×'])[1];
 
 function refreshHeads(){
   const tk=trk(), tr=tpat(), ti=S.sel;
@@ -1708,7 +1719,7 @@ function drawWave(){ if(S.tab!=='sound') return; const cv=$('#tk-wave'), {g,W,H,
   if(n<=1){ g.fillStyle=C.faint2; g.fillRect(0,0,p.start*W,H); g.fillRect(p.end*W,0,W-p.end*W,H); }
   g.fillStyle=C.ink; for(let x=0;x<W;x+=d){ let k=Math.floor(x/W*P.length); if(p.rev) k=P.length-1-k; const h=Math.max(d*0.5,P[k]*(mid-6*d)); g.fillRect(x,mid-h,Math.max(1,d*0.8),h*2); }
   if(n>1){ g.fillStyle=C.mute; g.font=`500 ${8*d}px ${MONO}`; for(let k=0;k<n;k++){ const x=k/n*W; if(k) g.fillRect(x,0,Math.max(1,d*0.6),H); if(n<=32&&W/n>16*d) g.fillText(String(k+1),x+3*d,10*d); } }
-  if(p.sync){ g.fillStyle=C.live; g.font=`600 ${8*d}px ${MONO}`; g.fillText(`SYNC ${SYNCS.find(s=>s[0]===p.sync)[1].toUpperCase()}`,W-70*d,H-6*d); } }
+  if(p.sync){ g.fillStyle=C.live; g.font=`600 ${8*d}px ${MONO}`; g.fillText(`SYNC ${(SYNCS.find(s=>s[0]===p.sync)||[0,p.sync+' bars'])[1].toUpperCase()}`,W-70*d,H-6*d); } }
 const ringEls=[];
 function barFloat(){ if(!T.running||T.uiN<0) return 0; return (T.uiN+(S.ctx.currentTime-T.uiT)/stepDur())/16; }
 function drawRing(li){ const L=S.lanes[li], cv=ringEls[li]; if(!cv) return; const {g,W,H,d}=fit(cv); g.clearRect(0,0,W,H);
@@ -1920,11 +1931,11 @@ function renderTakes(){ const host=$('#takes'); host.innerHTML='';
     el.addEventListener('click',e=>{ const a=e.target.closest('button'); if(!a) return; const act=a.dataset.a;
       if(act==='save') saveWav(k.name,[k.L,k.R],k.sr);
       else if(act==='del'){ S.takes.splice(i,1); renderTakes(); }
-      else { const li=act==='l1'?0:1; const n=Math.round(k.bars*barDur()*k.sr), L=k.L.slice(0,Math.min(n,k.L.length)), R=k.R.slice(0,L.length); setLaneBuf(li,arrToBuf(L,R,k.sr),k.bars,T.running?Math.ceil(T.master.n/16):0); toast(`Take loaded into ${S.lanes[li].name}.`); } });
+      else { const li=act==='l1'?0:1; const n=Math.round(k.bars*(k.bd||barDur())*k.sr), L=new Float32Array(n), R=new Float32Array(n); L.set(k.L.subarray(0,n)); R.set(k.R.subarray(0,n));   /* bars as long as when it was recorded, not at today's tempo; a short take ends in silence */ setLaneBuf(li,arrToBuf(L,R,k.sr),k.bars,T.running?Math.ceil(T.master.n/16):0); toast(`Take loaded into ${S.lanes[li].name}.`); } });
     host.appendChild(el); }); }
 
 /* ============================================================ persistence */
-function fixTrackPat(s){ const tr=newTrackPat(); if(!s) return tr; tr.len=clamp(s.len|0||16,1,64); tr.scale=SCALES.some(x=>x[0]===s.scale)?s.scale:1; tr.eu={p:(s.eu&&s.eu.p)|0,r:(s.eu&&s.eu.r)|0};
+function fixTrackPat(s){ const tr=newTrackPat(); if(!s) return tr; tr.len=clamp(s.len|0||16,1,64); tr.scale=s.scale>=0.01&&s.scale<=4?+s.scale:1;   /* a loop sent to a track can run at a speed the buttons don't list */ tr.eu={p:(s.eu&&s.eu.p)|0,r:(s.eu&&s.eu.r)|0};
   tr.steps=tr.steps.map((d,k)=>{ const o=s.steps&&s.steps[k]; if(!o) return d; const st=Object.assign(d,o); st.lk=Object.assign({},o.lk||{}); return st; }); return tr; }
 function fixPat(p){ const np=newPat(); if(!p) return np; np.len=clamp((p.len|0)||16,16,64); np.tr=np.tr.map((_,ti)=>fixTrackPat(p.tr&&p.tr[ti])); return np; }
 function serial(){ return {v:1,app:'NKN-08',bpm:S.bpm,swing:S.swing,pat:S.pat,chain:S.chain,loopBars:S.loopBars,keep:S.keep,src:S.src,repRate:S.repRate,djf:S.djf,xf:S.xf,scenes:S.scenes,bits:S.bits,quant:S.quant,
@@ -1932,7 +1943,8 @@ function serial(){ return {v:1,app:'NKN-08',bpm:S.bpm,swing:S.swing,pat:S.pat,ch
   pats:clone(S.pats),lanes:S.lanes.map(L=>({bars:L.bars,anchor:L.anchor,vol:L.vol,mute:L.mute,rev:L.rev,half:L.half,buf:L.buf?L.buf._nid:null}))}; }
 function applyState(st,bufs){
   if(T.running) stop();
-  S.bpm=clamp(+st.bpm||128,40,240); S.swing=clamp(+st.swing||50,50,75); S.pat=clamp(st.pat|0,0,7); S.chain=!!st.chain; S.loopBars=[1,2,4,8].includes(st.loopBars)?st.loopBars:2; S.keep=st.keep??1; S.src=st.src==='track'?'track':'main';
+  if(!(window.RACK&&RACK.linked())) S.bpm=clamp(+st.bpm||128,40,240);   /* in the rack the rack's tempo stays */
+  S.swing=clamp(+st.swing||50,50,75); S.pat=clamp(st.pat|0,0,7); S.chain=!!st.chain; S.loopBars=[1,2,4,8].includes(st.loopBars)?st.loopBars:2; S.keep=st.keep??1; S.src=st.src==='track'?'track':'main';
   S.repRate=st.repRate||0.25; S.djf=+st.djf||0; S.xf=+st.xf||0; S.scenes={A:st.scenes&&st.scenes.A||null,B:st.scenes&&st.scenes.B||null}; S.bits=st.bits===16?16:24; S.quant=st.quant!==false;
   S.pats=Array.from({length:8},(_,i)=>fixPat(st.pats&&st.pats[i])); S.hist=[]; S.step=null; S.queued=null;
   S.tracks.forEach((tk,i)=>{ const o=st.tracks&&st.tracks[i]||{}; tk.name=(o.name||'TRACK '+(i+1)).slice(0,12); tk.p=Object.assign(PDEF(),o.p||{}); tk.mute=!!o.mute; tk.solo=!!o.solo;
@@ -2037,6 +2049,7 @@ function handleEv(e,now){
 const ledEls=()=>rowEls.map(r=>r.querySelector('.led'));
 let LEDS=null;
 function frame(){
+  requestAnimationFrame(frame);   // first: one drawing error must not stop the screen for good
   if(S.ctx){ const now=S.ctx.currentTime;
     if(T.ev.length){ const keep=[]; for(const e of T.ev){ if(e.t<=now) handleEv(e,now); else keep.push(e); } T.ev=keep; }
     if(lastTrig&&now>lastTrig.until){ lastTrig=null; dirty.wave=true; }
@@ -2050,7 +2063,6 @@ function frame(){
   if(dirty.lanes){ drawLaneUI(); dirty.lanes=false; }
   if(!LEDS) LEDS=ledEls(); const pn=performance.now(); LEDS.forEach((l,i)=>{ const on=pn<T.ledT[i]; if(l._on!==on){ l._on=on; l.classList.toggle('on',on); } });
   S.lanes.forEach((_,i)=>drawRing(i));
-  requestAnimationFrame(frame);
 }
 
 /* ============================================================ boot */

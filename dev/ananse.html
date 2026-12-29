@@ -389,7 +389,7 @@ function env(){return{e:0,st:0}}
 function voice(i){return{i,on:false,n:60,src:0,vel:1,vg:1,gate:false,age:0,t:0,p:Math.random(),dt:.001,w:.5,
   ae:env(),fe:env(),kg:0,kgt:0,det:0,dw:0,dwt:0,gl:1,gr:1,a1:1,a2:0,a3:0,b1c:1,b2c:0,b3c:0,k1:1.4,k2:1.4,s1:0,s2:0,s3:0,s4:0}}
 function newQ(){return{playing:false,song:false,cur:0,queued:-1,cpos:0,crep:0,cnt:0,lc:0,base:0,tot:0,cyc:0,pre:true,fill:false,
-  nextTick:0,stepLen:1,pos16:0,tr:0,rep:0,repS:0,repE:0,hold:false,sus:false,susN:[],oct:false,swell:false,swF:0,dark:false,wash:false,freeze:false,
+  nextTick:0,stepLen:1,pos16:0,tr:0,rep:0,repS:0,repE:0,hold:false,sus:false,susB:false,susN:[],oct:false,swell:false,swF:0,dark:false,wash:false,freeze:false,
   snd:[],relF:0,kx:{},hist:[],mh:{},recLast:null,info:null}}
 function mkGate(g){return{g:g||'r',ch:100,cd:'',mi:0,rt:1,sm:0}}
 
@@ -480,12 +480,12 @@ class Engine{
       case'tr':q.tr=m.v|0;break;
       case'song':{q.song=!!m.on&&S.chain.length>0;if(q.song){const k=S.chain.findIndex(c=>c.pat===q.cur);if(k<0){q.cpos=S.chain.length-1;q.crep=1e6}else{q.cpos=k;q.crep=0}}break}
       case'perf':this.perf(m.k,!!m.on,m.n);break;
-      case'sus':this.setSus(!!m.on);break;
+      case'sus':q.susB=!!m.on;this.setSus();break;
       case'motHold':if(m.on)q.mh[m.k]=1;else delete q.mh[m.k];this.upd();break;
       case'kon':this.kon(m);break;
       case'koff':this.koff(m);break;
       case'panic':this.allOff(true);q.kx={};q.susN=[];break;
-      case'take':this.takeMsg(!!m.on);break;
+      case'take':this.takeMsg(!!m.on,m.wait);break;
     }}
   /* ---------- transport ---------- */
   /* a song started midway: stand where the pattern would be after n 16ths */
@@ -503,8 +503,8 @@ class Engine{
   seqOff(){for(const v of this.v)if(v.on&&v.gate&&v.src===1)this.noteOff(v.n,1)}
   allOff(hard){for(const v of this.v){if(hard){v.on=false;v.gate=false;v.ae.st=0;v.ae.e=0;v.fe.e=0;v.kg=0}else if(v.gate)this.noteOff(v.n,v.src)}
     if(hard){this.sa.st=0;this.sa.e=0;this.sf.st=0;this.sf.e=0}}
-  takeMsg(on){const tk=this.take,q=this.q;
-    if(on){if(tk.st!==0)return;if(!q.playing){this.play(false);this.takeBegin(q.nextTick)}else{tk.st=1;this.emit({t:'takeArm'})}}
+  takeMsg(on,wait){const tk=this.take,q=this.q;
+    if(on){if(tk.st!==0)return;if(!q.playing&&!wait/* wait: the 'play' is right behind, arm for its first step */){this.play(false);this.takeBegin(q.nextTick)}else{tk.st=1;this.emit({t:'takeArm'})}}
     else{if(tk.st===2){tk.st=3;tk.endF=-1;this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
   takeBegin(f){const tk=this.take;tk.st=2;tk.startF=Math.ceil(f);tk.endF=-1;tk.log=[];tk.L=new Float32Array(16384);tk.R=new Float32Array(16384);tk.w=0;tk.bpm=this.S.bpm;
     this.emit({t:'takeStart',sr:this.sr,bpm:this.S.bpm})}
@@ -513,11 +513,12 @@ class Engine{
   /* ---------- perform ---------- */
   perf(k,on,n){const q=this.q;
     if(k==='rep'){if(on){q.rep=clamp(n|0||4,1,16);q.repS=q.lc;q.repE=q.lc}else q.rep=0}
-    else if(k==='hold'){q.hold=on;this.setSus(on)}
+    else if(k==='hold'){q.hold=on;this.setSus()}
     else if(k==='swell'){q.swell=on;q.swF=this.frame}
     else if(k==='oct')q.oct=on;else if(k==='fill')q.fill=on;else if(k==='dark')q.dark=on;
     else if(k==='wash'||k==='freeze'){q[k]=on;this.upd()}}
-  setSus(on){const q=this.q;q.sus=on;if(!on){const held=new Set();for(const k in q.kx)for(const n of q.kx[k])held.add(n);
+  /* two things hold notes, the Hold button / pedal and the Hold pad: they let go only when both have */
+  setSus(){const q=this.q;q.sus=q.susB||q.hold;if(!q.sus){const held=new Set();for(const k in q.kx)for(const n of q.kx[k])held.add(n);
     for(const n of q.susN)if(!held.has(n))this.noteOff(n,2);q.susN=[]}}
   /* ---------- sequencer ---------- */
   pat(){return this.S.patterns[this.q.cur]}
@@ -937,7 +938,7 @@ function loadState(){let s=null;try{const raw=localStorage.getItem(LS);if(raw)s=
 let S=loadState()||defaultState();
 const U={page:0,follow:true,sel:0,tab:'step',vtab:'tone',rec:false,quant:true,kmode:'play',kbOct:0,vel:100,latch:false,perf:{},
   playing:false,pos:null,posDirty:true,undo:[],redo:[],motArm:false,take:null,takeSt:0,tk:null,clip:null,cclip:null,tr:0,keysDown:new Map(),entry:new Set(),
-  drag:null,paint:null,patDirty:false,lockDrag:false,envDirty:true,live:{},mem:false,midi:null,sus:false};
+  drag:null,paint:null,takeWant:0,patDirty:false,lockDrag:false,envDirty:true,live:{},mem:false,midi:null,sus:false};
 const A={ctx:null,send:null,mode:'',an:null,dl:undefined,busy:false,starting:null,sr:48000};
 let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
 const P=()=>S.patterns[S.cur];
@@ -976,6 +977,9 @@ window.addEventListener('pointerdown',()=>{ensureAudio()},{capture:true,once:tru
 function pushUndo(){U.undo.push({i:S.cur,p:JSON.stringify(P())});if(U.undo.length>80)U.undo.shift();U.redo=[]}
 function undo(){const u=U.undo.pop();if(!u){toast('Nothing to undo');return}U.redo.push({i:u.i,p:JSON.stringify(S.patterns[u.i])});S.patterns[u.i]=JSON.parse(u.p);sendPat(u.i);renderAll();toast('Undo')}
 function redo(){const u=U.redo.pop();if(!u){toast('Nothing to redo');return}U.undo.push({i:u.i,p:JSON.stringify(S.patterns[u.i])});S.patterns[u.i]=JSON.parse(u.p);sendPat(u.i);renderAll();toast('Redo')}
+/* a step slider: one undo entry per drag or key press, taken before its first change. Call what this returns in the input handler */
+function undoOnce(inp){let fresh=true;const arm=e=>{if(!e.repeat)fresh=true};for(const t of['pointerdown','keydown','change'])inp.addEventListener(t,arm);return()=>{if(fresh){fresh=false;pushUndo()}}}
+function uctl(id,label,min,max,get,set,fmt){let undo1;const w=ctl(id,label,min,max,get,v=>{undo1();set(v)},fmt);undo1=undoOnce(w.querySelector('input'));return w}
 function edit(fn,noUndo){if(!noUndo)pushUndo();fn(P());sendPat();renderGrid();renderStep();renderVoiceMarks();renderPatseg()}
 let toastT=0;function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('show'),1700)}
 function status(t,err){const s=$('#xstat');if(s){s.textContent=t;s.classList.toggle('err',!!err)}}
@@ -1030,7 +1034,7 @@ function buildToolbar(){
   $('#len').addEventListener('change',e=>setLen(clamp(+e.target.value|0,1,MAXS)));
   $('#bpm').addEventListener('change',e=>{S.bpm=clamp(+e.target.value||120,40,240);e.target.value=S.bpm;send({t:'bpm',v:S.bpm});renderChips();renderXInfo();saveSoon()});
   $('#bFollow').addEventListener('click',()=>{U.follow=!U.follow;$('#bFollow').setAttribute('aria-pressed',String(U.follow))});
-  $('#swingBox').append(ctl('swing','Swing',50,75,()=>P().swing,v=>{P().swing=v;sendPat()},v=>Math.round(v)+'%'));
+  $('#swingBox').append(uctl('swing','Swing',50,75,()=>P().swing,v=>{P().swing=v;sendPat()},v=>Math.round(v)+'%'));
   for(const b of $('#resetSeg').children)b.addEventListener('click',()=>{edit(p=>{p.reset=b.dataset.v});renderToolbar()});
   $('#vDn').onclick=()=>{S.view=clamp(S.view-12,24,84);renderView();saveSoon()};$('#vUp').onclick=()=>{S.view=clamp(S.view+12,24,84);renderView();saveSoon()};
   $('#tCopy').onclick=()=>{U.clip=clone(P());toast('Pattern copied')};
@@ -1193,21 +1197,21 @@ function renderStep(){const pane=$('#paneStep');if(U.lockDrag||U.tab!=='step')re
   pane.append(el('div',{class:'rule'}));
   if(inG){
     pane.append(el('div',{class:'segrow'},el('span',{class:'lbl'},'Gate'),seg([['n','Play'],['t','Tie'],['r','Rest']],()=>st.g,v=>stepEdit(p=>{p.g[i].g=v}))));
-    if(inV)pane.append(ctl('vv','Velocity',1,127,()=>p.v[i],v=>{p.v[i]=v;U.patDirty=true;renderGridSoon()}));
-    pane.append(ctl('ch','Chance',0,100,()=>p.g[i].ch,v=>{p.g[i].ch=v;U.patDirty=true;renderGridSoon()},v=>v+'%'));
+    if(inV)pane.append(uctl('vv','Velocity',1,127,()=>p.v[i],v=>{p.v[i]=v;U.patDirty=true;renderGridSoon()}));
+    pane.append(uctl('ch','Chance',0,100,()=>p.g[i].ch,v=>{p.g[i].ch=v;U.patDirty=true;renderGridSoon()},v=>v+'%'));
     const cs=el('select',{id:'stCond','aria-label':'Condition'});for(const c of CONDS)cs.append(el('option',{value:c,selected:c===st.cd},c||'Always'));
     cs.onchange=()=>stepEdit(p=>{p.g[i].cd=cs.value});
     pane.append(el('div',{class:'segrow'},el('span',{class:'lbl'},'Condition'),cs),
-      ctl('mi','Micro',-23,23,()=>p.g[i].mi,v=>{p.g[i].mi=v;U.patDirty=true;renderGridSoon()},v=>(v>0?'+':'')+v+'/24'),
-      ctl('sm','Strum',-100,100,()=>p.g[i].sm|0,v=>{p.g[i].sm=v;U.patDirty=true;renderGridSoon()},v=>v===0?'Global':(v>0?'Up ':'Down ')+Math.round((Math.abs(v)/100)**1.5*250)+' ms'),
+      uctl('mi','Micro',-23,23,()=>p.g[i].mi,v=>{p.g[i].mi=v;U.patDirty=true;renderGridSoon()},v=>(v>0?'+':'')+v+'/24'),
+      uctl('sm','Strum',-100,100,()=>p.g[i].sm|0,v=>{p.g[i].sm=v;U.patDirty=true;renderGridSoon()},v=>v===0?'Global':(v>0?'Up ':'Down ')+Math.round((Math.abs(v)/100)**1.5*250)+' ms'),
       el('div',{class:'segrow'},el('span',{class:'lbl'},'Ratchet'),seg([[1,'×1'],[2,'×2'],[3,'×3'],[4,'×4']],()=>st.rt,v=>stepEdit(p=>{p.g[i].rt=v}))));
     pane.append(el('div',{class:'sub-h'},'Locks',el('small',{},'this step only')));
     for(const k of LOCKK){const l=p.mo[k],has=l&&l[i]!=null,v=has?l[i]:S.P[k];
       const inp=el('input',{type:'range',id:'lk_'+k,min:0,max:100,value:v}),out=el('output',{},FMT[k](v));setRangeP(inp,v,0,100);
       const lab=el('label',{for:'lk_'+k,title:has?'Click to clear this lock':'Move the fader to lock'},LKL[k]);
       const w=el('div',{class:'fd'+(has?' lkd':'')},lab,inp,out);
-      inp.addEventListener('pointerdown',()=>{U.lockDrag=true;pushUndo()});
-      inp.addEventListener('input',()=>{const p=P();if(!p.mo[k])p.mo[k]=Array(MAXS).fill(null);p.mo[k][i]=+inp.value;out.textContent=FMT[k](+inp.value);setRangeP(inp,+inp.value,0,100);w.classList.add('lkd');U.patDirty=true;renderGridSoon()});
+      inp.addEventListener('pointerdown',()=>{U.lockDrag=true});const undo1=undoOnce(inp);
+      inp.addEventListener('input',()=>{undo1();const p=P();if(!p.mo[k])p.mo[k]=Array(MAXS).fill(null);p.mo[k][i]=+inp.value;out.textContent=FMT[k](+inp.value);setRangeP(inp,+inp.value,0,100);w.classList.add('lkd');U.patDirty=true;renderGridSoon()});
       lab.addEventListener('click',()=>{if(!(P().mo[k]&&P().mo[k][i]!=null))return;stepEdit(p=>{p.mo[k][i]=null});renderVoiceMarks()});
       pane.append(w)}
     pane.append(el('div',{class:'tools'},el('button',{class:'btn sm',onclick:()=>{stepEdit(p=>{for(const k in p.mo)if(p.mo[k])p.mo[k][i]=null});renderVoiceMarks()}},'Clear step locks'),
@@ -1224,7 +1228,7 @@ function buildPal(){const d=$('#paneChord'),C=S.pal,r=()=>renderPal();
     el('div',{class:'segrow'},el('span',{class:'lbl'},'Octave'),seg([[2,'2'],[3,'3'],[4,'4'],[5,'5']],()=>C.oct,v=>{C.oct=v;r();audition(palChord())})),
     el('div',{class:'tools'},el('button',{class:'btn solid',id:'palWrite',onclick:()=>writePal(false)},'Write to step'),el('button',{class:'btn sm',onclick:()=>writePal(true)},'Write + next'),
       el('button',{class:'btn sm',onclick:()=>writePal(false,true)},'Write voice-led'),el('button',{class:'btn sm',onclick:()=>audition(palChord())},'Hear'),
-      el('button',{class:'btn sm',onclick:()=>{const c=palChord();S.mem=c.map(n=>n-c[0]);U.mem=true;renderKctl();toast('Memory: '+chordName(c)+' on one key')}},'To memory')),
+      el('button',{class:'btn sm',onclick:()=>{const c=palChord();S.mem=c.map(n=>n-c[0]);U.mem=true;renderKctl();saveSoon();toast('Memory: '+chordName(c)+' on one key')}},'To memory')),
     el('p',{class:'hint'},'Write voice-led keeps the shape but picks the inversion that moves least from the chord before it. Lead in the toolbar does that for the whole pattern.'));
   renderPal()}
 function renderPal(){const b=$('#palBox');if(!b)return;b.textContent='';b.append(chordBox(palChord()));const w=$('#palWrite');if(w)w.textContent='Write to step '+pad2(U.sel+1)}
@@ -1322,7 +1326,7 @@ function buildPerf(){const d=$('#perf');const pads=el('div',{class:'pads',id:'pa
     fader('djf','DJ filter',-100,100,{def:0}),el('div',{class:'rule'}),
     el('div',{class:'sub-h'},'Scenes',el('small',{},'voice + effects')),
     el('div',{class:'tools'},el('button',{class:'btn sm',id:'scA',onclick:()=>storeScene('A')},'Store A'),el('button',{class:'btn sm',id:'scB',onclick:()=>storeScene('B')},'Store B'),
-      el('button',{class:'btn sm',onclick:()=>{S.sc.A=S.sc.B=null;renderScenes();toast('Scenes cleared')}},'Clear')),
+      el('button',{class:'btn sm',onclick:()=>{S.sc.A=S.sc.B=null;renderScenes();saveSoon();toast('Scenes cleared')}},'Clear')),
     ctl('xf','A ↔ B',0,100,()=>S.sc.x,v=>{S.sc.x=v;morph()},v=>v<1?'A':v>99?'B':Math.round(v)+'%'))}
 function storeScene(w){S.sc[w]={};for(const k of SCN)S.sc[w][k]=S.P[k];renderScenes();saveSoon();toast('Scene '+w+' stored')}
 function renderScenes(){$('#scA').setAttribute('aria-pressed',String(!!S.sc.A));$('#scB').setAttribute('aria-pressed',String(!!S.sc.B))}
@@ -1374,7 +1378,7 @@ function renderXInfo(){const st=regionSteps(),secs=st*60/S.bpm/4;$('#xInfo').tex
 function renderTake(){const b=$('#takebox');if(!b)return;b.hidden=!U.take;if(U.take){const t=U.take;const bars=t.len/(t.sr*60/t.bpm*4);
   $('#takeInfo').textContent='Take · '+(Math.round(bars*10)/10)+' bars · '+(t.len/t.sr).toFixed(1)+' s · '+(t.sr/1000)+' kHz'}updDl()}
 let resetArm=0;function resetDemo(){const b=$('#bReset'),lab=RACKED?'Clear all':'Reset to demo';if(Date.now()-resetArm>3000){resetArm=Date.now();b.textContent='Click again to confirm';setTimeout(()=>{b.textContent=lab},3000);return}
-  S=defaultState();U.undo=[];U.redo=[];sendAll();rebuild();toast(RACKED?'Cleared':'Demo restored')}
+  const bp=S.bpm;S=defaultState();if(window.RACK&&RACK.linked())S.bpm=bp;/* in the rack the rack's tempo stays */U.undo=[];U.redo=[];sendAll();rebuild();saveSoon();toast(RACKED?'Cleared':'Demo restored')}
 
 /* ---------- chips / transport ---------- */
 function renderChips(){$('#cBpm').textContent=(+S.bpm).toString().replace(/\.0$/,'')+' BPM';
@@ -1387,7 +1391,9 @@ function renderTransport(){const b=$('#bPlay');b.textContent=U.playing?'■ Stop
   t.lastChild.textContent=U.takeSt===1?'Armed':U.takeSt===3?'Ending':'Take'}
 function togglePlay(){if(RACKED&&RACK.linked()){ensureAudio();RACK.toggle();return}ensureAudio().then(()=>{if(U.playing){send({t:'stop'});U.playing=false}else{send({t:'play',song:S.song,pat:S.cur});U.playing=true}renderTransport()})}
 function takeButton(){ensureAudio().then(()=>{
-  if(U.takeSt===0&&!U.playing&&RACKED&&RACK.linked()){RACK.toggle();setTimeout(()=>send({t:'take',on:true}),60);return}
+  if(U.takeWant){U.takeWant=0;U.takeSt=0;renderTransport();return}
+  if(U.takeSt===0&&!U.playing&&RACKED&&RACK.linked()){/* the rack starts this machine on a bar line, so the take is only armed here: start() hands it to the engine just ahead of 'play'. rejoin keeps a join that toggle() took back (Play was already waiting) */
+    const was=RACK.playing();RACK.toggle();if(was)RACK.rejoin();U.takeWant=RACK.playing()?2:1;U.takeSt=1;renderTransport();return}
   send({t:'take',on:U.takeSt===0})})}
 
 /* ---------- engine messages ---------- */
@@ -1395,7 +1401,7 @@ function onEng(m){if(m.t==='nout'){if(window.RACK&&RACK.notes&&A.ctx)RACK.notes(
   case'pos':{U.pos=m;if(m.pl!==U.playing){U.playing=m.pl;renderTransport();renderChain()}
     if(m.pl&&m.pat!==S.cur&&m.pat!=null){S.cur=m.pat;U.page=0;renderAll()}if(m.tr!=null&&m.tr!==U.tr)U.tr=m.tr;U.posDirty=true;break}
   case'patsw':if(m.i!==S.cur){S.cur=m.i;U.page=0;renderAll()}renderChain();break;
-  case'loop':if(U.playing&&S.dice.evolve>0&&m.i===S.cur&&m.cyc%S.dice.evolve===0){diceMutate(S.patterns[m.i],S.dice,10);sendPat(m.i);renderGrid()}break;
+  case'loop':if(U.playing&&S.dice.evolve>0&&m.i===S.cur&&m.cyc%S.dice.evolve===0){const was=JSON.stringify(S.patterns[m.i]);diceMutate(S.patterns[m.i],S.dice,10);if(JSON.stringify(S.patterns[m.i])!==was){U.undo.push({i:m.i,p:was});if(U.undo.length>80)U.undo.shift();U.redo=[]}sendPat(m.i);renderGrid()}break;
   case'patw':S.patterns[m.i]=fixPat(m.p);if(m.i===S.cur){renderGridSoon();if(!U.lockDrag&&U.tab==='step')renderStep();renderVoiceMarks()}renderPatseg();saveSoon();break;
   case'tr':U.tr=m.v;renderChips();break;
   case'takeArm':U.takeSt=1;renderTransport();toast('Take starts on the next bar');break;
@@ -1409,7 +1415,8 @@ function onEng(m){if(m.t==='nout'){if(window.RACK&&RACK.notes&&A.ctx)RACK.notes(
 
 /* ---------- frame: scope, envelopes, ensemble, playhead ---------- */
 let TK={},tkN=0;function tokens(){const cs=getComputedStyle(document.documentElement);for(const k of['ink','mute','sig','faint2','cell','surface','live'])TK[k]=cs.getPropertyValue('--'+k).trim();TK.mono=cs.getPropertyValue('--mono').trim()}
-function frame(){requestAnimationFrame(frame);if(tkN--<=0){tokens();tkN=90;U.envDirty=true}
+function frame(){requestAnimationFrame(frame);
+  if(U.takeWant){/* the rack stopped before this machine came in: nothing is waiting any more */if(RACK.playing())U.takeWant=2;else if(U.takeWant===2){U.takeWant=0;U.takeSt=0;renderTransport()}}if(tkN--<=0){tokens();tkN=90;U.envDirty=true}
   if(U.patDirty){U.patDirty=false;sendPat()}
   if(U.posDirty){U.posDirty=false;
     if(U.follow&&U.playing&&U.pos&&U.pos.info&&U.pos.info.pat===S.cur){const pg=Math.floor(U.pos.info.gi/16);if(pg!==U.page&&pg<pageCount()){U.page=pg;renderToolbar();renderGrid()}}
@@ -1590,7 +1597,7 @@ async function exportTake(){if(A.busy||!U.take)return;A.busy=true;updDl();
 async function saveProject(){await offer('ana-12-project.json',projectJson())}
 function loadProject(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const j=JSON.parse(r.result);const s=j.state||j;if(!Array.isArray(s.patterns))throw new Error('no patterns in that file');
-      S=mergeState(s);U.undo=[];U.redo=[];sendAll();rebuild();toast('Project loaded')}catch(err){status('Could not load: '+err.message,true)}};
+      const bp=S.bpm;S=mergeState(s);if(window.RACK&&RACK.linked())S.bpm=bp;/* in the rack the rack's tempo stays */U.undo=[];U.redo=[];sendAll();rebuild();saveSoon();toast('Project loaded')}catch(err){status('Could not load: '+err.message,true)}};
   r.readAsText(f);e.target.value=''}
 
 /* ===================== boot ===================== */
@@ -1642,7 +1649,7 @@ if(window.RACK){
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat,since){if(!await ensureAudio())return;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.page=0;renderAll()}
-      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+      send({t:'rsw',v:A.rsw||0});if(U.takeWant){U.takeWant=0;send({t:'take',on:true,wait:true})}send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;renderTransport()}
   });

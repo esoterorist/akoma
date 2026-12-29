@@ -388,10 +388,10 @@ function ABP_ENGINE(){
     const evq=[];const F=t=>Math.round(t*sr);
     const push=e=>{let i=evq.length;while(i>0&&evq[i-1].f>e.f)i--;evq.splice(i,0,e)};
     /* ---- sequencer ---- */
-    let Q=null,sqK=0,sqPos=0,sqBase=0,cue=null,nout=false,vis=0,lean=false,sRn=(Math.random()*4294967296)>>>0||7;
+    let Q=null,sqK=0,sqPos=0,sqBase=0,cue=null,sqR=1,nout=false,vis=0,lean=false,sRn=(Math.random()*4294967296)>>>0||7;
     const SH=[0,.08,.16,.25,.33];   // the 707's shuffle levels: how far (in steps) every second step comes late
     const sRnd=()=>{sRn^=sRn<<13;sRn^=sRn>>>17;sRn^=sRn<<5;return(sRn>>>0)/4294967296};
-    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqLF=-1}
+    function sqInit(){const pat=Q&&Q.pats[Q.cur];if(!pat)return;const r=sqR=pat.rate||1;sqPos=Math.ceil(cpos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqLF=-1}
     /* a step is one int: 1 hit, 2 accent, 4 flam, bits 3-4 = hits in the step less one, bits 5-7 = its chance (CHN) */
     const CHN=[1,.9,.75,.6,.5,.35,.25,.1];
     /* what Grow has changed since the start, per pattern: lane*32+step → step int. The written pattern itself is never touched */
@@ -407,7 +407,10 @@ function ABP_ENGINE(){
       for(let guard=0;guard<64;guard++){
         if(cue&&(cue.f!=null?fo(sqPos)>=cue.f-2:Math.abs(sqPos/16-Math.round(sqPos/16))<1e-6)){
           Q.cur=clamp(cue.i|0,0,Q.pats.length-1);cue=null;pat=Q.pats[Q.cur];sqBase=sqK;if(E.emit)E.emit({t:'psw',i:Q.cur})}
-        const r=pat.rate||1,sw=rk&&rsw?rackSw(sqPos):(sqK&1)?SH[pat.sh|0]*r:0,pos=sqPos+sw;
+        const r=pat.rate||1;
+        /* Scale changed (or the next pattern has another): back onto that rate's own grid, counted as if it had always run so */
+        if(r!==sqR){sqPos=Math.ceil(sqPos/r-1e-6)*r;sqK=Math.round(sqPos/r);sqBase=Math.round(sqBase*sqR/r);sqR=r}
+        const sw=rk&&rsw?rackSw(sqPos):(sqK&1)?SH[pat.sh|0]*r:0,pos=sqPos+sw;
         if(pos>cpos+1)break;
         const j=sqK-sqBase;if(P.grow>0&&j>0&&j%16===0)grow(pat,Q.cur);
         step(pat,j,sqLF=Math.max(fo(pos),sqLF),r*spf,GR.get(Q.cur));
@@ -455,7 +458,7 @@ function ABP_ENGINE(){
       case'cue':if(!Q)break;if(!run){Q.cur=clamp(m.i|0,0,Q.pats.length-1);cue=null}else cue={i:m.i|0,f:m.at!=null?F(m.at):null};break;
       case'nout':nout=!!m.on;break;
       case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.spf)applyRk(m);else if(!rk&&m.bpm)spf=sr*60/m.bpm/4;push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0,pat:m.pat,s:m.s});break;
-      case'stop':push({f:m.at!=null?F(m.at):0,k:'stop'});break;
+      case'stop':if(m.at==null)for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='play')evq.splice(i,1);/* a stop now cancels a start still waiting for its bar */push({f:m.at!=null?F(m.at):0,k:'stop'});break;
       case'rsw':rsw=clamp(+m.v||0,0,.5);break;
       case'rk':applyRk(m);break;
       case'bpm':if(!rk)spf=sr*60/m.v/4;break;
@@ -613,7 +616,7 @@ function hit(l,v){ensureAudio().then(ok=>{if(ok)send({t:'trig',l,v})})}
 /* ---------- history ---------- */
 function snapOf(cur){U.hist.push(JSON.stringify({P:S.P,pat:S.sq.pats[cur],cur}));if(U.hist.length>40)U.hist.shift()}
 function snap(){snapOf(S.sq.cur)}
-function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);Object.assign(P,fixP(o.P));S.sq.pats[o.cur]=fixPat(o.pat);S.sq.cur=o.cur;pSend();sqSend(true);saveSoon();syncAll()}
+function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);Object.assign(P,fixP(o.P));S.sq.pats[o.cur]=fixPat(o.pat);if(!U.playing)S.sq.cur=o.cur;/* while playing the engine stays on its pattern, and so does the view */pSend();sqSend(true);saveSoon();syncAll()}
 
 /* ---------- inheritance: one gene per voice ---------- */
 const genes=$('#genes'),GC=[];

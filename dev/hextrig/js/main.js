@@ -133,7 +133,7 @@
           HX.ui.cursor = (HX.ui.cursor + dir + n) % n;
           HX.ui.page = Math.floor(HX.ui.cursor / 16);
         } else {
-          const pages = S.pat().len / 16;
+          const pages = Math.ceil(S.pat().len / 16);
           HX.ui.page = (HX.ui.page + dir + pages) % pages;
           HX.ui.follow = false;
         }

@@ -321,7 +321,7 @@
     var v = +a.getTempo();
     if (!v || Math.abs(v - (a._last || 0)) <= 0.05) return;
     // a machine that is still loading its saved state does not get to set the rack tempo
-    if (performance.now() - (a._regT || 0) < 4000) { H.reapply(me); return; }
+    if (H.win.performance.now() - (a._regT || 0) < 4000) { H.reapply(me); return; }
     a._last = v; H.localTempo(me, v);
   }, 150);
 })();

@@ -428,7 +428,7 @@ function create(sr){
     case'lu':lu=m.v|0;break;
     case'rk':applyRk(m);break;
     case'play':{const pf=m.at!=null?F(m.at):0;for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='stop'&&evq[i].f>=pf)evq.splice(i,1)}/* a new start drops a stop still queued for after it (from before it was sent) */if(m.lu!=null)lu=m.lu|0;if(m.spf)applyRk(m);evq.push({f:m.at!=null?F(m.at):0,k:'play',p:m.p||0});evq.sort((a,b)=>a.f-b.f);break;
-    case'stop':evq.push({f:m.at!=null?F(m.at):0,k:'stop'});evq.sort((a,b)=>a.f-b.f);break;
+    case'stop':if(m.at==null)for(let i=evq.length-1;i>=0;i--)if(evq[i].k==='play')evq.splice(i,1);/* a stop now cancels a start still waiting for its bar, which would otherwise land after it */evq.push({f:m.at!=null?F(m.at):0,k:'stop'});evq.sort((a,b)=>a.f-b.f);break;
     case'nin':evq.push({f:m.at!=null?F(m.at):0,k:m.k==='on'?'non':'noff',n:m.n,v:m.v});evq.sort((a,b)=>a.f-b.f);break;
     case'dice':seed=(m.seed|0)||1;vs.reg=(seed&0xFFFF)||0xACE1;break;
     case'flush':if(fl<=0){fl=FL_ALL;fw=false}break;

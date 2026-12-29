@@ -133,7 +133,8 @@
 
   // What MIDI notes a trig stands for.
   X.notesFor = function (T, st, snd) {
-    if (T.midiCh) return [T.midiNote + (st ? st.note : 0)];
+    // MIDI CH on: the same note MIDI out sends, TONE / CHORD pitch included
+    if (T.midiCh) return [T.midiNote + (st ? st.note : 0) + (T.machine === 'tone' || T.machine === 'chord' ? T.params.pitch : 0)];
     const m = snd.machine;
     if (m.notes) return m.notes(snd.p);
     return [(m.gm || 60) + (st ? st.note : 0)];
@@ -159,7 +160,8 @@
   // retrig moves the sound. With WRAP, sounds outside the loop fold around it, so an
   // early first note lands at the loop's end and a late last one at its start.
   X.events = function (P, startPat, len, tail) {
-    const core = HX.core.create(() => P);
+    const rs = window.RACK ? RACK.swing() : 0;       // the rack swing, as playback has it now
+    const core = HX.core.create(() => P, () => rs);
     core.reset(0, startPat, 0);
     const out = [];
     core.advanceTo(len + 72).forEach(e => {           // + room for late micro and long retrigs

@@ -299,7 +299,7 @@ function longPress(el,ms,onLong,onShort){ let tm=null, fired=false;
 
 /* ================================================= state */
 const S={ bpm:122, swing:56, playing:false, rec:false, metro:false, sel:0, page:'sample', view:0,
-  pads:Array(16).fill(null), pats:[], pat:0, next:null, ph:-1, phT:0,
+  pads:Array(16).fill(null), pats:[], pat:0, next:null, ph:-1, phT:0, phP:0,
   mute:new Set(), solo:new Set(), mode:'play',
   fx:{drive:0, bits:0, echo:.35, time:2, space:.3, vol:.85},
   perf:{rpt:false,echo:false,crush:false,rev:false,x:.5,y:.5,xy:false},
@@ -396,17 +396,26 @@ function voice(ctx,ch,p,t,o={}){
   const dur=q.dec>=.995?full:Math.max(.015,full*q.dec*q.dec);
   const s=ctx.createBufferSource(); s.buffer=buf; s.playbackRate.value=rate;
   const e=ctx.createGain(), pk=Math.max(1e-4,q.lvl*q.lvl*1.05*(o.vel??1));
-  e.gain.setValueAtTime(0,t); e.gain.linearRampToValueAtTime(pk,t+.0015);
-  if(dur<full-.001){ e.gain.exponentialRampToValueAtTime(pk*.001,t+dur); }
-  else { e.gain.setValueAtTime(pk,t+Math.max(.002,dur-.005)); e.gain.linearRampToValueAtTime(0,t+dur); }
+  const env={e,t,dur,pk,fade:dur<full-.001};
+  e.gain.setValueAtTime(0,t); e.gain.linearRampToValueAtTime(pk,t+.0015); decay(env,t+dur);
   let n=s, f=null, sg=null, lg=null; if(q.cut<.995||au&&au.cut){ f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=cutHz(q.cut); f.Q.value=1.2; s.connect(f); n=f; }
   n.connect(e); const pn=ctx.createStereoPanner(); pn.pan.value=q.pan; if(au&&au.lvl){ lg=ctx.createGain(); e.connect(lg); lg.connect(pn); } else e.connect(pn); pn.connect(ch.input);
   if(q.snd>.001||au&&au.snd){ sg=ctx.createGain(); sg.gain.value=q.snd; pn.connect(sg); sg.connect(ch.send); }
   if(au){ if(au.cut) follow(f.frequency,au.cut,t,cutHz,1); if(au.lvl) follow(lg.gain,au.lvl,t,x=>x*x); if(au.pan) follow(pn.pan,au.pan,t,same); if(au.snd) follow(sg.gain,au.snd,t,same); }
   s.start(t,a,len); s.stop(t+dur+.01);
-  return {s,e,t,dur,rate,a,len,rev,D,f,pn,sg,lg,k:{lvl:q.lvl,cut:q.cut,snd:q.snd}};
+  return {s,e,t,dur,pk,fade:env.fade,rate,a,len,rev,D,f,pn,sg,lg,k:{lvl:q.lvl,cut:q.cut,snd:q.snd}};
 }
-function choke(v,t){ if(!v) return; try{ v.e.gain.cancelScheduledValues(t); v.e.gain.setTargetAtTime(0,t,.004); v.s.stop(t+.03); }catch(e){} }
+// a voice's level after its attack, scheduled as far as time x (x = its end, or the point where it is choked)
+function decay(v,x){ const g=v.e.gain, end=v.t+v.dur, h=v.t+Math.max(.002,v.dur-.005);
+  if(v.fade) g.exponentialRampToValueAtTime(v.pk*Math.pow(.001,(x-v.t-.0015)/(v.dur-.0015)),x);
+  else if(x<=h) g.setValueAtTime(v.pk,x);
+  else { g.setValueAtTime(v.pk,h); g.linearRampToValueAtTime(v.pk*Math.max(0,end-x)/(end-h),x); } }
+// cancelling drops the ramp that ends after t, so the same curve is laid again up to t before the voice fades
+function choke(v,t){ if(!v||t>=v.t+v.dur||v.cut<=t) return; v.cut=t; const g=v.e.gain;
+  try{ g.cancelScheduledValues(t); if(t<v.t+.0015) g.linearRampToValueAtTime(v.pk*Math.max(0,t-v.t)/.0015,t); else decay(v,t); g.setTargetAtTime(0,t,.004); v.s.stop(t+.03); }catch(e){} }
+// a scheduled hit is called off before it sounds; a tap that was to be choked by it rings on
+function kill(v){ v.dead=true; try{ v.s.stop(0); }catch(e){}
+  const w=v.prev; if(w&&w.cut===v.t){ try{ w.e.gain.cancelScheduledValues(w.cut); decay(w,w.t+w.dur); w.s.stop(w.t+w.dur+.01); w.cut=undefined; }catch(e){} } }
 
 let A=null;
 function audio(){
@@ -426,10 +435,13 @@ function tap(on){ const a=audio(), ctx=a.ctx;
 function fxSync(){ if(A) A.ch.set(S.fx,S.bpm,true); }
 
 function hit(i,o={}){ const p=S.pads[i]; if(!p||!p.buf) return null; const a=audio(), t=o.t??a.ctx.currentTime+.004;
-  if(!o.poly) choke(S.last[i],t);
+  // S.last[i] chains back by start time: hits already scheduled after this one (nx) stay, and choke it instead of the other way round
+  let w=S.last[i], nx=null; while(w&&(w.dead||w.t>t)){ if(!w.dead) nx=w; w=w.prev; }
+  if(!o.poly) choke(w,t);
   if(auOn()) AU.tick(a.ctx.currentTime*a.ctx.sampleRate);
   const v=voice(a.ctx,a.ch,p,t,{...o,rev:S.perf.rev,q:auOn()?padAt(i,p,t):p});
-  if(AU){ const n=a.ctx.currentTime; let j=0; for(const w of LV) if(w.t+w.dur>n) LV[j++]=w; LV.length=j; LV.push(v); } v.pad=i; S.last[i]=v; if(i===S.sel) S.wv=v; return v; }
+  if(AU){ const n=a.ctx.currentTime; let j=0; for(const w of LV) if(w.t+w.dur>n) LV[j++]=w; LV.length=j; LV.push(v); } v.pad=i; v.prev=w; if(w&&w.t<=a.ctx.currentTime) w.prev=null;
+  if(nx){ choke(v,nx.t); nx.prev=v; } else S.last[i]=v; if(i===S.sel) S.wv=v; return v; }
 function click(t,acc){ const ctx=A.ctx, o=ctx.createOscillator(), g=ctx.createGain(); o.type='square'; o.frequency.value=acc?1760:1100;
   g.gain.setValueAtTime(.12,t); g.gain.exponentialRampToValueAtTime(.001,t+.03); o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t+.04); }
 
@@ -445,10 +457,11 @@ function tOff(){ if(tW) tW.postMessage(0); if(timer){ clearInterval(timer); time
 function play(at,since){ if(at==null&&linked()){ audio(); RACK.toggle(); return; } const a=audio(); if(S.playing){ if(at!=null) return; stop(); return; }
   S.playing=true; pos=(since|0)%(P().len*8); rpt=null; cue=null; stopAt=null; nextT=at!=null?at:a.ctx.currentTime+.06; tOn(); sched(); renderTransport(); }
 function stop(){ S.playing=false; tOff(); cue=null; stopAt=null; pending=[]; S.ph=-1; if(S.next!=null){ S.pat=S.next; S.next=null; }
-  if(A){ const t=A.ctx.currentTime; A.fut.forEach(f=>{ if(f.t>t) try{ f.v.s.stop(0); }catch(e){} }); A.fut=[]; }
+  if(A){ const t=A.ctx.currentTime; A.fut.forEach(f=>{ if(f.t>t){ f.v.dead=true; try{ f.v.s.stop(0); }catch(e){} } }); A.fut=[]; }
   renderTransport(); renderSeq(); renderPats(); }
 function sched(){ if(!A||!S.playing) return; let h=A.ctx.currentTime+.12;
-  if(stopAt!=null){ if(nextT>=stopAt-1e-4){ stop(); return; } h=Math.min(h,stopAt-1e-4); }
+  // a queued stop ends at its time, not when the last step before it is scheduled: stop() would cut the hits still waiting
+  if(stopAt!=null){ if(A.ctx.currentTime>=stopAt){ stop(); return; } h=Math.min(h,stopAt-1e-4); }
   while(nextT<h){ const sd=stepDur(); playStep(nextT,sd); nextT=ADV(nextT); } }
 function playStep(t,sd){
   // a cue from the rack's Arranger: that pattern from its top, on this step
@@ -463,13 +476,15 @@ function playStep(t,sd){
       if(rkN&&v&&RACK.notes){ const n=36+i, vv=Math.max(1,Math.min(127,Math.round(vel*127))); RACK.notes({k:'on',n,v:vv,t:v.t}); RACK.notes({k:'off',n,v:0,t:v.t+.06}); } }
     hits.push(i); }
   if(S.metro&&idx%4===0) click(tt,idx===0);
-  pending.push({t:tt,idx,hits});
+  pending.push({t:tt,idx,hits,n:S.pat});
   pos++; if(pos>=N){ pos=0; if(S.next!=null){ S.pat=S.next; S.next=null; pending.push({t:tt+sd*.9,pat:true}); } }
 }
 function recWrite(i,tune){
-  if(!(S.playing&&S.rec)) return; const sd=stepDur(), now=A.ctx.currentTime, pt=P(), N=pt.len*8;
-  let idx=S.ph<0?0:S.ph; if(now-S.phT>sd/2){ idx=(idx+1)%N;
-    A.fut.forEach(f=>{ if(f.i===i&&f.idx===idx&&f.t>now) try{ f.v.s.stop(0); }catch(e){} }); }
+  if(!(S.playing&&S.rec)) return; const sd=stepDur(), now=A.ctx.currentTime;
+  // the pattern of the step heard, not S.pat: a queued pattern is switched to before it is heard
+  let pt=S.ph<0?P():S.pats[S.phP], idx=S.ph<0?0:S.ph; if(now-S.phT>sd/2){ const nx=pending.find(e=>e.idx!=null&&e.t>now);
+    if(nx){ pt=S.pats[nx.n]; idx=nx.idx; } else idx=(idx+1)%(pt.len*8);
+    A.fut.forEach(f=>{ if(f.i===i&&f.idx===idx&&f.t>now) kill(f.v); }); }
   pt.tr[i][idx]={v:1,p:1,t:tune||0,r:1}; renderSeq(); }
 
 /* ================================================= demo kit */
@@ -691,11 +706,11 @@ async function split(){ const p=S.pads[S.sel]; if(!p||!p.buf||!canSplit()) retur
   if(splitting||StemSplit.busy()){ toast('Already splitting'); return; }
   const a=audio(), src=p.buf, base=p.name.replace(/ \d+$/,''), LAB=['drums','bass','vox','rest'];
   if(src.duration>600){ toast('Too long to split'); return; }
+  const start=Math.min(S.sel,12);   // the pads from the one selected when Split was pressed, not when it finishes
   splitting=true; refreshSample(); splitBox(`Splitting ${base}`,-1);
   let out; try{ out=await StemSplit.run(src,s=>{ const d=StemSplit.describe(s); splitBox(`Splitting ${base}: ${d.txt}`,d.p); }); }
   catch(e){ splitting=false; refreshSample(); if(e&&e.code==='cancel'){ $('#split').hidden=true; toast('Split cancelled'); } else splitBox((e&&e.message)||'Split failed.',-1,true); return; }
   splitting=false; $('#split').hidden=true;
-  const start=Math.min(S.sel,12);
   out.stems.forEach((s,k)=>{ const b=a.ctx.createBuffer(2,src.length,src.sampleRate); b.copyToChannel(s.L,0); b.copyToChannel(s.R,1);
     S.pads[start+k]=mkPad(`${base} ${LAB[k]}`.slice(0,24),b,{st:p.st,en:p.en,snd:p.snd}); drawPad(start+k); });
   saveNow(); select(start); renderPads(); toast(`4 stems → pads ${start+1}–${start+4}`); }
@@ -820,7 +835,8 @@ async function renderPad(i,fx){ const p=S.pads[i], b=p.buf, sr=b.sampleRate;
   const r=await oc.startRendering(); return trimTail({chs:[r.getChannelData(0).slice(),r.getChannelData(1).slice()],sr}); }
 async function bounceSeq(loops,only,fx){ const pt=P(), N=pt.len*8, sd=stepDur(), L=N*sd, sr=A?A.ctx.sampleRate:48000, passes=loops+1;
   const oc=new OAC(2,Math.ceil(passes*L*sr)+8,sr), ch=buildChain(oc,fx?S.fx:DRY,S.bpm,true); ch.out.connect(oc.destination); const last={};
-  for(let ps=0;ps<passes;ps++) for(let idx=0;idx<N;idx++){ const t=(ps*N+idx)*sd+(idx%2?(S.swing-50)/50*sd:0);
+  const rk=window.RACK&&RACK.swing?RACK.swing():0, sw=rk||(S.swing-50)/50;   // the rack swing replaces the machine's, as in playback
+  for(let ps=0;ps<passes;ps++) for(let idx=0;idx<N;idx++){ const t=(ps*N+idx)*sd+(idx%2?sw*sd:0);
     for(let i=0;i<16;i++){ if(only>=0?i!==only:!audible(i)) continue; const st=pt.tr[i][idx], p=S.pads[i]; if(!st||!p||!p.buf) continue; if(st.p<1&&Math.random()>st.p) continue;
       const r=st.r||1; for(let k=0;k<r;k++){ const tt=t+k*sd/r; choke(last[i],tt); last[i]=voice(oc,ch,p,tt,{vel:st.v*(r>1?1-k*.1:1),tune:st.t}); } } }
   const rr=await oc.startRendering(), a=Math.round(L*sr), n=Math.round(loops*L*sr);
@@ -879,7 +895,7 @@ addEventListener('keydown',e=>{ if(e.repeat||e.metaKey||e.ctrlKey||e.target.tagN
 /* ================================================= frame loop */
 function frame(){
   if(A&&S.playing){ const now=A.ctx.currentTime; let ch=false;
-    while(pending.length&&pending[0].t<=now){ const ev=pending.shift(); if(ev.pat){ saveSoon(); renderPats(); if(S.view>=P().len) S.view=0; ch=true; continue; } S.ph=ev.idx; S.phT=ev.t; ev.hits.forEach(flash); ch=true; }
+    while(pending.length&&pending[0].t<=now){ const ev=pending.shift(); if(ev.pat){ saveSoon(); renderPats(); if(S.view>=P().len) S.view=0; ch=true; continue; } S.ph=ev.idx; S.phT=ev.t; S.phP=ev.n; ev.hits.forEach(flash); ch=true; }
     if(ch&&S.page==='seq') renderSeq(); else if(ch) renderFdots(); }
   if(S.page==='sample'&&S.wv&&A&&A.ctx.currentTime-S.wv.t<S.wv.dur+.05) drawWave();
   requestAnimationFrame(frame); }

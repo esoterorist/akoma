@@ -243,7 +243,8 @@
       // rebuild the reverb only when its size or tone really changed (it is slow)
       const ik = fx.revSize + ':' + fx.revTone;
       if (immediate) { clearTimeout(impulseTimer); makeImpulse(fx.revSize, fx.revTone); }
-      else if (ik !== lastImpulseKey && ik !== pendingImpulse) {
+      else if (ik === lastImpulseKey) { clearTimeout(impulseTimer); pendingImpulse = ''; }    // back to what is loaded: drop the waiting rebuild (a quick punch)
+      else if (ik !== pendingImpulse) {
         clearTimeout(impulseTimer);
         pendingImpulse = ik;
         impulseTimer = setTimeout(() => { pendingImpulse = ''; makeImpulse(fx.revSize, fx.revTone); }, 160);
