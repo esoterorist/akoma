@@ -1531,7 +1531,7 @@ async function runE(e,n,L,R,prog){const CH=2048,sL=new Float32Array(CH),sR=new F
   while(i<n){const m=Math.min(CH,n-i);if(L)e.process(L.subarray(i,i+m),R.subarray(i,i+m),m);else e.process(sL.subarray(0,m),sR.subarray(0,m),m);i+=m;
     if(performance.now()-t>24){prog&&prog(i/n);await sleep0();t=performance.now()}}}
 async function renderJob(J,prog){const e=ENG.create(J.sr,J.o||{});e.emit=()=>{};
-  e.msg({t:'all',S:clone(J.S),P:clone(J.P)});e.msg({t:'tr',v:J.tr|0});e.msg({t:'play',song:!!J.song,pat:J.pat});
+  e.msg({t:'all',S:clone(J.S),P:clone(J.P)});e.msg({t:'tr',v:J.tr|0});if(window.RACK){e.cf=0;e.msg({t:'rsw',v:A.rsw||0});if(window.RKM)e.msg({t:'km',tab:RKM.tab});/* as heard: the rack's swing and key */}e.msg({t:'play',song:!!J.song,pat:J.pat,spf:window.RACK&&A.rsw?J.sr*15/J.bpm:0});
   // the sequencer starts 64 frames in; skip them so bar 1 lands on sample 0
   await runE(e,64,null,null);
   if(J.pre>0)await runE(e,J.pre,null,null,f=>prog&&prog(f*.3));
@@ -1636,7 +1636,7 @@ if(window.RACK){
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S.bpm,
-    tempo(v){S.bpm=clamp(Math.round(v*2)/2,40,240);$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});renderChips();renderXInfo();saveSoon();
+    tempo(v){S.bpm=clamp(Math.round(v*10)/10,40,240)/* the rack's own steps */;$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});renderChips();renderXInfo();saveSoon();
       if(A.ctx&&U.playing&&RACK.linked())send(Object.assign({t:'rk'},rkMsg(A.ctx.currentTime)))},
     unlink(){send({t:'rk',off:1})},
     noteListen(on){A.nout=!!on;ensureAudio().then(ok=>{if(ok)send({t:'nout',on:!!on})})},

@@ -741,7 +741,7 @@ if(window.RACK){
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S.bpm,
-    tempo(v){S.bpm=clamp(Math.round(v*2)/2,40,240);$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});saveSoon();
+    tempo(v){S.bpm=clamp(Math.round(v*10)/10,40,240)/* the rack's own steps */;$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});saveSoon();
       if(A.ctx&&RACK.linked()){send({t:'lu',v:lu()});send(Object.assign({t:'rk'},rkMsg(A.ctx.currentTime)))}},
     unlink(){send({t:'rk',off:1});send({t:'bpm',v:S.bpm})},
     /* awake while something is plugged in or an effect is held, so a tail or a held loop is never cut */

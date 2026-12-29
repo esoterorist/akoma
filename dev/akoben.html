@@ -1323,7 +1323,7 @@ async function runE(e,n,L,R,log,prog){const CH=2048,sL=new Float32Array(CH),sR=n
     if(performance.now()-t>24){prog&&prog(i/n);await sleep0();t=performance.now()}}}
 async function renderJob(J,prog){const e=ENG.create(J.sr,J.o||{});e.emit=()=>{};
   if(J.snap)e.restore(structuredClone(J.snap));
-  else{e.msg({t:'all',S:clone(J.S),P:clone(J.P)});e.msg({t:'tr',v:J.tr|0});e.msg({t:'play',song:!!J.song,pat:J.pat})}
+  else{e.msg({t:'all',S:clone(J.S),P:clone(J.P)});e.msg({t:'tr',v:J.tr|0});if(window.RACK){e.cf=0;e.msg({t:'rsw',v:A.rsw||0});if(window.RKM)e.msg({t:'km',tab:RKM.tab});/* as heard: the rack's swing and key */}e.msg({t:'play',song:!!J.song,pat:J.pat,spf:window.RACK&&A.rsw?J.sr*15/J.bpm:0})}
   if(J.pre>0)await runE(e,J.pre,null,null,null,f=>prog&&prog(f*.3));
   if(J.log){e.ev=[];e._c74=e._c71=undefined;e.upd()}const base16=e.q.pos16;
   const tail=J.tail==='ring'?Math.round(J.sr*6):0,L=new Float32Array(J.frames+tail),R=new Float32Array(J.frames+tail);
@@ -1424,7 +1424,7 @@ if(window.RACK){
     prepare:()=>ensureAudio(),
     playing:()=>!!U.playing,
     getTempo:()=>+S.bpm,
-    tempo(v){S.bpm=clamp(Math.round(v*2)/2,40,240);$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});renderChips();saveSoon();
+    tempo(v){S.bpm=clamp(Math.round(v*10)/10,40,240)/* the rack's own steps */;$('#bpm').value=S.bpm;send({t:'bpm',v:S.bpm});renderChips();saveSoon();
       if(A.ctx&&U.playing&&RACK.linked())send(Object.assign({t:'rk'},rkMsg(A.ctx.currentTime)))},
     unlink(){send({t:'rk',off:1})},
     // note wires: its line out to other machines; notes from them play the 303 (overlapping notes slide)

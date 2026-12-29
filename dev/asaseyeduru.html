@@ -962,7 +962,7 @@ async function saveWav(){if(A.dl===undefined){try{A.dl=window.claude&&window.cla
   if(!A.dl){status('Saving files works when this page is open in Claude.',true);return}
   const sr=48000,e=ENG.create(sr);e.cf=0;e.keepLn=1;/* the file's tail rings out as the last move left it */e.msg(JSON.parse(JSON.stringify({t:'all',S:{bpm:S.bpm,pats:S.pats},P:S.P,G:S.G,mute:S.mute})));
   const loops=2,spf=sr*60/S.bpm/4,body=Math.round(pat().len*loops*spf),N=body+sr*3,L=new Float32Array(N),R=new Float32Array(N);status('Rendering…');
-  e.msg({t:'rsw',v:A.rsw||0});/* the rack swing, as heard */e.msg({t:'play',pat:S.cur,at:2/sr,spf,q:[]});e.msg({t:'stop',at:(body+1)/sr});
+  e.msg({t:'rsw',v:A.rsw||0});if(window.RKM)e.msg({t:'km',tab:RKM.tab});/* the rack's swing and key, as heard */e.msg({t:'play',pat:S.cur,at:2/sr,spf,q:[]});e.msg({t:'stop',at:(body+1)/sr});
   for(let o=0,k=0;o<N;o+=128,k++){e.frame=o;const n=Math.min(128,N-o);e.process(L.subarray(o,o+n),R.subarray(o,o+n),n);if(k%2000===1999)await new Promise(r=>setTimeout(r))}
   let end=N;while(end>body&&Math.abs(L[end-1])<1e-4&&Math.abs(R[end-1])<1e-4)end--;
   const name='AYD08_beat'+String(S.cur+1).padStart(2,'0')+'_'+S.bpm+'bpm.wav';

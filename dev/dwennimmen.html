@@ -1575,7 +1575,7 @@ async function doExport(){if(A.busy)return;const X=U.exp;if(!(X.master||X.stems|
   try{const S0=clone(S);S0.fx.djf=0;const song=X.range==='song'&&S0.chain.length;
     if(X.range==='song'&&!S0.chain.length)status('The chain is empty, so this renders the current pattern.');
     let steps=0;if(song)for(const e of S0.chain)steps+=S0.patterns[e.pat].len*e.reps;else steps=S0.patterns[S0.cur].len*X.loops;
-    const dur=steps*15/S0.bpm,rsw=window.RACK&&RACK.swing?RACK.swing():0,g=15/S0.bpm,clk=new Clock(()=>S0,{song,sw:rsw?T=>{const x=T/g,f=x-2*Math.floor(x/2+1e-6);return(f<=1?f:2-f)*rsw*g}:null});/* the rack swing, as heard */clk.start(0,S0.cur);const evs=[];clk.run(dur-1e-6,e=>{if(e.type==='hit')evs.push(e)});
+    const dur=steps*15/S0.bpm,rsw=window.RACK&&RACK.swing?RACK.swing():0,g=15/S0.bpm,clk=new Clock(()=>S0,{song,sw:rsw?T=>{const x=((T/g)%2+2)%2,h=Math.round(x*2)/2;return Math.abs(x-h)>1e-3?0:(h<=1?h:2-h)*rsw*g}:null});/* the rack swing, as heard */clk.start(0,S0.cur);const evs=[];clk.run(dur-1e-6,e=>{if(e.type==='hit')evs.push(e)});
     const tail=X.tail==='cut'?0:Math.max(2.5,1+pct(S0.fx.revSize)*4.5),used=[...new Set(evs.map(e=>e.ti))].sort((a,b)=>a-b);
     const label=song?'Song':('P'+pad2(S0.cur+1)+(S0.names[S0.cur]?'_'+safe(S0.names[S0.cur]):'')),base='DWE-09_'+label+'_'+S0.bpm+'bpm';
     const jobs=(X.master?1:0)+(X.stems?used.length:0)+(X.kit?NT:0)+1;let done=0;const step=()=>progress(++done/jobs);

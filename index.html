@@ -4001,7 +4001,7 @@ function songTick(now) {
     if (songTake && wrap) rec.endP = pEnd;   // a looping song: the take is one pass
   }
   // a recording is filed in one piece from where it began: when the song goes anywhere but to the next section, it ends on that line
-  if (CLP.rec && CLP.rec.state === 'rec' && nk >= 0 && !wrap && (gone || nk !== k + 1) && (CLP.rec.endP == null || CLP.rec.endP > pEnd)) { clipRecEnd(pEnd); toast('The song jumps here, so the clip recording ends on this line.'); }
+  if (CLP.rec && CLP.rec.state === 'rec' && nk >= 0 && !wrap && (gone || nk !== k + 1) && (CLP.rec.endP == null || CLP.rec.endP > pEnd)) { clipRecEnd(gone && SONG.p0 > CLP.rec.p0 ? SONG.p0 : pEnd); toast('The song jumps here, so the clip recording ends on this line.'); }
   // a clip recording that waited for this line starts on it, filed under the section that plays there
   if (CLP.rec && CLP.rec.state === 'wait') {
     if (SONG.pend) { CLP.rec.state = 'armed'; clipRecBegin(SONG.pend.p); }
@@ -8070,7 +8070,8 @@ async function clipRecButton() {
     const p0 = Math.max(nextBarP(0.45), SONG.p0);   // the song may only come in on the bar after that
     // the next bar is the section's end and the song has not said yet what follows (a loop, a jump, a follow action, the
     // end): wait for it, so the clip is filed under the section that really plays there (songTick starts it)
-    if (SONG.run && !SONG.pend && !SONG.end && p0 >= SONG.p0 + SONG.bars * 16) { CLP.rec = { state: 'wait', ms, p0 }; arrDirty = true; render(); }
+    const pe = SONG.pend ? SONG.pend.p + SONG.pend.bars * 16 : SONG.p0 + SONG.bars * 16;
+    if (SONG.run && !SONG.end && p0 >= pe) { CLP.rec = { state: 'wait', ms, p0 }; arrDirty = true; render(); }
     else { CLP.rec = { state: 'armed', ms }; clipRecBegin(p0); }
   }
   arrDirty = true; render();
@@ -8118,7 +8119,8 @@ function clipRecStop() {
   if (R.state === 'armed' || R.state === 'wait') { CLP.rec = null; return; }
   const now = H.ctx.currentTime;
   if (R.endP != null && H.map.timeAt(R.endP) <= now) return;
-  const p1 = Math.floor(H.map.posAt(now) / 16 + 1e-9) * 16;
+  let p1 = Math.floor(H.map.posAt(now) / 16 + 1e-9) * 16;
+  if (SONG.run && !SONG.end && secIx(SONG.id) < 0 && SONG.p0 > R.p0) p1 = Math.min(p1, SONG.p0);   // the playing section was removed: what it played has no place in the song
   if (p1 - R.p0 < 16) { for (const t of R.tracks) { t.node.port.onmessage = null; t.node.port.postMessage({ c: 'abort' }); clipRecFree(t); } CLP.rec = null; toast('Less than a bar was played: no clip kept.'); return; }
   clipRecEnd(p1);
 }

@@ -1995,7 +1995,7 @@ class Seq{
     const pf = this.o.perf ? this.o.perf() : {kill:[]};
     const kit = this.o.kit ? this.o.kit(p) : p.sounds;
     let tt = t; const swingOK = (p.beat|0) < 2;
-    const rs = G.live && rackOn() && !(pf && pf.brake) ? RACK.swung(t) : null;   // the rack's swing, when it is on, instead of the pattern's
+    const rs = G.live && rackOn() && !(pf && pf.brake) ? RACK.swung(t) : this.o.sw ? this.o.sw(t) : null;   // the rack's swing, when it is on, instead of the pattern's
     if(rs!=null) tt += rs;
     else if(swingOK && n%2===1) tt += (p.swing-50)/50*d;
     G.bpm = this.bpm();
@@ -2053,6 +2053,8 @@ class Seq{
    EXPORT: offline render → WAV, MIDI, ZIP
    ============================================================ */
 function patternSeconds(p,bpm,loops){ return p.len*60/bpm*BEATS[p.beat|0][1]*loops; }
+// the rack's swing for a file that starts on a bar line: what to add at time T, with g = one 16th (null: the pattern's own)
+function rackSw(g){ const s = rackOn() && RACK.swing ? RACK.swing() : 0; return s ? T=>{ const x = (T/g)%2, h = Math.round(x*2)/2; return Math.abs(x-h)>1e-3 ? 0 : (h<=1?h:2-h)*s*g; } : null; }
 async function renderPattern({pi, loops, sr, solo, tail, bpm}){
   const pats = S.patterns, p0 = pats[pi];
   const seconds = patternSeconds(p0,bpm,loops), tailS = tail ? 4 : 0;
@@ -2061,7 +2063,7 @@ async function renderPattern({pi, loops, sr, solo, tail, bpm}){
   const G = core ? new RemoteG(ctx,{fx:p0.fx, master:S.master, offline:true}) : buildGraph(ctx,{fx:p0.fx, master:S.master, live:false});
   G.bpm = bpm;
   const seq = new Seq(G,{
-    patterns:()=>pats, bpm:()=>bpm, perf:()=>({kill:[]}),
+    patterns:()=>pats, bpm:()=>bpm, perf:()=>({kill:[]}), sw:rackSw(15/bpm),
     kit:p=> S.kitLock ? curKit() : p.sounds,
     mute:i=> solo!=null ? (i!==solo && (i!==ACC || isMuted(i))) : isMuted(i)
   });
@@ -2103,11 +2105,11 @@ function midiFile(pi,loops,bpm,songList){
   const PPQ = 96, tracks = [];
   const vlq = n=>{ const b = [n&127]; while((n >>= 7)) b.unshift((n&127)|128); return b; };
   const pats = S.patterns;
-  const list = songList || [{p:pi,r:loops}];
+  const list = songList || [{p:pi,r:loops}], rs = rackSw(PPQ/4);
   const ev = Array.from({length:14},()=>[]);
   let tick0 = 0;
   for(const row of list){
-    const p = pats[row.p], stepT = Math.round(PPQ*4*BEATS[p.beat|0][1]);
+    const p = pats[row.p], stepT = Math.round(PPQ*BEATS[p.beat|0][1]);
     for(let rep=0;rep<row.r;rep++){
       for(let n=0;n<p.len;n++){
         const at = p.tracks[ACC], aon = at.steps[n%(at.len||p.len)].on && !isMuted(ACC);
@@ -2115,7 +2117,7 @@ function midiFile(pi,loops,bpm,songList){
           if(isMuted(i)) continue;
           const tr = p.tracks[i], L = tr.len||p.len, st = tr.steps[(rep*p.len+n)%L];
           if(!st.on) continue;
-          const sw = (n%2 && (p.beat|0)<2) ? Math.round((p.swing-50)/50*stepT) : 0;
+          const sw = rs ? Math.round(rs(rep*p.len*stepT+n*stepT)) : (n%2 && (p.beat|0)<2) ? Math.round((p.swing-50)/50*stepT) : 0;
           const t = tick0+n*stepT+sw, vel = clamp(Math.round((st.vel==null?100:st.vel)*(aon?1.15:1)),1,127);
           const rolls = st.roll||1;
           for(let r=0;r<rolls;r++){
