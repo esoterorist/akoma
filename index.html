@@ -1340,7 +1340,7 @@ const H = window.RACK_HOST = { win: window, ctx: null, playing: false, bpm: st.b
 // Link (link.js): two racks in two browsers on one clock. Until link.js loads, every hook is a no-op.
 const LNK = { want: () => false, req() {}, started() {}, stopped() {}, on: () => false, lead: () => 0, tempo() {} };
 window.AKOMA_LINK = {
-  hooks: LNK, H, el, toast, render: () => render(),
+  hooks: LNK, H, el, toast, countIn: () => cinBars(), render: () => render(),
   ctx: () => ensureCtx(), post: () => (ensureCtx(), M.post),
   play: opt => play(opt), stop: () => stop(), tempo: (v, p) => tempoRemote(v, p),
   pos: () => (H.ctx ? H.map.posAt(H.ctx.currentTime) : 0),
@@ -3682,6 +3682,7 @@ function unloadMachine(d) {
   }
   d.pull.clear();
   if (d.killProxy) d.killProxy();
+  if (d.ch && H.ctx) { d.ch.pw = 1; for (const p of [d.ch.pwr.gain, d.ch.iRvP.gain]) { p.cancelScheduledValues(0); p.setValueAtTime(1, H.ctx.currentTime); } }   // its power button goes with the page: a new page (or frozen audio) starts switched on
   flushMachine(d);
   const f = FR[d.id];
   if (f) { try { f.src = 'about:blank'; } catch (e) {} f.remove(); delete FR[d.id]; }
@@ -3697,6 +3698,8 @@ const nextBarP = lead => Math.max(0, Math.ceil(H.map.posAt(H.ctx.currentTime + l
 // opt (from Link): { p, t: () => ctx time } — the rack's position p sits at that time, shared with the other rack.
 // When that time is already past (joining a rack that plays, or a slow prep), machines come in on the next bar.
 let playGen = 0;
+// Count-in: a recording of a live input that starts with Play gets one or two bars of clicks first, so you can come in on bar 1
+const cinBars = () => (arrOn() && st.cin > 0 && CLP.rec && CLP.rec.state === 'armed' && [...CLP.rec.ms].some(id => D[id] && D[id].aud) ? st.cin : 0);
 async function play(opt) {
   const ctx = ensureCtx();
   if (H.playing) return;
@@ -3712,7 +3715,7 @@ async function play(opt) {
   AUD.e0 = null; AUD.last = 0; AUD.badT = 0;
   luReset(); LU.song = false;   // integrated loudness and peaks count from Play
   // song mode: the Arranger decides who plays; otherwise every armed machine on the Clock starts on bar 1
-  const song = arrOn();
+  const song = arrOn(), cinN = cinBars();
   const list = song ? songMachines().filter(d => st.arr.secs.some(s => wantOf(s, d) !== -1)) : DL.filter(d => d.adapter && d.c.sync && d.c.arm);
   list.forEach(wake);
   const pend = list.filter(d => !d.ready).map(prep);
@@ -3734,11 +3737,14 @@ async function play(opt) {
     metro.p = ps;
     if (rec.state === 'armed') { if (M.rec) recBegin(t0, ps); else { rec.state = 'idle'; toast('The recorder could not start in this browser.'); } }
     LNK.started();
+    if (opt.cin) (async () => {   // linked: both racks start that much later, and the clicks sound here
+      const beat = 60 / H.bpm, n = opt.cin * 4; toast('Count-in: ' + plural(opt.cin, 'bar') + '. Recording starts on bar 1.');
+      for (let i = 0; i < n && live(); i++) { const tc = t0 - (n - i) * beat; while (live() && ctx.currentTime < tc - 0.25) await sleep(25); if (live() && tc > ctx.currentTime) click(tc, i % 4 === 0); }
+    })();
     render(); return;
   }
-  // Count-in: a recording of a live input that starts with Play gets one or two bars of clicks first, so you can come in on bar 1
-  if (song && st.cin > 0 && CLP.rec && CLP.rec.state === 'armed' && [...CLP.rec.ms].some(id => D[id] && D[id].aud)) {
-    const beat = 60 / H.bpm, n = st.cin * 4, c0 = ctx.currentTime + 0.12;
+  if (cinN) {
+    const beat = 60 / H.bpm, n = cinN * 4, c0 = ctx.currentTime + 0.12;
     t0 = c0 + n * beat; M.cin = true;
     toast('Count-in: ' + plural(st.cin, 'bar') + '. Recording starts on bar 1.');
     for (let i = 0; i < n && live(); i++) { const tc = c0 + i * beat; while (live() && ctx.currentTime < tc - 0.25) await sleep(25); if (live()) click(tc, i % 4 === 0); }
@@ -3767,8 +3773,10 @@ function stop() {
     if (ctx.currentTime < rec.t0) recAbort();
     else recEnd(Math.max(rec.p0 + 16, Math.ceil(H.map.posAt(ctx.currentTime) / 16 - 1e-9) * 16));
   }
+  if (rec.state === 'ending') rec.fix = true;   // its last bar line is set: a tempo change from here on (a Tempo lane letting go, a new Play) must not move it
   if (rec.state === 'armed') rec.state = 'idle';
   if (ctx && H.playing && !M.cin) clipRecStop(); else if (CLP.rec && CLP.rec.state === 'armed') CLP.rec = null;
+  if (CLP.rec && CLP.rec.state === 'rec') { CLP.rec.fix = true; CLP.rec.tm = tapeMap(CLP.rec.p0, CLP.rec.endP); }
   M.cin = false;
   clipStop();
   if (JAM.on) jamEnd(ctx && H.playing ? Math.max(16, Math.round(H.map.posAt(ctx.currentTime) / 16) * 16) : null);
@@ -3844,8 +3852,10 @@ function tempoApply(v, p) {
       H.map.push(pp, v); recRetime(now);
       // clips (and frozen machines) already playing change speed on the same 16th, so they stay on the grid
       const tT = Math.max(now, H.map.timeAt(pp) + (M.lat || 0));
-      for (const e of CLP.on.values()) if (e.k && (!e.stopT || e.stopT > tT)) {
-        let r = e.k / (15 / v); if (Math.abs(r - 1) < 2e-4) r = 1;
+      for (const e of CLP.on.values()) if ((e.k || e.au) && (!e.stopT || e.stopT > tT)) {
+        const pt = Math.max(pp, H.map.posAt(now - (M.lat || 0))), x = e.au && tapeAt(e.au.tm, ((pt - e.ps + e.off) % e.au.len + e.au.len) % e.au.len);
+        let r = (x ? x.k : e.k) / (15 / v); if (Math.abs(r - 1) < 2e-4) r = 1;
+        if (x) { for (const q of e.srcs) try { q.src.playbackRate.cancelScheduledValues(tT - 1e-4); } catch (err) {} e.r = r; e.rp = pt + x.to - ((pt - e.ps + e.off) % e.au.len + e.au.len) % e.au.len; }   // its own tempo moves after this one are set again (tapeRide)
         for (const x of e.srcs) try { x.src.playbackRate.setValueAtTime(r, tT); } catch (err) {}
         // an end already scheduled on the old tempo is taken back: clipTick schedules it again on the new one
         if (e.stopT && e.stopT - 0.002 >= tT) { for (const x of e.srcs) try { x.g.gain.cancelScheduledValues(tT); x.g.gain.setValueAtTime(1, tT); x.src.stop(tT + 3600); } catch (err) {} e.stopT = 0; }
@@ -4016,6 +4026,7 @@ function songEndEst() {
 }
 function setSong(on) {
   const A = ensureArr();
+  if (!on && FZ.run && !FZ.run.fin) fzAbort('The song was switched off, so the freeze was cancelled. Nothing was changed.');
   if (A.on === on) return;
   if (on && !A.secs.length) { toast('The song has no sections yet.'); return; }
   A.on = on;
@@ -4099,7 +4110,7 @@ function AUS(k) {
       params: () => { const ch = d.ch;
         if (f === 'vol') return [[ch.fader.gain, volG], [ch.iRvG.gain, v => (FX.verb && sharedRoom(d) ? volG(v) * muteF(d) : 0)], [ch.iDlG.gain, v => (FX.dub && sharedEcho(d) ? volG(v) * muteF(d) * ch.pw : 0)]];
         if (f === 'pan') return [[ch.pan.pan, v => v]];
-        return f === 'rv' ? [[ch.sRv.gain, v => (FX.verb ? volG(v) : 0)]] : [[ch.sDl.gain, v => (FX.dub ? volG(v) : 0)]]; } });
+        return f === 'rv' ? [[ch.sRv.gain, v => (FX.verb ? volG(v) : 0)]] : [[ch.sDl.gain, v => (FX.dub ? volG(d.thr ? Math.max(v, 0.8) : v) : 0)]]; } });
   } else if (a[0] === 'b') {
     const id = a[1];
     s = Object.assign(lin(0, 1), { grp: 'Bus ' + id.slice(3), name: 'Level', kind: 'p', fd: 'vol-' + id, fmt: dbTxt, get: () => (st.bus[id] ? st.bus[id].vol : 0.8), on: () => !!(st.nodes[id] && B[id]), params: () => [[B[id].fader.gain, volG]] });
@@ -4606,11 +4617,11 @@ function noteDeliver(id, ev) {
   if (typeOf(id) === 'nt') { ntIn(id, ev); return; }
   const d = D[id]; if (!d || !d.loaded) return;
   const M0 = NDST[id] || (NDST[id] = new Map());
-  if (ev.k === 'on') M0.set(ev.u, { n: ev.n, from: ev.from }); else if (!M0.has(ev.u)) return; else M0.delete(ev.u);
+  const t = H.ctx ? Math.max(ev.t, H.ctx.currentTime + 0.004) : ev.t;
+  if (ev.k === 'on') M0.set(ev.u, { n: ev.n, from: ev.from, t }); else if (!M0.has(ev.u)) return; else M0.delete(ev.u);
   if (!d.adapter || !d.adapter.noteIn) return;
   if (d.asleep) wake(d);
   d.srcT = performance.now();
-  const t = H.ctx ? Math.max(ev.t, H.ctx.currentTime + 0.004) : ev.t;
   try { d.adapter.noteIn(ev.k, ev.n, ev.v, t); } catch (e) { console.error(e); }
 }
 // an id going away: every note it opened downstream is closed now
@@ -4632,7 +4643,7 @@ function noteCut(a, b) {
     return;
   }
   const M0 = NDST[b], d = D[b]; if (!M0) return;
-  for (const [u, o] of [...M0]) if (o.from === a) { M0.delete(u); if (d && d.adapter && d.adapter.noteIn) try { d.adapter.noteIn('off', o.n, 0, t); } catch (e) { console.error(e); } }
+  for (const [u, o] of [...M0]) if (o.from === a) { M0.delete(u); if (d && d.adapter && d.adapter.noteIn) try { d.adapter.noteIn('off', o.n, 0, Math.max(t, (o.t || 0) + 0.005)); } catch (e) { console.error(e); } }   // likewise
 }
 const ntS = id => NTS[id] || (NTS[id] = { m: new Map(), arp: { held: [], p: null, i: 0, dir: 1 }, last: null, lastT: 0, cnt: 0 });
 function ntOut(id, ins, outs) {   // record what an incoming note became, and send it on
@@ -4718,7 +4729,7 @@ function arpTick(now) {
 function notesStop() {
   if (!H.ctx) return;
   const t = H.ctx.currentTime + 0.005;
-  for (const id in NDST) { const d = D[id], M0 = NDST[id]; if (d && d.adapter && d.adapter.noteIn) for (const [, o] of M0) try { d.adapter.noteIn('off', o.n, 0, t); } catch (e) {} M0.clear(); }
+  for (const id in NDST) { const d = D[id], M0 = NDST[id]; if (d && d.adapter && d.adapter.noteIn) for (const [, o] of M0) try { d.adapter.noteIn('off', o.n, 0, Math.max(t, (o.t || 0) + 0.005)); } catch (e) {} M0.clear(); }   // an echo already handed over but still to come is closed just after its own on
   for (const id in NTS) { NTS[id].m.clear(); NTS[id].arp.held = []; NTS[id].arp.p = null; }
   for (const id in NSRC) NSRC[id].clear();
 }
@@ -4938,7 +4949,7 @@ function renderTake() {
   if (H.playing) stop();
   ensureCtx();
   let slow = st.bpm;   // the slowest the song gets, so there is room for all of it
-  if (song) for (const x of st.arr.secs) for (const q of (x.au && x.au.tempo) || []) slow = Math.min(slow, clamp(AUS('tempo').den(q[1]), 40, 240));
+  if (arrOn()) for (const x of st.arr.secs) for (const q of (x.au && x.au.tempo) || []) slow = Math.min(slow, clamp(AUS('tempo').den(q[1]), 40, 240));
   const secs = bars * 240 / slow + 12, no = ++RND.no;
   if (secs > 3600) { toast('A render can be up to an hour long.'); return; }
   for (const d of DL) if (d.loaded) flushMachine(d);
@@ -4982,7 +4993,7 @@ function recBegin(t, p) {
   const sr = H.ctx.sampleRate;
   const song = arrOn() && st.recLen === 'song';
   Object.assign(rec, { state: 'rec', t0: t, p0: p, bpm: Math.round(H.map.segP(p).bpm * 10) / 10, sr,   // the tempo on the take's first bar (a Tempo lane may already be ahead of it)
-    endP: song ? null : (typeof st.recLen === 'number' && st.recLen > 0 ? p + st.recLen * 16 : null), endSent: false, stems: st.stems, song });
+    endP: song ? null : (typeof st.recLen === 'number' && st.recLen > 0 ? p + st.recLen * 16 : null), endSent: false, fix: false, stems: st.stems, song });
   rec.latF = M.latF;
   rec.mGone = false;
   rec.mD = M.ins ? MST_LAT : 0;   // the Master chain holds the mix back: the take starts on its bar line, the stems wait for it
@@ -4996,11 +5007,11 @@ function recRetime(now) {
     rec.t0 = H.map.timeAt(rec.p0); rec.bpm = Math.round(H.map.segP(rec.p0).bpm * 10) / 10;
     M.rec.port.postMessage({ c: 'go', s: Math.round(rec.t0 * rec.sr) + rec.latF + rec.mD, d: rec.mD });
   }
-  if (rec.state === 'ending' && now < rec.endT - 0.02) {
+  if (rec.state === 'ending' && !rec.fix && now < rec.endT - 0.02) {
     rec.endT = H.map.timeAt(rec.endP);
     M.rec.port.postMessage({ c: 'end', e: Math.round(rec.endT * rec.sr) + rec.latF + (rec.mD || 0) });
   }
-  const R = CLP.rec; if (!R || R.state !== 'rec') return;
+  const R = CLP.rec; if (!R || R.state !== 'rec' || R.fix) return;
   const F = p => Math.round(H.map.timeAt(p) * R.sr) + M.latF, wait = now * R.sr < R.sF - 1024;
   if (wait) R.sF = F(R.p0);
   if (R.endP != null && now * R.sr < R.eF - 1024) R.eF = F(R.endP);
@@ -6497,7 +6508,8 @@ async function addCopy(base, from, wx, wy) {
   addNode(id, wx, wy);
   if (!from || !st.nodes[id]) return;
   const w = audioWire(from);
-  if (w && !w.k && w.b !== 'out' && canWire(id, w.b)) { const m = audioWire(id); if (m) m.b = w.b; graphChanged(); }
+  if (w && w.k === 'plug') { if (canWire(id, w.b, 'plug')) connect(id, w.b, 'plug'); }
+  else if (w && !w.k && w.b !== 'out' && canWire(id, w.b)) { const m = audioWire(id); if (m) m.b = w.b; graphChanged(); }
   toast(D[id].name + ' added: a copy of ' + D[from].name + ' with its patterns and sounds, wired like it. It is loading.');
 }
 function addNode(kind, wx, wy, bare) {
@@ -6991,13 +7003,13 @@ CV.addEventListener('contextmenu', e => {
       const c = st.ade[id];
       items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Nothing new onto the tape · the echoes ring out' : 'Back in', on: () => { c.on = !c.on; adeChanged(id, true); } });
       items.push({ label: 'Echo everything', meta: 'Every machine, Duck, bus and insert going to Output (each its own tape)', on: () => satAll(id) });
-      items.push({ label: 'Reset', meta: 'Mode 9, 42% Intensity, free rate', on: () => { st.ade[id] = adeDefaults(); adeChanged(id, true); } });
+      items.push({ label: 'Reset', meta: 'Mode 9, 42% Intensity, free rate', on: () => { Object.assign(c, adeDefaults()); adeChanged(id, true); } });
     }
     if (ty === 'cmp') {
       const c = st.cmp[id];
       items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Hear it without the Compressor' : 'Back in', on: () => { c.on = !c.on; cmpChanged(id, true); } });
       items.push({ label: 'Compress everything', meta: 'Every machine, Duck, bus and insert going to Output', on: () => satAll(id) });
-      items.push({ label: 'Reset', meta: 'Clean, −16 dB, 2 : 1, Sum', on: () => { st.cmp[id] = cmpDefaults(); const x = S[id]; if (x) x._lay = ''; cmpChanged(id, true); } });
+      items.push({ label: 'Reset', meta: 'Clean, −16 dB, 2 : 1, Sum', on: () => { Object.assign(c, cmpDefaults()); const x = S[id]; if (x) x._lay = ''; cmpChanged(id, true); } });
     }
     if (ty === 'dst') {
       const c = st.dst[id];
@@ -7009,7 +7021,7 @@ CV.addEventListener('contextmenu', e => {
       const c = st.sat[id];
       items.push({ label: c.on ? 'Bypass' : 'Switch on', meta: c.on ? 'Hear it without the Saturator' : 'Back in', on: () => { c.on = !c.on; satChanged(id, true); } });
       items.push({ label: 'Saturate everything', meta: 'Every machine, Duck, bus and EQ going to Output', on: () => satAll(id) });
-      items.push({ label: 'Reset', meta: 'Analog clip, 0 dB, Color off', on: () => { st.sat[id] = satDefaults(); const x = S[id]; if (x) x._lay = ''; satChanged(id, true); } });
+      items.push({ label: 'Reset', meta: 'Analog clip, 0 dB, Color off', on: () => { Object.assign(c, satDefaults()); const x = S[id]; if (x) x._lay = ''; satChanged(id, true); } });
     }
     if (ty === 'eq') {
       const c = st.eq[id];
@@ -7020,12 +7032,12 @@ CV.addEventListener('contextmenu', e => {
       items.push({ label: 'Match the target', meta: 'Sets Gain from what has played', on: matchTarget });
       items.push({ label: 'Reset the meter', meta: 'Integrated and peaks start again', on: () => { luReset(); render(); } });
       items.push({ label: 'Remove', meta: 'Output goes straight to Rec', on: () => removeNode(id) });
-    } else if (ty === 'machine' || ty === 'bus' || ty === 'duck' || ty === 'fx' || isIns(ty)) {
+    } else if (ty === 'machine' || ty === 'bus' || ty === 'duck' || ty === 'fx' || ty === 'mod' || ty === 'nt' || isIns(ty)) {
       if (ty === 'machine' && !D[id].aud) {
         const b = baseOf(id), k = freeCopy(b);
         if (k) items.push({ label: 'Duplicate', meta: 'Another ' + D[b].name + ' with the same patterns and sounds', on: () => addCopy(b, id) });
       }
-      items.push({ label: 'Remove', meta: ty === 'machine' ? (st.fz[id] ? 'Its frozen audio goes · patterns kept' : 'Unloads it · patterns kept') : ty === 'duck' ? 'Its machines go straight on' : isIns(ty) ? 'What goes in goes straight on' : ty === 'fx' ? (id === 'verb' ? 'Machines go back to their own reverbs' : 'Its sends stop') : 'Ungroups its machines', on: () => removeNode(id) });
+      items.push({ label: 'Remove', meta: ty === 'machine' ? (st.fz[id] ? 'Its frozen audio goes · patterns kept' : 'Unloads it · patterns kept') : ty === 'duck' ? 'Its machines go straight on' : isIns(ty) ? 'What goes in goes straight on' : ty === 'fx' ? (id === 'verb' ? 'Machines go back to their own reverbs' : 'Its sends stop') : ty === 'mod' ? 'Its knobs go back to where you set them' : ty === 'nt' ? 'Its note wires go' : 'Ungroups its machines', on: () => removeNode(id) });
     } else items.push({ text: 'Clock, Output and Rec are part of the rack.' });
     showMenu(sx, sy, NODES[id] ? nd.querySelector('.nh b').textContent : '', items);
     return;
@@ -7381,6 +7393,7 @@ function basePat(d) {
 }
 const scById = id => (st.arr ? st.arr.scenes.find(x => x.id === id) || null : null);
 const usesOf = sc => (sc && st.arr ? st.arr.secs.filter(s => s.sc === sc.id) : []);
+const sceneFull = () => { if (st.arr && st.arr.scenes.length >= 64) { toast('A song holds up to 64 scenes.'); return true; } return false; };
 function newScene(name, pat, col) {
   const A = st.arr;
   let nm = name; if (!nm) { let i = A.scenes.length + 1; while (A.scenes.some(x => x.name === 'Scene ' + i)) i++; nm = 'Scene ' + i; }
@@ -7403,11 +7416,12 @@ function arrMeta() {
   if (!A.secs.length) return 'No sections yet';
   return A.on ? 'Song mode on · Play starts at ' + songFrom() : 'Song mode off · Play runs the canvas as usual';
 }
-function arrChanged() { clipSweep(); save(); arrDirty = true; render(); }
+function arrChanged() { clipSweep(); clipLap(); save(); arrDirty = true; render(); }
 
 /* undo / redo for the song (⌘Z, ⇧⌘Z): snapshots before every edit. Song mode and the view stay as they are. */
 const UND = { u: [], r: [] };
-function snap() { if (!st.arr) return; UND.u.push(JSON.stringify(st.arr)); if (UND.u.length > 80) UND.u.shift(); UND.r.length = 0; }
+function snap() { if (!st.arr) return; UND.u.push(JSON.stringify(st.arr)); if (UND.u.length > 80) UND.u.shift(); UND.k = UND.r; UND.r = []; }
+function unsnap() { UND.u.pop(); if (UND.k) UND.r = UND.k; }   // nothing changed after all: Redo is back too
 function undo(redo) {
   const from = redo ? UND.r : UND.u, to = redo ? UND.u : UND.r;
   if (!from.length || !st.arr) return;
@@ -7485,8 +7499,11 @@ function jamEnd(pEnd) {
   toast('Wrote ' + plural(n, 'section') + ' (' + plural(bars, 'bar') + ') at the end of the song.');
 }
 // Capture: a new scene (or this one, overwritten) from what plays now, or from what is armed when stopped
-function captureScene(into) {
-  const pat = {};
+function captureScene(into, base) {
+  if (!into && sceneFull()) return null;
+  const pat = {}, was = into || base || (SONG.run ? scById((st.arr.secs[secIx(SONG.id)] || {}).sc) : scById(SCN.cur));
+  // a machine that has nothing to read here (frozen, still loading, off the canvas) keeps the pattern it has in this scene, or in the one that plays
+  if (was) for (const id in was.pat) if (D[id] && (into && !st.nodes[id] || st.nodes[id] && !D[id].adapter)) pat[id] = was.pat[id];
   for (const d of DL) {
     if (!st.nodes[d.id] || !d.adapter || !d.c.sync) continue;
     let on = false; try { on = H.playing ? !!d.adapter.playing() || !!(d.q && d.q.type === 'join') : !!d.c.arm; } catch (e) {}
@@ -7557,9 +7574,9 @@ function ainWire(id) {
 }
 async function ainOpen(id, dev) {
   const d = D[id], c = st.ain[id]; if (!d || !c || !d.loaded) return false;
-  if (dev == null) dev = c.dev;
+  const asked = dev != null; if (!asked) dev = c.dev;   // '' = the system input, when it was picked
   const cur = AIN[id];
-  if (cur && cur.tap && (cur.dev === dev || !dev)) return true;
+  if (cur && cur.tap && (cur.dev === dev || (!asked && !dev))) return true;
   if (cur && cur.busy) return cur.busy;
   const ctx = ensureCtx(); if (!d.ch) makeCh(d);
   const a = AIN[id] = { err: '', pk: 0, label: '', dev: '' };
@@ -7658,12 +7675,14 @@ const clipTooLong = secs => 'That file is ' + mmss(secs) + ' long: at ' + H.bpm.
 async function clipImport(id, file, fit, lin, pre) {
   const d = D[id]; if (!d || !d.aud || (!d.loaded && !pre) || (!file && !pre)) return false;
   if (pre) file = { name: pre.name };
-  const ctx = ensureCtx(), A = ensureArr(), c = st.ain[id];
+  const ctx = ensureCtx(), c = st.ain[id]; let A = ensureArr();
   if (fit == null) fit = c.fit;
   if (!A.secs.length) { toast('The song has no sections yet. Add one in the Arranger first.'); return false; }
   if (!CLP.loaded) { toast('The tape is still loading. Try again in a moment.'); return false; }
   if (A.clips.length >= 512) { toast('A song holds up to 512 clips.'); return false; }
   let buf; if (pre) buf = pre.buf; else try { buf = await ctx.decodeAudioData(await file.arrayBuffer()); } catch (e) { toast('“' + file.name + '” is not audio this browser can read. WAV, MP3, AAC / M4A, FLAC and OGG usually are.'); return false; }
+  A = ensureArr();   // decoding took a while: the song may have been undone, edited, or the track taken out
+  if ((!d.loaded && !pre) || !A.secs.length || A.clips.length >= 512) { toast('“' + file.name + '” was not put on tape: the song changed while it was being read. Try again.'); return false; }
   const sr = buf.sampleRate, n = buf.length, bar = 240 / H.bpm * sr, bars = n / bar;
   if (n < 256) { toast('That file is empty.'); return false; }
   if (n / sr > 600) { toast('That file is ' + mmss(n / sr) + ' long. A clip holds up to 10 minutes.'); return false; }
@@ -7752,7 +7771,7 @@ async function stemSplit(id, file, fit) {
     if (r) { got = r; lin = r.lin; n++; }
   }
   STEM.run = null; stemChip();
-  if (!n) { UND.u.pop(); for (const t of addedIds) removeNode(t); toast('The stems could not be put on tape.'); return false; }
+  if (!n) { unsnap(); for (const t of addedIds) removeNode(t); toast('The stems could not be put on tape.'); return false; }
   clipDone();
   const took = out.secs >= 90 ? Math.round(out.secs / 60) + ' min' : Math.round(out.secs) + ' s';
   toast(R.name + ' split in ' + took + ': drums, bass, vocals and the rest are on Audio 1 to 4 from bar ' + (got.lin / 16 + 1) + ', ' + got.how + '.'
@@ -7856,7 +7875,7 @@ function clipBuf(au) {
   let mx = 1e-6; for (const v of au.pk) if (v > mx) mx = v; au.pkN = mx;
 }
 async function clipDb(fn) { const db = await idbOpen(CLIP_DB, ['a']); if (!db) return false; const ok = await fn(db); db.close(); return ok; }
-const clipPut = au => clipDb(db => idbTx(db, 'a', os => os.put({ id: au.id, n: au.n, sr: au.sr, len: au.len, bpm: au.bpm, m: au.m, rv: au.rv || null, dl: au.dl || null, pk: au.pk }, au.id)));
+const clipPut = au => clipDb(db => idbTx(db, 'a', os => os.put({ id: au.id, n: au.n, sr: au.sr, len: au.len, bpm: au.bpm, m: au.m, rv: au.rv || null, dl: au.dl || null, pk: au.pk, tm: au.tm || null }, au.id)));
 async function clipBoot() {
   try {
     if (await idbHas(CLIP_DB)) await clipDb(async db => {
@@ -7886,8 +7905,8 @@ function clipInsts(L) {
   return out;
 }
 function clipSegs() {
-  const L = secL(), insts = clipInsts(L), segs = new Map(), R = CLP.rec && CLP.rec.state !== 'armed' && CLP.rec.state !== 'wait' ? CLP.rec : null;
-  for (const c of clipsAll()) {
+  const L = secL(), insts = clipInsts(L), segs = new Map(), list = clipsOf().concat(...[...new Set(FZ.clips.map(c => c.m))].map(m => fzAround(m, L, c => c.id))), R = CLP.rec && CLP.rec.state !== 'armed' && CLP.rec.state !== 'wait' ? CLP.rec : null;
+  for (const c of list) {
     const d = D[c.m], au = CLP.A.get(c.a), lin = clipLin(c, L);
     if (!d || !d.ch || !d.loaded || !st.nodes[c.m] || !au || !au.bufs || lin < 0) continue;
     if (CLP.rec && CLP.rec.state === 'armed' && CLP.rec.ms.has(c.m)) continue;
@@ -7902,6 +7921,31 @@ function clipSegs() {
   }
   return segs;
 }
+// The tempo moves inside a recording: [[16ths from its start, seconds from its start], …], or null at one tempo
+function tapeMap(p0, p1) {
+  const T = p => H.map.timeAt(p) - H.map.timeAt(p0), out = [[0, 0]];
+  for (const g of H.map.s) if (g.p > p0 + 1e-6 && g.p < p1 - 1e-6) out.push([g.p - p0, T(g.p)]);
+  out.push([p1 - p0, T(p1)]);
+  const k = out[out.length - 1][1] / (p1 - p0);
+  return out.some((x, i) => i && Math.abs((x[1] - out[i - 1][1]) / (x[0] - out[i - 1][0]) / k - 1) > 2e-4) ? out : null;
+}
+// where position ph (16ths) is in such a recording: s = seconds in, k = seconds of tape per 16th there, to = where that ends
+function tapeAt(tm, ph) {
+  let i = 1; while (i < tm.length - 1 && tm[i][0] <= ph + 1e-6) i++;
+  const [a, ta] = tm[i - 1], [b, tb] = tm[i], k = (tb - ta) / (b - a);
+  return { s: ta + (ph - a) * k, k, to: b };
+}
+// A recording made while the tempo moved: its speed is set at each of its own tempo moves up to hz, so it stays on the grid
+function tapeRide(e, hz) {
+  const { au, ps, off } = e;
+  for (let n = 0; n < 256; n++) {
+    const ph = ((e.rp - ps + off) % au.len + au.len) % au.len, x = tapeAt(au.tm, ph), t = H.map.timeAt(e.rp) + (M.lat || 0);
+    if (t > hz) return;
+    let r = x.k / H.map.segP(e.rp + 1e-6).spp; if (Math.abs(r - 1) < 2e-4) r = 1;
+    if (r !== e.r) { for (const q of e.srcs) try { q.src.playbackRate.setValueAtTime(r, Math.max(t, H.ctx.currentTime)); } catch (err) {} e.r = r; }
+    e.rp += Math.max(1e-6, x.to - ph);
+  }
+}
 function clipKill(e, now) {
   for (const x of e.srcs) { try { x.g.gain.cancelScheduledValues(now); x.g.gain.setTargetAtTime(0, now, 0.002); x.src.stop(now + 0.02); } catch (err) {} }
 }
@@ -7911,7 +7955,7 @@ function clipStart(sg, now) {
   if (tS < now + 0.02) { tS = now + 0.03; pS = H.map.posAt(tS - lat); late = true; if (pS >= sg.E - 0.05) return null; }
   const ph = ((pS - sg.ps + c.off) % au.len + au.len) % au.len;            // where in the recording this starts, in 16ths
   const dur = au.n / au.sr, span = H.map.timeAt(pS + au.len) - H.map.timeAt(pS);
-  let rate = span > 0 ? dur / span : 1; if (Math.abs(rate - 1) < 2e-4) rate = 1;   // another tempo: the tape runs faster or slower and stays on the grid
+  let rate = au.tm ? tapeAt(au.tm, ph).k / H.map.segP(pS + 1e-6).spp : span > 0 ? dur / span : 1; if (Math.abs(rate - 1) < 2e-4) rate = 1;   // another tempo: the tape runs faster or slower and stays on the grid
   const fade = late || ph > 1e-6, srcs = [];
   for (const [k, to] of [['m', d.ch.lc], ['rv', d.ch.iRvG], ['dl', d.ch.iDlG]]) {
     const buf = au.bufs[k]; if (!buf) continue;
@@ -7920,9 +7964,10 @@ function clipStart(sg, now) {
     if (fade) { g.gain.setValueAtTime(0, tS); g.gain.linearRampToValueAtTime(1, tS + 0.002); }
     src.connect(g); g.connect(to);
     src.onended = () => { try { g.disconnect(); } catch (e) {} };
-    src.start(tS, ph / au.len * dur);
+    src.start(tS, au.tm ? Math.min(dur, tapeAt(au.tm, ph).s) : ph / au.len * dur);
     srcs.push({ src, g });
   }
+  if (au.tm) return { srcs, stopT: 0, seen: CLP.tick, m: c.m, k: 0, au, ps: sg.ps, off: c.off, r: rate, rp: pS + tapeAt(au.tm, ph).to - ph };
   return { srcs, stopT: 0, seen: CLP.tick, m: c.m, k: dur / au.len };   // k: seconds of tape per 16th, for tempo changes while it plays
 }
 function gateSet(d, fn) { for (const n of [d.ch.in, d.ch.iRv, d.ch.iDl, d.ch.dIn]) if (n) try { fn(n.gain); } catch (e) {} }
@@ -7941,6 +7986,7 @@ function clipTick(now) {
     if (!e) { if (H.map.timeAt(sg.S) + lat <= hz) { e = clipStart(sg, now); if (e) CLP.on.set(sg.key, e); } }
     if (e) {
       e.seen = CLP.tick;
+      if (e.au && !e.stopT) tapeRide(e, hz);
       if (!e.stopT && !sg.prov) {
         const tE = H.map.timeAt(sg.E) + lat;
         if (tE <= hz) {
@@ -8015,7 +8061,7 @@ async function clipRecButton() {
   if (!H.playing) { CLP.rec = { state: 'armed', ms }; toast('Armed. Play records ' + tr.map(d => d.name).join(', ') + ' from ' + A.secs[A.sel].name + (A.clen ? ' for ' + plural(A.clen, 'bar') + '.' : ' until you stop.')); }
   else if (!SONG.run || SONG.end) { toast('The song is not playing.'); return; }
   else {
-    const p0 = nextBarP(0.45);
+    const p0 = Math.max(nextBarP(0.45), SONG.p0);   // the song may only come in on the bar after that
     // the next bar is the section's end and the song has not said yet what follows (a loop, a jump, a follow action, the
     // end): wait for it, so the clip is filed under the section that really plays there (songTick starts it)
     if (SONG.run && !SONG.pend && !SONG.end && p0 >= SONG.p0 + SONG.bars * 16) { CLP.rec = { state: 'wait', ms, p0 }; arrDirty = true; render(); }
@@ -8083,7 +8129,7 @@ function clipRecTrack(R, t) {
     const fo = Math.min(N >> 1, Math.round(R.sr * 0.002)), fi = Math.round(R.sr * 0.001), hot = Math.abs(ch[0][0]) > 0.003 || Math.abs(ch[1][0]) > 0.003;
     for (const a of ch) { for (let i = 0; i < fo; i++) a[N - 1 - i] *= i / fo; if (hot) for (let i = 0; i < fi; i++) a[i] *= i / fi; }
     const pk = new Float32Array(240); for (let i = 0; i < N; i++) { const b = Math.floor(i / N * 240), x = Math.max(Math.abs(ch[0][i]), Math.abs(ch[1][i])); if (x > pk[b]) pk[b] = x; }
-    const au = { id: secId(), n: N, sr: R.sr, len: R.endP - R.p0, bpm: R.bpm, m: [ch[0], ch[1]], rv: peak(ch[2], ch[3]) > 1e-4 ? [ch[2], ch[3]] : null, dl: peak(ch[4], ch[5]) > 1e-4 ? [ch[4], ch[5]] : null, pk };
+    const au = { id: secId(), n: N, sr: R.sr, len: R.endP - R.p0, bpm: R.bpm, m: [ch[0], ch[1]], rv: peak(ch[2], ch[3]) > 1e-4 ? [ch[2], ch[3]] : null, dl: peak(ch[4], ch[5]) > 1e-4 ? [ch[4], ch[5]] : null, pk, tm: R.fix ? R.tm : tapeMap(R.p0, R.endP) };
     clipBuf(au); t.au = au;
   }
   if (--R.left > 0) return;
@@ -8126,7 +8172,7 @@ const FZ_TAIL = 64, FZ_AHEAD = 0.4, FZ_MAXMB = 1400;
 function fzRebuild() { FZ.clips = []; for (const id in st.fz) if (st.nodes[id]) for (const c of st.fz[id].clips) FZ.clips.push(c); }
 // what the frozen audio was made from: the sections, what the machine plays in each, their keys, its own clips and the tempo
 const fzKnobs = d => { const pre = 'm:' + d.id + ':k.', L = st.arr.lanes.filter(l => l.k.startsWith(pre)).map(l => [l.k, st.arr.secs.map(s => (s.au && s.au[l.k]) || 0)]), W = st.wires.filter(w => w.k === 'mod' && w.p.startsWith(pre) && w.d).map(w => [w.p, w.d, st.mod[w.a]]); return L.length || W.length ? [[L, W]] : []; };   // nothing when there are none, so older freezes still match
-const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)].concat(s.fl && s.fl.n < s.bars ? [s.fl.n, wantOf(A.scenes.find(x => x.id === s.fl.sc), d)] : [])), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...fzKnobs(d), ...(swgOf(d) ? [st.swg] : [])]) : ''; };   // the tail: the last stretch rings out into it
+const fzSig = d => { const A = st.arr; return A ? JSON.stringify([A.secs.map(s => [s.id, s.bars, wantOf(s, d), effKey(s)].concat(s.fl && s.fl.n < s.bars ? [s.fl.n, wantOf(A.scenes.find(x => x.id === s.fl.sc), d)] : [])), A.clips.filter(c => c.m === d.id).map(c => [c.s, c.at, c.len]), Math.round(st.bpm * 10), sharedRoom(d), sharedEcho(d), A.tail | 0, ...(A.lanes.some(l => l.k === 'tempo') ? [A.secs.map(s => (s.au && s.au.tempo) || 0)] : []), ...fzKnobs(d), ...(swgOf(d) ? [st.swg] : [])]) : ''; };   // the tail: the last stretch rings out into it
 const fzStale = d => { const z = st.fz[d.id]; return !!(z && z.sig && z.sig !== fzSig(d)); };
 const fzCan = d => !!(d && !d.aud && d.loaded && !d.frozen && st.nodes[d.id]);
 const fzAllIds = () => (st.arr ? DL.filter(d => fzCan(d) && d.adapter && d.c.sync && st.arr.secs.some(s => wantOf(s, d) !== -1)).map(d => d.id) : []);
@@ -8169,7 +8215,7 @@ async function freeze(ids) {
       frames += (e - n[0]) / 16 * 240 / H.bpm * ctx.sampleRate;
       return { a: n[0], b: n[1], e, state: 0 };
     });
-    tracks.push({ d, regs });
+    tracks.push({ d, regs, sig: fzSig(d) });   // from here on: an edit while it records leaves the freeze marked as out of date
   }
   if (!tracks.length) { toast('Nothing to freeze: ' + no.join('; ') + '.'); return false; }
   const mb = frames * 8 / 1048576;
@@ -8201,7 +8247,7 @@ function fzTick(now) {
     if (g.state === 1 && H.map.timeAt(g.e) <= hz) {
       // the bar lines from the stretch's last bar to the end of the tail, in frames of the recording: where it may be cut
       g.eF = F(g.e); g.mp = []; for (let p = g.b; p < g.e; p += 16) g.mp.push(p); g.mp.push(g.e);
-      g.marks = g.mp.map(p => F(p) - g.sF);
+      g.marks = g.mp.map(p => F(p) - g.sF); g.tms = g.mp.map(p => tapeMap(g.a, p));
       g.node.port.postMessage({ c: 'end', e: g.eF }); g.state = 2;
     }
   }
@@ -8258,7 +8304,7 @@ function fzRegDone(R, t, g) {
     const fo = Math.min(N >> 1, Math.round(sr * 0.002)), fi = Math.round(sr * 0.001), hot = Math.abs(prs.m[0][0]) > 0.003 || Math.abs(prs.m[1][0]) > 0.003;
     for (const q in prs) if (prs[q]) for (const a of prs[q]) { for (let i = 0; i < fo; i++) a[N - 1 - i] *= i / fo; if (hot) for (let i = 0; i < fi; i++) a[i] *= i / fi; }
     const pk = new Float32Array(240); for (let i = 0; i < N; i++) { const b = Math.floor(i / N * 240), v = Math.max(Math.abs(prs.m[0][i]), Math.abs(prs.m[1][i])); if (v > pk[b]) pk[b] = v; }
-    const au = { id: secId(), n: N, sr, len, bpm: g.bpm, m: prs.m, rv: prs.rv, dl: prs.dl, pk };
+    const au = { id: secId(), n: N, sr, len, bpm: g.bpm, m: prs.m, rv: prs.rv, dl: prs.dl, pk, tm: g.tms[k] };
     clipBuf(au); g.au = au;
   }
   prs = null;
@@ -8281,7 +8327,7 @@ function fzFinish(R) {
       bars += au.len / 16; bytes += au.n * 8 * (1 + (au.rv ? 1 : 0) + (au.dl ? 1 : 0));
     }
     if (t.regs.length && !clips.length) { quiet.push(d.name); continue; }
-    st.fz[d.id] = { clips, sig: fzSig(d), t: Date.now() };
+    st.fz[d.id] = { clips, sig: t.sig, t: Date.now() };
     fzUnload(d);
     done.push(d.name);
   }
@@ -8311,9 +8357,10 @@ function fzUnload(d) {
 // forget a freeze. keep: its audio stays, as ordinary clips on its tape
 function fzDrop(id, keep) {
   const z = st.fz[id]; if (!z) return;
+  const kept = keep && st.arr ? fzAround(id, secL(), (c, i) => (i ? secId() : c.id)) : [];
   delete st.fz[id]; fzRebuild();
   if (D[id]) D[id].frozen = false;
-  if (keep && st.arr) { snap(); for (const c of z.clips) if (secIx(c.s) >= 0 && CLP.A.has(c.a) && st.arr.clips.length < 512) { const x = Object.assign({}, c); delete x.fz; st.arr.clips.push(x); } }
+  if (keep && st.arr) { snap(); for (const c of kept) if (secIx(c.s) >= 0 && CLP.A.has(c.a) && st.arr.clips.length < 512) { const x = Object.assign({}, c); delete x.fz; st.arr.clips.push(x); } }
   else { const ids = [...new Set(z.clips.map(c => c.a))]; for (const a of ids) CLP.A.delete(a); if (ids.length) clipDb(db => idbTx(db, 'a', os => ids.forEach(k => os.delete(k)))); }
 }
 function unfreeze(id, keep, quiet) {
@@ -8347,6 +8394,37 @@ function clipCarve(m, a, b, keep, L) {
     if (cb > b) out.push(Object.assign({}, c, linAnchor(b, L), { id: ca < a ? secId() : c.id, len: cb - b, off: (c.off + (b - ca)) % al }));
   }
   A.clips = out;
+}
+// Take the stretches in `cov` (linear [a, b] pairs, added to as it goes) out of the clips of one machine, newest start first:
+// what is left of each clip. id(c, i) names the pieces.
+function clipCut(list, cov, L, id) {
+  const out = [];
+  for (const c of list.map(c => [clipLin(c, L), c]).sort((x, y) => y[0] - x[0] || x[1].at - y[1].at)) {
+    const a = c[0], b = a + c[1].len, au = CLP.A.get(c[1].a), al = au ? au.len : c[1].len; let ps = [[a, b]];
+    if (a < 0) { out.push(c[1]); continue; }
+    for (const [x, y] of cov) ps = ps.flatMap(p => (y <= p[0] || x >= p[1] ? [p] : [[p[0], x], [y, p[1]]].filter(q => q[1] - q[0] > 1e-6)));
+    if (ps.length === 1 && ps[0][0] === a && ps[0][1] === b) out.push(c[1]);
+    else ps.forEach((p, i) => out.push(Object.assign({}, c[1], linAnchor(p[0], L), { id: id(c[1], i), len: p[1] - p[0], off: (c[1].off + p[0] - a) % al })));
+    cov.push([a, b]);
+  }
+  return out;
+}
+// Sections resized, moved or duplicated can slide one clip of a track under another: the one that starts later wins, as on a tape
+function clipLap() {
+  const A = st.arr; if (!A || !A.clips || A.clips.length < 2) return;
+  const L = secL(), by = new Map(); for (const c of A.clips) { const l = by.get(c.m); if (l) l.push(c); else by.set(c.m, [c]); }
+  let hit = false;
+  for (const [m, l] of by) {
+    const s = l.map(c => [clipLin(c, L), c.len]).filter(x => x[0] >= 0).sort((x, y) => x[0] - y[0]); let e = -1, lap = false;
+    for (const x of s) { if (x[0] < e) lap = true; e = Math.max(e, x[0] + x[1]); }
+    if (lap) { hit = true; by.set(m, clipCut(l, [], L, (c, i) => (i ? secId() : c.id))); }
+  }
+  if (hit) { A.clips = [].concat(...by.values()); clipResync(); }
+}
+// a frozen machine's audio around its own clips, which may have been moved since
+function fzAround(id, L, name) {
+  const cov = clipsOf().filter(c => c.m === id && CLP.A.has(c.a)).map(c => [clipLin(c, L), c.len]).filter(x => x[0] >= 0).map(x => [x[0], x[0] + x[1]]);
+  return clipCut(FZ.clips.filter(c => c.m === id && secIx(c.s) >= 0), cov, L, name);
 }
 function clipDone() { save(); arrDirty = true; render(); clipResync(); }
 const selClip = () => clipsOf().find(c => c.id === CLP.sel) || null;
@@ -8455,7 +8533,7 @@ function clipDrag(e, b, c, edge) {
     b.removeEventListener('pointermove', mv); b.removeEventListener('pointerup', up); b.removeEventListener('pointercancel', up);
     if (!moved) return;
     AX.drag = false; b._drag = true;
-    if (lin === lin0 && c.len === len0) { UND.u.pop(); arrDirty = true; render(); return; }
+    if (lin === lin0 && c.len === len0) { unsnap(); arrDirty = true; render(); return; }
     clipCarve(c.m, lin, lin + c.len, c.id, L); clipDone();
   };
   b.addEventListener('pointermove', mv); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
@@ -8526,7 +8604,7 @@ function buildArrBar() {
   AT.undo = el('button', { class: 'ms', type: 'button', title: 'Undo (⌘Z)', 'aria-label': 'Undo' }, '↶'); AT.undo.onclick = () => undo(false);
   AT.redo = el('button', { class: 'ms', type: 'button', title: 'Redo (⇧⌘Z)', 'aria-label': 'Redo' }, '↷'); AT.redo.onclick = () => undo(true);
   AT.cap = btn('Capture', 'A new scene from what plays now (or what is armed when stopped)', () => { const sc = captureScene(null); requestAnimationFrame(() => { TLW.scrollLeft = TLW.scrollWidth; }); return sc; });
-  AT.addSc = btn('+ Scene', 'A new empty scene', () => { snap(); newScene(); arrChanged(); requestAnimationFrame(() => { TLW.scrollLeft = TLW.scrollWidth; }); });
+  AT.addSc = btn('+ Scene', 'A new empty scene', () => { if (sceneFull()) return; snap(); newScene(); arrChanged(); requestAnimationFrame(() => { TLW.scrollLeft = TLW.scrollWidth; }); });
   AT.add = btn('+ Section', 'Add a section at the end, playing the same scene as the last one', addSec);
   AT.zoom = seg('Zoom', [1, 2, 4, 8].map(v => [v, v + '×', v === 1 ? '12 px a bar' : v * 12 + ' px a bar: more room to draw lanes']), v => { st.arrZ = v; hidePick(); arrChanged(); });
   AT.zoomRow = el('div', { class: 'optrow' }, el('span', { class: 'lbl' }, 'Zoom'), AT.zoom);
@@ -8642,7 +8720,7 @@ function buildScenes(rows) {
     h._id = sc.id; AX.heads.push(h); TL.append(h);
   });
   const add = el('button', { class: 'lh addc', type: 'button', title: 'A new empty scene', 'aria-label': 'New scene' }, '+');
-  add.onclick = () => { snap(); newScene(); arrChanged(); };
+  add.onclick = () => { if (sceneFull()) return; snap(); newScene(); arrChanged(); };
   TL.append(add);
   for (const d of rows) {
     if (d.aud) continue;   // audio tracks live on the song's timeline, not in scenes
@@ -8770,7 +8848,7 @@ function gripDrag(h, k, e) {
   const up = () => {
     g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
     AX.drag = false; h.classList.remove('sizing');
-    if (s.bars === b0) { UND.u.pop(); h._drag = false; return; }
+    if (s.bars === b0) { unsnap(); h._drag = false; return; }
     arrChanged();
   };
   g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
@@ -8793,6 +8871,7 @@ function cellPick(d, sc, anchor, k) {
   const A = st.arr, inf = patInfo(d), cur = wantOf(sc, d), uses = usesOf(sc), sec = k >= 0 ? A.secs[k] : null;
   let only = false;
   const set = v => {
+    if (only && sec && sceneFull()) return;
     snap();
     let tgt = sc;
     if (only && sec) { tgt = newScene(sec.name, sc.pat, sc.col + 3); sec.sc = tgt.id; }
@@ -8851,7 +8930,7 @@ function sceneFor(k, anchor) {
   uniq.onclick = () => { snap(); const n = newScene(s.name === cur.name ? cur.name + ' 2' : s.name, cur.pat, cur.col + 3); s.sc = n.id; hidePick(); arrChanged(); toast(s.name + ' now plays its own scene, ' + n.name + '.'); };
   const cap = el('button', { class: 'btn sm', type: 'button', title: 'A new scene from what plays now, for this section' }, 'Capture here');
   cap.disabled = A.scenes.length >= 64;
-  cap.onclick = () => { const n = captureScene(null); s.sc = n.id; hidePick(); arrChanged(); };
+  cap.onclick = () => { const n = captureScene(null, cur); if (!n) return; s.sc = n.id; hidePick(); arrChanged(); };
   const ed = el('button', { class: 'btn sm', type: 'button', title: 'Open the Scenes view' }, 'Scenes view');
   ed.onclick = () => { hidePick(); setView('scenes'); };
   acts.append(uniq, cap, ed);
@@ -9789,14 +9868,17 @@ function hsl(lab, o) {
 // Throw: hold it and the channel's Dub Delay send jumps to full (at least 0 dB), let go and it falls back to its knob
 function throwBtn(d) {
   const b = el('button', { class: 'throw', type: 'button', title: 'Hold: throw this channel into the Dub Delay (send at 0 dB or more while held)' }, 'Throw');
-  let pid = null;
-  const go = on => { if (!!d.thr === on) return; d.thr = on; tog(b, 'on', on); applyMix(); };
-  b.onpointerdown = e => { if (e.button > 0) return; e.preventDefault(); pid = e.pointerId; try { b.setPointerCapture(pid); } catch (er) {} go(true); };
-  const up = e => { if (pid == null || e.pointerId !== pid) return; pid = null; go(false); };
+  let pid = null; b._d = d;
+  const go = on => { if (!!d.thr === on) return; d.thr = on; for (const x of document.querySelectorAll('.throw')) if (x._d === d) tog(x, 'on', on);   // every view's button, a rebuilt one too
+    const k = 'm:' + d.id + ':dl'; if (H.ctx && d.ch && AU.act.has(k)) { cancelHold(d.ch.sDl.gain, H.ctx.currentTime); auReset(k); }   // a lane on this send: what it queued goes, and it plays on around the Throw
+    applyMix(); };
+  b.onpointerdown = e => { if (e.button > 0) return; e.preventDefault(); pid = e.pointerId; try { b.setPointerCapture(pid); } catch (er) {} go(true); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, up, true); };   // on the window too: the console or the phone view may be rebuilt under the finger
+  const up = e => { if (pid == null || e.pointerId !== pid) return; pid = null; for (const n of ['pointerup', 'pointercancel']) removeEventListener(n, up, true); go(false); };
   b.onpointerup = up; b.onpointercancel = up; b.onlostpointercapture = up;
-  b.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(true); } };
-  b.onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(false); } };
-  b.onblur = () => go(false);
+  b.onkeydown = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(true); addEventListener('keyup', kup, true); } };
+  const kup = e => { if (e.key === ' ' || e.key === 'Enter') { removeEventListener('keyup', kup, true); e.preventDefault(); go(false); } };
+  b.onblur = () => { if (pid == null) go(false); };
+  if (d.thr) tog(b, 'on', true);
   return b;
 }
 

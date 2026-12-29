@@ -1,7 +1,7 @@
 // Master Match, meters, Rec and song start: node test/master-rec.mjs [port] (serve the repo with python3 -m http.server PORT first).
 // About a minute. Four racks run side by side: Match on a synthetic mix, a machine whose page loads late (canvas and song),
 // a machine that prepares slowly, and Rec / Write / takes / Open session.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765, URL0 = `http://127.0.0.1:${PORT}/index.html`;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };

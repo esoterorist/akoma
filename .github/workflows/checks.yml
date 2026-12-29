@@ -1,0 +1,18 @@
+# Runs every check in test/ on each push, in a real Chrome. A red cross on a commit means something that used to work broke.
+name: checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save --no-package-lock playwright-core@1 eslint@9
+      - run: node test/run.mjs
+        env:
+          JOBS: 2

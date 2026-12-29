@@ -1,5 +1,5 @@
 // Headless smoke run of the rack: node test/smoke.mjs [port]. Serves nothing itself: run `python3 -m http.server PORT` in the repo first.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765, BASE = `http://127.0.0.1:${PORT}/`;
 const errs = [];
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
@@ -8,11 +8,11 @@ const page = await ctx.newPage();
 const tag = { v: 'load' };
 const hook = (p, where) => {
   p.on('pageerror', e => errs.push(`[${tag.v}] pageerror ${where}: ${e.message}`));
-  p.on('console', m => { if (m.type() === 'error') errs.push(`[${tag.v}] console ${where}: ${m.text().slice(0, 300)}`); });
+  p.on('console', m => { if (m.type() === 'error' && !/favicon/.test(m.location().url || '')) errs.push(`[${tag.v}] console ${where}: ${m.text().slice(0, 300)}`); });
   p.on('requestfailed', r => errs.push(`[${tag.v}] reqfail ${where}: ${r.url()} ${r.failure()?.errorText}`));
 };
 hook(page, 'rack');
-page.on('response', r => { if (r.status() >= 400) errs.push(`[${tag.v}] HTTP ${r.status()} ${r.url()}`); });
+page.on('response', r => { if (r.status() >= 400 && !/favicon/.test(r.url())) errs.push(`[${tag.v}] HTTP ${r.status()} ${r.url()}`); });
 page.on('frameattached', f => {});
 await page.goto(BASE + 'index.html');
 await page.waitForTimeout(2500);
@@ -40,3 +40,4 @@ console.log('after reload', JSON.stringify(st));
 await page.screenshot({ path: '/tmp/smoke.png' });
 console.log(errs.length ? errs.join('\n') : 'NO ERRORS');
 await browser.close();
+process.exit(errs.length ? 1 : 0);

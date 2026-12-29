@@ -1,7 +1,7 @@
 // Render (render.js): node test/render.mjs [port] (serve the repo with python3 -m http.server PORT first). About a minute.
 // A live take and a render of the same bars must line up on the sample and have the same level; a render must not write to
 // storage, must follow the song (sections, a Tempo lane, the tail) and must load every machine type.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };

@@ -1,0 +1,20 @@
+// Link chat: draft lost when a message arrives; nothing shows after 60 messages
+import {rack,ok,closeAll,NEW,sleep} from './lib.mjs';
+import {pair} from './link-lib.mjs';
+const a=await rack(NEW), b=await rack(NEW);
+console.log('paired',await pair(a,b));
+const inp='.lk .chat + input';
+const say=async(r,t)=>{await r.p.fill(inp,t);await r.p.press(inp,'Enter');await sleep(30)};
+await a.p.fill(inp,'my half typed line');
+await say(b,'hi'); await sleep(300);
+console.log('draft after their message:',JSON.stringify(await a.ev(s=>document.querySelector(s).value,inp)),'focus:',await a.ev(()=>document.activeElement.tagName));
+ok(await a.ev(s=>document.querySelector(s).value+document.activeElement.tagName,inp)==='my half typed lineINPUT','a half typed message and its cursor survive an incoming one');
+for(let i=2;i<=60;i++) await say(b,'m'+i);
+await sleep(500); await say(b,'MESSAGE 61'); await sleep(500);
+console.log('state last:',await a.ev(()=>AKOMA_LINK.state.chat.at(-1).t),' shown last:',await a.ev(()=>[...document.querySelectorAll('.lk .chat div')].at(-1).textContent));
+const last=()=>a.ev(()=>[...document.querySelectorAll('.lk .chat div')].at(-1).textContent);
+ok(/MESSAGE 61/.test(await last()),'message 61 is shown');
+await say(a,'my reply');
+ok(/my reply/.test(await last())&&await a.ev(s=>document.querySelector(s).value,inp)==='','your own message is shown and the box is empty');
+console.log('own input after Enter:',JSON.stringify(await a.ev(s=>document.querySelector(s).value,inp)),'shown last:',await a.ev(()=>[...document.querySelectorAll('.lk .chat div')].at(-1).textContent));
+await closeAll();

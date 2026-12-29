@@ -3,7 +3,7 @@
 // Serve the repo first: python3 -m http.server PORT. For every knob a machine offers: its text and mapping hold up, holding it at both
 // ends changes the sound, and letting go gives the hand's value back and leaves what the machine saves untouched.
 // A knob that reads "no change heard" may simply need another setting up first (an FX amount with no FX on): look, don't assume.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765;
 const NOTES = { dwennimmen: [36, 38, 42, 46], asaseyeduru: [36, 38, 42, 46], abusuapa: [36, 38, 42, 46], mmeredane: [45, 50], nkonsonkonson: [36], funtunfunefu: [36], hyewonhye: [0, 9], hextrig: [0, 5], akoben: [], ananse: [], '101': [], nkyinkyim: [] };
 // what a machine needs set up before its knobs can be heard (runs in its page, once): a pattern where note wires alone don't reach a voice

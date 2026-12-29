@@ -1,6 +1,6 @@
 // Headless check of the Compressor node in the rack: node test/compressor.mjs (serve the repo on :8765 first). Prints gain reduction for Sum / Each / Glue / sidechain, chain order, reload and removal.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
-const BASE = 'http://127.0.0.1:8765/';
+import { chromium } from './pw.mjs';
+const BASE = `http://127.0.0.1:${process.argv[2] || 8765}/`;
 const errs = [];
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -48,3 +48,4 @@ await ev(() => RACK_HOST._dbg().removeNode('cmp1')); await page.waitForTimeout(5
 r.removed = await ev(() => { const H = RACK_HOST._dbg(); return { cmp: !!H.CMP.cmp1, st: !!H.st.cmp.cmp1, akobenTo: H.st.wires.filter(w => w.a === 'akoben' && !w.k).map(w => w.b), keys: H.st.wires.filter(w => w.k === 'key').length }; });
 console.log(JSON.stringify(r, null, 1)); console.log('errors', errs);
 await browser.close();
+if (errs.length || r.removed.cmp || r.removed.st || !r.removed.akobenTo.length) { console.log('FAILED'); process.exit(1); }

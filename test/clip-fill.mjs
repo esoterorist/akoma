@@ -1,5 +1,5 @@
 // The Master's clipper (offline, against the limiter alone) and the Arranger's fills: node test/clip-fill.mjs [port]
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };

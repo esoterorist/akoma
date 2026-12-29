@@ -1,6 +1,6 @@
 // Machine knob lanes and mods end to end: node test/knob-lanes.mjs [port]. Checks a lane lands on the bar as heard, that Stop, a hand on the
 // knob and removing a mod wire give the knob back, that Rec writes a lane, and that lanes and wires survive a reload.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765, M = process.env.ONLY || 'fawohodie', KN = process.env.KNOB || 'cut';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage(), errs = [];

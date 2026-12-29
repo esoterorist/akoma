@@ -182,9 +182,9 @@
   hooks.lead = () => (linked() ? L.rtt / 2000 + 0.05 : 0);
   hooks.req = () => {
     if (L.peer.playing) { send({ c: 'anchorReq' }); toast('Joining the other rack on its next bar…'); return; }
-    const at = wall() + Math.max(900, L.rtt * 1.5 + 600);
+    const cin = A.countIn ? A.countIn() : 0, at = wall() + Math.max(900, L.rtt * 1.5 + 600) + cin * 240000 / H.bpm;
     send({ c: 'play', at, bpm: H.bpm });
-    quietly(() => A.play({ p: 0, t: () => ctxAt(at) }));
+    quietly(() => A.play({ p: 0, t: () => ctxAt(at), cin }));
   };
   hooks.started = () => { if (!L.quiet) sendState(); else setTimeout(sendState, 0); };
   hooks.stopped = () => { if (!L.quiet) send({ c: 'stop' }); sendState(); };
@@ -474,7 +474,7 @@
   }
 
   /* ---------- chat ---------- */
-  function addChat(who, t) { if (!t) return; L.chat.push({ who, t }); if (L.chat.length > 60) L.chat.shift(); ui(); if (who === 'them' && P.hidden) toast('Link · ' + t.slice(0, 80)); }
+  function addChat(who, t) { if (!t) return; L.chat.push({ who, t }); L.chatN = (L.chatN || 0) + 1; if (L.chat.length > 60) L.chat.shift(); ui(); if (who === 'them' && P.hidden) toast('Link · ' + t.slice(0, 80)); }
 
   /* ---------- scanning a QR (where the browser can) ---------- */
   const canScan = () => 'BarcodeDetector' in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
@@ -567,7 +567,7 @@
     if (btn) { btn.classList.toggle('on', linked()); btn.setAttribute('aria-pressed', String(linked())); btn.textContent = linked() ? 'Linked' : (L.phase !== 'idle' ? 'Link…' : 'Link'); }
     if (P.hidden) { stopScanIfHidden(); return; }
     const camLive = !!(L.camStream && L.camStream.getVideoTracks().some(t => t.readyState === 'live' && !t.muted));
-    const key = [L.phase, L.role, !!L.mic, !!L.cam, camLive, !!L.scanS, L.chat.length, L.align, L.code].join('|');
+    const key = [L.phase, L.role, !!L.mic, !!L.cam, camLive, !!L.scanS, L.chatN || 0, L.align, L.code].join('|');
     if (key === lastBody) { live(); return; }
     lastBody = key;
     const body = el('div', { class: 'bd' });
@@ -631,11 +631,17 @@
       if (vid.childNodes.length) body.append(vid);
       const chat = el('div', { class: 'chat', 'aria-live': 'polite' }, ...L.chat.map(c => el('div', { class: c.who }, (c.who === 'me' ? '› ' : '‹ ') + c.t)));
       const inp = el('input', { type: 'text', placeholder: 'Message', maxlength: 500, 'aria-label': 'Chat message' });
-      inp.onkeydown = e => { if (e.key === 'Enter' && inp.value.trim()) { const t = inp.value.trim(); send({ c: 'chat', t }); addChat('me', t); setTimeout(() => { const n = P.querySelector('.chat + input'); if (n) n.focus(); }, 0); } };
+      inp.onkeydown = e => { if (e.key === 'Enter' && inp.value.trim()) { const t = inp.value.trim(); send({ c: 'chat', t }); inp.value = ''; addChat('me', t); setTimeout(() => { const n = P.querySelector('.chat + input'); if (n) n.focus(); }, 0); } };
       body.append(el('hr'), chat, inp, el('div', { class: 'row' }, el('span', { class: 'sp' }), B('Disconnect', () => { send({ c: 'bye' }); setTimeout(() => hang(), 50); })));
       setTimeout(() => { chat.scrollTop = chat.scrollHeight; }, 0);
     }
+    // what is being typed (a message, a code, a trim) stays, with the cursor, when something else redraws the panel
+    const typed = [...P.querySelectorAll('input:not([type=range]),textarea:not([readonly])')].map(n => ({ k: n.getAttribute('aria-label'), v: n.value, on: n === document.activeElement, a: n.type === 'number' ? null : n.selectionStart, b: n.type === 'number' ? null : n.selectionEnd }));
     P.replaceChildren(head, body);
+    for (const x of typed) {
+      const n = x.k && [...P.querySelectorAll('input,textarea')].find(q => q.getAttribute('aria-label') === x.k && !q.readOnly); if (!n || !(x.on || n.value === '' && x.v)) continue;
+      n.value = x.v; if (x.on) { n.focus({ preventScroll: true }); if (x.a != null) try { n.setSelectionRange(x.a, x.b); } catch (e) {} }
+    }
     if (L.scanS) { const v = P.querySelector('.lk-scan video'); if (v) { v.srcObject = L.scanS; v.play().catch(() => {}); } }
     live();
   }

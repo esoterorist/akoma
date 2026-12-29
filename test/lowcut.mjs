@@ -1,7 +1,7 @@
 // Channel low cut: node test/lowcut.mjs [port] (serve the repo with python3 -m http.server PORT first).
 // Checks the per-machine defaults, the filter's response (sines through a channel, read after the fader),
 // switching it off, Duplicate copying it, the canvas and Mixer controls, and that it survives a reload.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+import { chromium } from './pw.mjs';
 const PORT = process.argv[2] || 8765, BASE = `http://127.0.0.1:${PORT}/`;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();

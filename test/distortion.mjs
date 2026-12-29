@@ -1,7 +1,7 @@
 // Headless check of the Distortion node: node test/distortion.mjs (serve the repo on :8765 first). Renders the worklet
 // offline (loudness, aliasing, dry path, Lows, model changes, CPU), then uses the node in the rack. Exit code 1 = a check failed.
-import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
-const BASE = 'http://127.0.0.1:8765/', errs = [], bad = [];
+import { chromium } from './pw.mjs';
+const BASE = `http://127.0.0.1:${process.argv[2] || 8765}/`, errs = [], bad = [];
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
 page.on('pageerror', e => errs.push('pageerror ' + e.message));
