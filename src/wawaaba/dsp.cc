@@ -112,7 +112,7 @@ int pickLev(float cyc, float nyq) {   // cyc = table cycles per second at the fa
   for (int i = 0; i < nLev; i++) if (LV[i].h * cyc <= nyq) return i;
   return nLev - 1;
 }
-inline const float* fptr(const Tab& t, const Lev& L, int f) { return t.d + L.off + f * (L.S + 4) + 1; }
+inline const float* fptr(const Tab& t, const Lev& L, int f) { return t.d + L.off / MAXF * t.F + f * (L.S + 4) + 1; }   // L.off counts 64 frames; a shorter table is packed, so its floats are one piece
 
 /* ---------- spectrum: a voice's own frame, made from the table's partials ---------- */
 float LG2[NH];
@@ -177,7 +177,7 @@ void copies(int W, Voice& v, int o, const Tab& t, const float* p, int N, float o
   for (int k = 0; k < nc; k++) {
     Copy& c = v.c[o][k]; const float i1 = TI[o][k], p1 = TP[o][k] * fm1;
     int want = pickLev((i1 > c.inc ? i1 : c.inc) * osr * spd, nyq), was = c.lv < 0 ? want : c.lv; const Lev &L1 = LV[want], &L0 = LV[was];
-    K.p = t.d + L1.off + 1; K.p0 = t.d + L0.off + 1; K.s = L1.S + 4; K.s0 = L0.S + 4; K.S = L1.S; K.S0 = L0.S; K.two = want != was && !spec; K.one = spec;
+    K.p = fptr(t, L1, 0); K.p0 = fptr(t, L0, 0); K.s = L1.S + 4; K.s0 = L0.S + 4; K.S = L1.S; K.S0 = L0.S; K.two = want != was && !spec; K.one = spec;
     if (K.two) for (int j = 0; j < N; j++) K.ma[j] = in * (j + 1);
     // position
     int fa = c.A, fb = c.B; float x = c.sx;

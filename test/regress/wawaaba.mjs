@@ -11,6 +11,8 @@ async function playing(){
   await r.tap(['wawaaba']);const note=(k,n)=>r.ev(([k,n])=>RACK_HOST._dbg().D.wawaaba.adapter.noteIn(k,n,100,RACK_HOST.ctx.currentTime+.02),[k,n]);
   await r.ev(()=>RACK_HOST._dbg().D.wawaaba.adapter.prepare());
   await f.evaluate(()=>{const s=fromFac(FAC.findIndex(x=>x[0]==='Split Hull'));s.T=['basic','basic'];Object.assign(s.P,{md:0,ls:0,l2:0,po1:.6,er:.2,cu1:.8});s.M.fill(0);S.S[0]=s;S.snd=0;renderSound();sendSnd()});await sleep(200);
+  // every table reaches the engine whole: it sounds at low, middle and high notes (short tables once lost their upper copies)
+  const mute=await f.evaluate(()=>{const bad=[];for(const id of TB.IDS){const s={name:'',P:Object.assign({},P0,{es:1,fy1:0,um:1}),M:Array(NSRC*NDST).fill(0),T:[id,'basic'],E:EFL(),mac:['','','','']};for(const n of [36,60,84,100]){const m=loudness(s,n);if(!(m>.02&&m<1))bad.push(id+' '+n+' '+m.toFixed(4))}}LABS=null;return bad});ok(!mute.length,'all 24 tables sound at four pitches '+mute.join(', '));
   await note('on',52);await sleep(150);const on=db(await lvl(r,'wawaaba'));await note('off',52);await sleep(600);const off=db(await lvl(r,'wawaaba'));
   ok(on>-50&&off<-90,'a note in is heard, and ends when it is let go ('+on.toFixed(0)+' / '+off.toFixed(0)+' dB)');
   // the cutoff played by the rack, then let go
