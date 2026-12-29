@@ -90,3 +90,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Half-band filter coefficients (WAW-64)
+
+The 2x decimator in `src/wawaaba/dsp.cc` uses the twelfth-order polyphase half-band coefficients that Dave from Muon Software published in the musicdsp.org archive ("Polyphase Filters"), posted there for free use. The code around them is our own. Nothing else in WAW-64 comes from a third party: tables, sounds and the rest of the engine were written for this rack.
