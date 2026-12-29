@@ -445,12 +445,12 @@ class Engine{
       case'kon':this.kon(m);break;
       case'koff':this.koff(m);break;
       case'trig':this.trigDrum(m.d,m.vel||2,this.frame);break;
-      case'take':this.takeMsg(!!m.on);break;
+      case'take':this.takeMsg(!!m.on,m.wait);break;
     }}
   /* ---------- transport ---------- */
   /* a song started midway: stand where the pattern would be after n 16ths */
   from(n){const q=this.q,p=this.pat();q.cnt=n%p.len;q.cyc=Math.floor(n/p.len);q.lc=n;q.repS=q.halfS=q.halfE=n;q.repE=n+q.rep;q.base=p.reset==='free'?0:n-q.cnt}
-  play(song,pat){const q=this.q,S=this.S;if(pat!=null)q.cur=pat;
+  play(song,pat){const q=this.q,S=this.S;this.barF=-1;if(pat!=null)q.cur=pat;
     q.playing=true;q.song=song&&S.chain.length>0;q.cpos=0;q.crep=0;if(q.song)q.cur=S.chain[0].pat;
     q.cnt=0;q.lc=0;q.base=0;q.tot=0;q.cyc=0;q.pre=true;q.queued=-1;
     q.repS=q.halfS=q.halfE=0;q.repE=q.rep;/* Half / Repeat left latched start with the line, not where they were pressed before Stop */q.cueF=null;q.pos16=0;q.hist=[];
@@ -462,9 +462,10 @@ class Engine{
     else if(tk.st>=2){const bar=16*q.stepLen;tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);this.special=tk.endF;tk.st=3}
     else if(tk.st===1)tk.st=0;
     this.emit({t:'pos',pl:false})}
-  takeMsg(on){const tk=this.take,q=this.q;
-    if(on){if(tk.st!==0)return;if(!q.playing){this.play(false);this.takeBegin()}else{tk.st=1;this.emit({t:'takeArm'})}}
-    else{if(tk.st===2){tk.st=3;this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
+  takeMsg(on,wait){const tk=this.take,q=this.q,b=q.playing&&this.barF>this.frame?this.barF:-1;/* that bar's first step is worked out already (a step ahead) */
+    if(on){if(tk.st!==0)return;if(!q.playing&&!wait/* wait: the 'play' is right behind, arm for its first step */){this.play(false);this.takeBegin()}else{if(b>0)this.takeArm(b);else tk.st=1;this.emit({t:'takeArm'})}}
+    else{if(tk.st===2){tk.st=3;if(b>tk.startF){tk.endF=Math.ceil(b);this.special=tk.endF}this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
+  takeArm(tick){const tk=this.take;tk.st=2;tk.pend=true;tk.startF=Math.ceil(tick);this.special=tk.startF;tk.log=[]}
   takeBegin(){const tk=this.take;tk.st=2;tk.startF=this.frame;tk.log=[];tk.pend=false;
     this.emit({t:'takeStart',snap:this.snapshot(),sr:this.sr})}
   takeEnd(){const tk=this.take;this.emit({t:'takeEnd',log:tk.log,len:tk.endF-tk.startF,sr:this.sr,bpm:this.S.bpm});
@@ -494,7 +495,7 @@ class Engine{
     let p=this.pat();if(!p){q.nextTick+=q.stepLen;return}
     if(q.cnt>=p.len){this.wrap();p=this.pat()}
     while(q.rk&&q.rk.length&&q.nextTick>=q.rk[0].f-1)q.rkS=q.rk.shift().spf;const stepLen=q.rkS||this.sr*60/S.bpm/4;q.stepLen=stepLen;const tick=q.nextTick,tk=this.take;
-    if(q.tot%16===0){if(tk.st===1){tk.st=2;tk.pend=true;tk.startF=Math.ceil(tick);this.special=tk.startF;tk.log=[]}
+    if(q.tot%16===0){this.barF=tick;if(tk.st===1)this.takeArm(tick);
       else if(tk.st===3&&tk.endF<0){tk.endF=Math.ceil(tick);this.special=tk.endF}}
     let ec=q.lc,hold=false;
     if(q.rep)ec=q.repE-q.rep+pmod(q.lc-q.repS,q.rep);
@@ -825,7 +826,7 @@ function mergeState(s){const d=defaultState();if(!s||!Array.isArray(s.patterns))
   o.cur=clamp(o.cur|0,0,NPAT-1);o.bpm=clamp(+o.bpm||132,40,240);return o}
 let S=loadState()||defaultState();
 const U={page:0,follow:true,sel:0,tab:'step',vtab:'main',rec:false,quant:true,kmode:'play',kbOct:0,accLatch:false,latch:false,perf:{},
-  playing:false,pos:null,posDirty:true,undo:[],redo:[],motArm:false,take:null,takeSt:0,takeSnap:null,clip:null,tr:0,keysDown:new Set(),
+  playing:false,pos:null,posDirty:true,undo:[],redo:[],motArm:false,take:null,takeSt:0,takeWant:0,takeSnap:null,clip:null,tr:0,keysDown:new Set(),
   drag:null,paint:null,patDirty:false,lockDrag:false,filtDirty:true,cpos:0,live:{}};
 const A={ctx:null,send:null,mode:'',an:null,dl:undefined,busy:false,starting:null,sr:48000};
 let saveT=0;function saveSoon(){clearTimeout(saveT);saveT=setTimeout(()=>{saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}},500)}addEventListener('pagehide',()=>{if(saveT){clearTimeout(saveT);saveT=0;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}});/* rack-flush: an edit still waiting to be saved is kept when the rack takes this machine off or reloads */
@@ -1216,7 +1217,8 @@ function onEng(m){if(m.t==='nout'){if(window.RACK&&RACK.notes&&A.ctx)RACK.notes(
 
 /* ---------- frame: scope, filter, playhead, live faders ---------- */
 let TK={},tkN=0;function tokens(){const cs=getComputedStyle(document.documentElement);for(const k of['ink','mute','sig','faint2','cell','surface'])TK[k]=cs.getPropertyValue('--'+k).trim()}
-function frame(){requestAnimationFrame(frame);if(tkN--<=0){tokens();tkN=90}
+function frame(){requestAnimationFrame(frame);
+  if(U.takeWant){/* the rack stopped before this machine came in: nothing is waiting any more */if(RACK.playing())U.takeWant=2;else if(U.takeWant===2){U.takeWant=0;U.takeSt=0;renderTransport()}}if(tkN--<=0){tokens();tkN=90}
   if(U.patDirty){U.patDirty=false;sendPat()}
   if(U.posDirty){U.posDirty=false;
     if(U.follow&&U.playing&&U.pos&&U.pos.info&&U.pos.info.pat===S.cur){const pg=Math.floor(U.pos.info.gi/16);if(pg!==U.page&&pg<pageCount()){U.page=pg;renderToolbar();renderGrid()}}
@@ -1395,7 +1397,11 @@ function rebuild(){for(const k in FD)showP(k);for(const k in CT)CT[k].show();for
   const sc=$('#dScale');if(sc)sc.value=S.dice.scale;U.page=0;U.sel=0;renderAll()}
 $('#bPlay').onclick=togglePlay;
 $('#bRec').onclick=()=>{U.rec=!U.rec;renderTransport();ensureAudio()};
-$('#bTake').onclick=()=>{ensureAudio().then(()=>{send({t:'take',on:U.takeSt===0})})};
+$('#bTake').onclick=()=>{ensureAudio().then(()=>{
+  if(U.takeWant){U.takeWant=0;U.takeSt=0;renderTransport();return}
+  if(U.takeSt===0&&!U.playing&&window.RACK&&RACK.linked()){/* the rack starts this machine on a bar line: the take is armed here and start() hands it to the engine just ahead of 'play' */
+    const was=RACK.playing();RACK.toggle();if(was)RACK.rejoin();U.takeWant=RACK.playing()?2:1;U.takeSt=1;renderTransport();return}
+  send({t:'take',on:U.takeSt===0})})};
 $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;
 buildToolbar();buildGrid();buildVoice();buildTabs();buildDice();buildDrums();buildPerf();buildFx();buildSongX();renderTabs();renderAll();tokens();requestAnimationFrame(frame);
 (async()=>{try{A.dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){A.dl=null}updDl();if(A.dl)status('')})();
@@ -1432,7 +1438,7 @@ if(window.RACK){
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat,since){if(!await ensureAudio())return;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,S.patterns.length-1);U.page=0;renderAll()}
-      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+      send({t:'rsw',v:A.rsw||0});if(U.takeWant){U.takeWant=0;send({t:'take',on:true,wait:true})}send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;for(const n of[...U.keysDown])noteUp(n);renderTransport()}
   });

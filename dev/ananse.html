@@ -490,7 +490,7 @@ class Engine{
   /* ---------- transport ---------- */
   /* a song started midway: stand where the pattern would be after n 16ths */
   from(n){const q=this.q,p=this.pat();q.cnt=n%p.len;q.cyc=Math.floor(n/p.len);q.lc=n;q.base=p.reset==='free'?0:n-q.cnt}
-  play(song,pat){const q=this.q,S=this.S;if(pat!=null)q.cur=pat;this.seqOff();
+  play(song,pat){const q=this.q,S=this.S;this.barF=-1;if(pat!=null)q.cur=pat;this.seqOff();
     q.playing=true;q.song=song&&S.chain.length>0;q.cpos=0;q.crep=0;if(q.song)q.cur=S.chain[0].pat;
     q.cnt=0;q.lc=0;q.base=0;q.tot=0;q.cyc=0;q.pre=true;q.queued=-1;q.cueF=null;q.pos16=0;q.hist=[];q.snd=[];q.relF=0;
     q.stepLen=this.sr*60/S.bpm/4;q.nextTick=this.frame+64;this.evq=[];this.lk={};this.upd();
@@ -503,9 +503,9 @@ class Engine{
   seqOff(){for(const v of this.v)if(v.on&&v.gate&&v.src===1)this.noteOff(v.n,1)}
   allOff(hard){for(const v of this.v){if(hard){v.on=false;v.gate=false;v.ae.st=0;v.ae.e=0;v.fe.e=0;v.kg=0}else if(v.gate)this.noteOff(v.n,v.src)}
     if(hard){this.sa.st=0;this.sa.e=0;this.sf.st=0;this.sf.e=0}}
-  takeMsg(on,wait){const tk=this.take,q=this.q;
-    if(on){if(tk.st!==0)return;if(!q.playing&&!wait/* wait: the 'play' is right behind, arm for its first step */){this.play(false);this.takeBegin(q.nextTick)}else{tk.st=1;this.emit({t:'takeArm'})}}
-    else{if(tk.st===2){tk.st=3;tk.endF=-1;this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
+  takeMsg(on,wait){const tk=this.take,q=this.q,b=q.playing&&this.barF>this.frame?this.barF:-1;/* that bar's first step is worked out already (a step ahead) */
+    if(on){if(tk.st!==0)return;if(!q.playing&&!wait/* wait: the 'play' is right behind, arm for its first step */){this.play(false);this.takeBegin(q.nextTick)}else{tk.st=1;this.emit({t:'takeArm'});if(b>0)this.takeBegin(b)}}
+    else{if(tk.st===2){tk.st=3;tk.endF=b>tk.startF?Math.ceil(b):-1;this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
   takeBegin(f){const tk=this.take;tk.st=2;tk.startF=Math.ceil(f);tk.endF=-1;tk.log=[];tk.L=new Float32Array(16384);tk.R=new Float32Array(16384);tk.w=0;tk.bpm=this.S.bpm;
     this.emit({t:'takeStart',sr:this.sr,bpm:this.S.bpm})}
   takeFlush(){const tk=this.take;if(!tk.w)return;const L=tk.L.slice(0,tk.w),R=tk.R.slice(0,tk.w);tk.w=0;this.emit({t:'tkd',L,R})}
@@ -536,7 +536,7 @@ class Engine{
     if(q.cnt>=p.len){this.wrap();p=this.pat()}
     while(q.rk&&q.rk.length&&q.nextTick>=q.rk[0].f-1)q.rkS=q.rk.shift().spf;
     const stepLen=q.rkS||this.sr*60/S.bpm/4;q.stepLen=stepLen;const tick=q.nextTick,tk=this.take;
-    if(q.tot%16===0){if(tk.st===1)this.takeBegin(tick);else if(tk.st===3&&tk.endF<0)tk.endF=Math.ceil(tick)}
+    if(q.tot%16===0){this.barF=tick;if(tk.st===1)this.takeBegin(tick);else if(tk.st===3&&tk.endF<0)tk.endF=Math.ceil(tick)}
     let ec=q.lc;if(q.rep)ec=q.repE-q.rep+pmod(q.lc-q.repS,q.rep);ec-=q.base;
     const L=p.L,ix=len=>pmod(ec,clamp(len|0,1,MAXS));
     const gi=ix(L.g),ci=ix(L.c),vi=ix(L.v);

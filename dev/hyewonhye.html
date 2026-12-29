@@ -2316,10 +2316,10 @@ function trackIdx(i,total){ const p = pat(), L = p.tracks[i].len||p.len; return 
 function buzz(){ if(S.haptics) try{ navigator.vibrate && navigator.vibrate(6); }catch(e){} }
 
 /* ---------- undo ---------- */
-function commit(){ undoStack.push({pi:S.pi, d:JSON.stringify(serPattern(pat())), k:S.kitLock?JSON.stringify(S.lockKit):null}); if(undoStack.length>60) undoStack.shift(); }
+function commit(){ undoStack.push({pi:S.pi, d:JSON.stringify(serPattern(pat())), k:S.kitLock?JSON.stringify(S.lockKit):null, h:S.lockId|0}); if(undoStack.length>60) undoStack.shift(); }
 function undo(){
   const u = undoStack.pop(); if(!u){ toast('NOTHING TO UNDO'); return; }
-  S.patterns[u.pi] = deserPattern(JSON.parse(u.d)); if(u.k && S.kitLock) S.lockKit = JSON.parse(u.k); if(G && u.pi===S.pi) applyFx();
+  S.patterns[u.pi] = deserPattern(JSON.parse(u.d)); const kit = u.k && S.kitLock && u.h===(S.lockId|0); if(kit) S.lockKit = JSON.parse(u.k); /* only the kit held then, not a later hold */ if(G && (kit || u.pi===S.pi)) applyFx();
   toast('UNDO '+patLabel(u.pi)); deckDirty = stepsDirty = true; renderRib(); markDirty();
 }
 
@@ -2549,7 +2549,7 @@ function renderDeck(){
     const box = h('div','togs'); box.style.maxWidth = '220px';
     const tog = (lab,get,fn)=>{ const b = h('button','chip'+(get()?' on':''),lab); b.onclick = ()=>{ fn(); deckDirty = true; markDirty(); }; box.appendChild(b); };
     tog('TEMPO LOCK',()=>S.tempoLock,()=>{ S.tempoLock = !S.tempoLock; toast(S.tempoLock?'TEMPO STAYS ON PATTERN CHANGE':'TEMPO FOLLOWS PATTERN'); });
-    tog('KIT LOCK',()=>S.kitLock,()=>{ S.kitLock = !S.kitLock; if(S.kitLock) S.lockKit = clone(pat().sounds); toast(S.kitLock?'SOUNDS HELD ACROSS PATTERNS':'SOUNDS FOLLOW PATTERN'); });
+    tog('KIT LOCK',()=>S.kitLock,()=>{ S.kitLock = !S.kitLock; S.lockId = (S.lockId|0)+1; if(S.kitLock) S.lockKit = clone(pat().sounds); toast(S.kitLock?'SOUNDS HELD ACROSS PATTERNS':'SOUNDS FOLLOW PATTERN'); });
     tog('HAPTICS',()=>S.haptics,()=>{ S.haptics = !S.haptics; });
     box.appendChild(h('p','hintline','Tempo lock keeps one tempo for every pattern. Kit lock keeps the current sounds while you switch patterns.'));
     tg.appendChild(box); deck.appendChild(tg);
@@ -2579,7 +2579,7 @@ function renderSongPanel(d){
     rep.append(m,v,p); row.appendChild(rep);
     const ops = h('div','subbar'); ops.style.margin = '0';
     const upb = h('button','chip','↑'), del = h('button','chip','✕');
-    upb.onclick = ()=>{ if(k>0){ [S.song[k-1],S.song[k]] = [S.song[k],S.song[k-1]]; deckDirty = true; markDirty(); } };
+    upb.onclick = ()=>{ if(k>0){ [S.song[k-1],S.song[k]] = [S.song[k],S.song[k-1]]; if(seq){ if(seq.songPos===k) seq.songPos = k-1; else if(seq.songPos===k-1) seq.songPos = k; } /* the position moves with the row */ deckDirty = true; markDirty(); } };
     del.onclick = ()=>{ S.song.splice(k,1); deckDirty = true; markDirty();
       // the playing position counts rows: keep it on its row; if that row went, the one now in its place comes at the next bar
       if(seq){ if(k<seq.songPos) seq.songPos--; else if(k===seq.songPos){ seq.songPos = k%(S.song.length||1); seq.songRep = -1; } } };
@@ -3140,7 +3140,7 @@ async function doExport(btn,st){
 }
 $('fileIn').addEventListener('change',async e=>{
   const f = e.target.files[0]; if(!f) return;
-  try{ applyProject(JSON.parse(await f.text())); applyFx(); undoStack.length = 0; markDirty(); deckDirty = stepsDirty = true; renderRib(); toast('PROJECT LOADED'); }
+  try{ const o = JSON.parse(await f.text()); applyProject(o); if(!o.set || o.set.kitLock==null){ S.kitLock = false; S.lockKit = null; } /* saved with Kit Lock off: its own sounds play */ applyFx(); undoStack.length = 0; markDirty(); deckDirty = stepsDirty = true; renderRib(); toast('PROJECT LOADED'); }
   catch(err){ toast('NOT A HYE-MX PROJECT FILE'); }
   e.target.value = '';
 });

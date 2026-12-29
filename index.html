@@ -3948,7 +3948,7 @@ function songBegin(p, fresh) {
   if (fresh && auWant().has('tempo')) {   // the Tempo lane holds from bar 1 itself, not from the first 16th after it
     const n = valN('tempo', p), v = n == null ? H.bpm : clamp(AUS('tempo').den(n), 40, 240);
     AU.act.set('tempo', { p: 0 });
-    if (Math.abs(v - H.bpm) >= 0.05) { AU.val.tempo = v; tempoApply(v, p); }
+    if (Math.abs(v - H.bpm) >= 0.05) { AU.val.tempo = v; tempoApply(v, p); if (LNK.on()) LNK.tempo(v, p); }
   }
   for (const d of songMachines()) songSet(d, wantS(s, d), p, fresh, songSince(d, A.sel));
   keyAtSec(s, p);

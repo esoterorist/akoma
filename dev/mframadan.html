@@ -476,13 +476,13 @@ class Engine{
         // kept in context frames until the next block: after a rest the engine's own frame count is behind until it runs again
         if(m.k==='on'){L[c]=m.n|0;Q.push({fa,k:'on',c,vel:clamp((m.v||100)/127,0,1),n:(m.n|0)-60})}else if(L[c]===(m.n|0)){L[c]=null;Q.push({fa,k:'off',c})}break}
       case'panic':this.nl=null;this.niq=null;for(const C of this.cl){C.gate=false;C.kg=false;C.env=0}for(const g of this.gr)g.on=false;for(const C of this.cl)C.n=0;break;
-      case'take':this.takeMsg(!!m.on);break;
+      case'take':this.takeMsg(!!m.on,m.wait);break;
     }}
   killReel(i){for(const g of this.gr)if(g.on&&!g.live&&g.ri===i){g.on=false;this.cl[g.c].n--}}
   /* ---------- transport ---------- */
   /* a song started midway: stand where the pattern would be after n 16ths */
   from(n){const q=this.q,p=this.pat();q.cnt=n%p.len;q.cyc=Math.floor(n/p.len);q.lc=n;q.base=p.reset==='free'?0:n-q.cnt}
-  play(song,pat){const q=this.q,S=this.S;if(pat!=null)q.cur=pat;
+  play(song,pat){const q=this.q,S=this.S;this.barF=-1;if(pat!=null)q.cur=pat;
     q.playing=true;q.song=song&&S.chain.length>0;q.cpos=0;q.crep=0;if(q.song)q.cur=S.chain[0].pat;
     q.cnt=0;q.lc=0;q.base=0;q.tot=0;q.cyc=0;q.pre=true;q.queued=-1;q.cueF=null;q.th=[];q.bars=[];
     q.stepLen=this.sr*60/S.bpm/4;q.nextTick=this.frame+64;this.evq=[];
@@ -493,18 +493,18 @@ class Engine{
     else if(tk.st===2||tk.st===3){const bar=16*q.stepLen;if(tk.startF>this.frame){tk.st=0;this.emit({t:'takeCancel'})}
       else{tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);tk.st=3}}
     this.emit({t:'pos',pl:false})}
-  takeMsg(on){const tk=this.take,q=this.q;
-    if(on){if(tk.st!==0)return;if(!q.playing){this.play(false);this.takeBegin(q.nextTick)}else{tk.st=1;this.emit({t:'takeArm'})}}
-    else{if(tk.st===2){tk.st=3;tk.endF=-1;this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
+  takeMsg(on,wait){const tk=this.take,q=this.q,b=q.playing&&this.barF>this.frame?this.barF:-1;/* that bar's first step is worked out already (a step ahead) */
+    if(on){if(tk.st!==0)return;if(!q.playing&&!wait/* wait: the 'play' is right behind, arm for its first step */){this.play(false);this.takeBegin(q.nextTick)}else{tk.st=1;this.emit({t:'takeArm'});if(b>0)this.takeBegin(b)}}
+    else{if(tk.st===2){tk.st=3;tk.endF=b>tk.startF?Math.ceil(b):-1;this.emit({t:'takeEnding'})}else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}}}
   takeBegin(f){const tk=this.take;tk.st=2;tk.startF=Math.ceil(f);tk.endF=-1;tk.log=[];tk.L=new Float32Array(16384);tk.R=new Float32Array(16384);tk.w=0;tk.bpm=this.S.bpm;
     for(const C of this.cl)if(C.gate||C.kg)tk.log.push([0,1,C.i,this.noteOf(C),Math.round(C.vel*127)]);
     this.emit({t:'takeStart',sr:this.sr,bpm:this.S.bpm})}
   takeFlush(){const tk=this.take;if(!tk.w)return;const L=tk.L.slice(0,tk.w),R=tk.R.slice(0,tk.w);tk.w=0;this.emit({t:'tkd',L,R})}
   takeEnd(){const tk=this.take;this.takeFlush();this.emit({t:'takeEnd',log:tk.log,len:tk.endF-tk.startF,sr:this.sr,bpm:tk.bpm});tk.st=0;tk.log=null;tk.startF=-1;tk.endF=-1}
   noteOf(C){const p=this.P.c[C.i];return clamp(60+p.pitch+(C.kg?C.kn:C.note),0,127)}
-  logOn(c,n,v){const tk=this.take;if(tk.st>=2&&tk.log&&this.frame>=tk.startF)tk.log.push([this.frame-tk.startF,1,c,clamp(60+this.P.c[c].pitch+n,0,127),Math.round(v*127)]);
-    if(this.ev)this.ev.push({p:this.pos16(this.frame),k:'on',c,n:clamp(60+this.P.c[c].pitch+n,0,127),v:Math.round(v*127)})}
-  logOff(c){const tk=this.take;if(tk.st>=2&&tk.log&&this.frame>=tk.startF)tk.log.push([this.frame-tk.startF,0,c]);if(this.ev)this.ev.push({p:this.pos16(this.frame),k:'off',c})}
+  logOn(c,n,v,g){const tk=this.take;if(tk.st>=2&&tk.log){if(this.frame<tk.startF)tk.log=tk.log.filter(x=>x[2]!==c);/* opened early (Micro) for the take's first step: it stands at the start */tk.log.push([Math.max(0,this.frame-tk.startF),1,c,clamp(60+this.P.c[c].pitch+n,0,127),Math.round(v*127)])}
+    if(this.ev)this.ev.push({p:this.pos16(this.frame),k:'on',c,n:clamp(60+this.P.c[c].pitch+n,0,127),v:Math.round(v*127),g})}
+  logOff(c){const tk=this.take;if(tk.st>=2&&tk.log){if(this.frame<tk.startF)tk.log=tk.log.filter(x=>x[2]!==c);else tk.log.push([this.frame-tk.startF,0,c])}if(this.ev)this.ev.push({p:this.pos16(this.frame),k:'off',c})}
   /* ---------- perform ---------- */
   perf(k,on){const pf=this.pf;pf[k]=on;
     if(k==='stut'){if(on){for(const C of this.cl)C.stS=C.so;this.q.stP=-1}}
@@ -538,7 +538,7 @@ class Engine{
     if(q.cnt>=p.len){this.wrap();p=this.pat()}
     while(q.rk&&q.rk.length&&q.nextTick>=q.rk[0].f-1)q.rkS=q.rk.shift().spf;
     const stepLen=q.rkS||this.sr*60/S.bpm/4;q.stepLen=stepLen;const tick=q.nextTick,tk=this.take;
-    if(q.tot%16===0){q.bars.push(tick);if(q.bars.length>40)q.bars.shift();if(tk.st===1)this.takeBegin(tick);else if(tk.st===3&&tk.endF<0)tk.endF=Math.ceil(tick)}
+    if(q.tot%16===0){this.barF=tick;q.bars.push(tick);if(q.bars.length>40)q.bars.shift();if(tk.st===1)this.takeBegin(tick);else if(tk.st===3&&tk.endF<0)tk.endF=Math.ceil(tick)}
     q.th.push({f:tick,p:q.tot,len:stepLen});if(q.th.length>6)q.th.shift();
     const ec=q.lc-q.base,sw=this.rsw?(q.tot&1)*this.rsw*stepLen:(q.cnt&1)?(clamp(p.swing,50,75)-50)/50*stepLen:0,base=tick+sw;
     const ixs=[0,0,0,0];
@@ -551,10 +551,10 @@ class Engine{
       if(st.g==='t'){if(st.lk)this.push({f:t0,k:'lk',c,lk:st.lk});continue}
       if(st.g==='l'){this.push({f:t0,k:'lk',c,lk:st.lk,n:st.n|0});continue}
       if(!this.cond(st,ix,c))continue;
-      const vel=clamp((st.v==null?100:st.v)/127,0,1),gl=clamp(this.P.c[c].gl/100,.05,1),rt=clamp(st.rt|0||1,1,8);
-      if(rt>1){const sub=stepLen/rt;for(let j=0;j<rt;j++){const id=this.nid=(this.nid|0)+1;this.push({f:t0+j*sub,k:'on',c,id,vel:vel*(j?.82:1),n:st.n|0,lk:st.lk});this.push({f:t0+(j+gl)*sub,k:'off',c,id})}}
+      const vel=clamp((st.v==null?100:st.v)/127,0,1),gl=clamp(this.P.c[c].gl/100,.05,1),rt=clamp(st.rt|0||1,1,8),eg=st.mi<0?q.tot:undefined;/* the 16th an early note belongs to */
+      if(rt>1){const sub=stepLen/rt;for(let j=0;j<rt;j++){const id=this.nid=(this.nid|0)+1;this.push({f:t0+j*sub,k:'on',c,id,g:eg,vel:vel*(j?.82:1),n:st.n|0,lk:st.lk});this.push({f:t0+(j+gl)*sub,k:'off',c,id})}}
       else{let ties=0;for(let k=1;k<Ln;k++){if(lane[(ix+k)%Ln].g==='t')ties++;else break}
-        const id=this.nid=(this.nid|0)+1;this.push({f:t0,k:'on',c,id,vel,n:st.n|0,lk:st.lk});this.push({f:t0+(ties+gl)*stepLen,k:'off',c,id})}}
+        const id=this.nid=(this.nid|0)+1;this.push({f:t0,k:'on',c,id,g:eg,vel,n:st.n|0,lk:st.lk});this.push({f:t0+(ties+gl)*stepLen,k:'off',c,id})}}
     this.push({f:tick,k:'tick',info:{ix:ixs,pat:q.cur,cnt:q.cnt,tot:q.tot,cyc:q.cyc}});
     q.cnt++;q.lc++;q.tot++;q.nextTick=tick+stepLen}
   motWrite(c,k){/* a fader moved while held: the step now playing gets it too */const q=this.q,p=this.pat();if(!p||!q.lastIx)return;const ix=q.lastIx[c],st=p.s[c][ix];if(!st)return;
@@ -562,7 +562,7 @@ class Engine{
   runEvents(){const a=this.evq,f=this.frame;while(a.length&&a[0].f<=f+.5){const e=a.shift();this.apply(e)}}
   apply(e){const C=e.c!=null?this.cl[e.c]:null;
     switch(e.k){
-      case'on':C.gate=true;C.on=e.id;C.old=false;C.vel=e.vel;C.note=this.kmap(60+e.n,e.f)-60;C.lk=e.lk&&Object.keys(e.lk).length?e.lk:null;this.winFor(C);this.logOn(e.c,C.note,e.vel);C.retrig=true;break;
+      case'on':C.gate=true;C.on=e.id;C.old=false;C.vel=e.vel;C.note=this.kmap(60+e.n,e.f)-60;C.lk=e.lk&&Object.keys(e.lk).length?e.lk:null;this.winFor(C);this.logOn(e.c,C.note,e.vel,e.g);C.retrig=true;break;
       case'off':if(C.gate&&(e.id==null||e.id===C.on)){/* swing / micro can start the next note first: an earlier note's off leaves it alone */C.gate=false;this.logOff(e.c)}break;
       case'lk':if(e.lk&&Object.keys(e.lk).length){C.lk=e.lk;this.winFor(C)}if(e.n!=null)C.note=this.kmap(60+e.n,e.f)-60;break;
       case'tick':this.q.lastIx=e.info.ix;this.emit({t:'pos',pl:true,info:e.info,w:this.ring?this.ring.w:0});break}}
@@ -944,7 +944,7 @@ function mergeState(s){const d=defaultState();if(!s||!Array.isArray(s.patterns))
 function loadState(){let s=null;try{const raw=localStorage.getItem(LS);if(raw)s=JSON.parse(raw)}catch(e){}return s?mergeState(s):null}
 let S=loadState()||defaultState();
 const U={page:0,follow:true,sel:0,tab:'step',ctab:'grain',rtab:0,rec:false,playing:false,pos:null,posDirty:true,undo:[],redo:[],motArm:false,
-  take:null,takeSt:0,tk:null,clip:null,lockW:false,perf:{},latch:false,keysDown:new Map(),drag:null,paint:null,grabBars:4,viz:null,vizDirty:true,
+  take:null,takeSt:0,takeWant:0,tk:null,clip:null,lockW:false,perf:{},latch:false,keysDown:new Map(),drag:null,paint:null,grabBars:4,viz:null,vizDirty:true,
   rp:null,rpDirty:true,winDirty:true,srcs:[],midi:null,dig:{},waveDrag:false};
 const A={ctx:null,send:null,mode:'',an:null,dl:undefined,busy:false,starting:null,sr:48000,node:null,lsn:null,vizOn:false};
 const RD=[null,null,null,null];   // reel data on the page: {L,R,sr,name,pk}
@@ -1425,7 +1425,10 @@ function renderXInfo(){const st=regionSteps(),sec=st*15/S.bpm;$('#xInfo').textCo
 function renderTransport(){$('#bPlay').textContent=U.playing?'■ Stop':'▶ Play';$('#bRec').setAttribute('aria-pressed',String(U.rec));
   const t=$('#bTake');t.setAttribute('aria-pressed',String(U.takeSt>=2));t.classList.toggle('arm',U.takeSt===1);t.lastChild.textContent=U.takeSt===1?'Armed':U.takeSt===3?'Ending':'Take'}
 function togglePlay(){if(RACKED&&RACK.linked()){ensureAudio();RACK.toggle();return}ensureAudio().then(()=>{if(U.playing){send({t:'stop'});U.playing=false}else{send({t:'play',song:S.song,pat:S.cur});U.playing=true}renderTransport()})}
-function takeButton(){ensureAudio().then(()=>{if(U.takeSt===0&&!U.playing&&RACKED&&RACK.linked()){RACK.toggle();setTimeout(()=>send({t:'take',on:true}),60);return}send({t:'take',on:U.takeSt===0})})}
+function takeButton(){ensureAudio().then(()=>{if(U.takeWant){U.takeWant=0;U.takeSt=0;renderTransport();return}
+  if(U.takeSt===0&&!U.playing&&RACKED&&RACK.linked()){/* the rack starts this machine on a bar line: the take is armed here and start() hands it to the engine just ahead of 'play' */
+    const was=RACK.playing();RACK.toggle();if(was)RACK.rejoin();U.takeWant=RACK.playing()?2:1;U.takeSt=1;renderTransport();return}
+  send({t:'take',on:U.takeSt===0})})}
 function renderChips(){$('#cBpm').textContent=S.bpm+' BPM';$('#cPat').textContent='P'+pad2(S.cur+1)+(S.names[S.cur]?' '+S.names[S.cur]:'');
   const i=U.playing&&U.pos&&U.pos.info?U.pos.info.tot:null;$('#cPos').textContent=i==null?'—':(Math.floor(i/16)+1)+'.'+(Math.floor(i/4)%4+1)+'.'+(i%4+1);$('#cPos').classList.toggle('hot',U.playing)}
 function onEng(m){switch(m.t){
@@ -1448,7 +1451,8 @@ function onEng(m){switch(m.t){
 
 /* ---------- frame ---------- */
 let TK={},tkN=0;function tokens(){const cs=getComputedStyle(document.documentElement);for(const k of['ink','mute','sig','faint2','cell','surface','live'])TK[k]=cs.getPropertyValue('--'+k).trim();TK.mono=cs.getPropertyValue('--mono').trim()}
-function frame(){requestAnimationFrame(frame);if(tkN--<=0){const o=TK.ink;tokens();tkN=90;if(o!==TK.ink){U.bgDirty=true;U.winDirty=true}}
+function frame(){requestAnimationFrame(frame);
+  if(U.takeWant){/* the rack stopped before this machine came in: nothing is waiting any more */if(RACK.playing())U.takeWant=2;else if(U.takeWant===2){U.takeWant=0;U.takeSt=0;renderTransport()}}if(tkN--<=0){const o=TK.ink;tokens();tkN=90;if(o!==TK.ink){U.bgDirty=true;U.winDirty=true}}
   if(U.posDirty){U.posDirty=false;
     if(U.follow&&U.playing&&U.pos&&U.pos.info&&U.pos.info.pat===S.cur){const pg=Math.floor(U.pos.info.ix[S.sel]/16);if(pg!==U.page&&pg<pageCount()){U.page=pg;renderToolbar();renderGrid()}}
     paintPlayhead();renderChips();for(const k of LOCKK)if(FD[k]&&U.drag!==k)showC(k);if(U.motArm)U.winDirty=true}
@@ -1547,14 +1551,17 @@ async function renderJob(J,prog){const e=ENG.create(J.sr,J.o||{});e.emit=()=>{};
   e.msg({t:'rsw',v:A.rsw||0});if(window.RKM)e.msg({t:'km',tab:RKM.tab});
   e.msg({t:'play',song:!!J.song,pat:J.pat});
   // the sequencer starts 64 frames in; skip them so bar 1 lands on sample 0
-  await runE(e,64,null,null);
+  if(J.log)e.ev=[];await runE(e,64,null,null);
   if(J.pre>0)await runE(e,J.pre,null,null,f=>prog&&prog(f*.3));
-  if(J.log)e.ev=[];const base16=e.pos16(e.frame);
+  const base16=e.pos16(e.frame);
+  // a first step with a negative Micro has opened before the bar: its note stands at the start
+  if(J.log){const op={};for(const x of e.ev)if(x.k==='on')op[x.c]=x;else delete op[x.c];e.ev=Object.values(op).filter(x=>x.g>=base16-.01).map(x=>Object.assign(x,{p:base16}))}
   const tail=J.tail==='ring'?Math.round(J.sr*24):0,L=new Float32Array(J.frames+tail),R=new Float32Array(J.frames+tail);
   await runE(e,J.frames,L,R,f=>prog&&prog(.3+f*.7));let end=J.frames;
   if(tail){e.msg({t:'stop'});for(const c of e.P.c)c.hold=false;let quiet=0;while(end<L.length){const m=Math.min(2048,L.length-end);e.process(L.subarray(end,end+m),R.subarray(end,end+m),m);
       let pk=0;for(let i=end;i<end+m;i++){const a=Math.abs(L[i]),b=Math.abs(R[i]);if(a>pk)pk=a;if(b>pk)pk=b}end+=m;if(pk<2e-4){quiet+=m;if(quiet>J.sr*.4)break}else quiet=0}
     const fl=Math.min(end,Math.round(J.sr*.01));for(let i=0;i<fl;i++){const g=i/fl;L[end-1-i]*=g;R[end-1-i]*=g}}
+  if(J.log){const last=base16+J.frames/(J.sr*60/J.S.bpm/4)-.01;e.ev=e.ev.filter(x=>!(x.g>=last))}/* and the next pass's early first note is not part of this one */
   return{L:L.subarray(0,end),R:R.subarray(0,end),ev:e.ev,base16}}
 
 /* ===================== export ===================== */
@@ -1676,7 +1683,7 @@ if(window.RACK){
     // rack swing (0 = off, else up to .5 of a 16th): it takes the place of the pattern's own while on
     swing(v){A.rsw=v;send({t:'rsw',v})},
     async start(t0,p,pat,since){if(!await ensureAudio())return;const arr=pat!=null;if(arr&&pat!==S.cur){S.cur=clamp(pat|0,0,NPAT-1);U.page=0;renderAll()}
-      send({t:'rsw',v:A.rsw||0});send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
+      send({t:'rsw',v:A.rsw||0});if(U.takeWant){U.takeWant=0;send({t:'take',on:true,wait:true})}send(Object.assign({t:'play',song:arr?false:S.song,pat:S.cur,since,at:t0},rkMsg(t0)));U.playing=true;renderTransport()},
     stop(at){if(!U.playing)return;if(at!=null&&A.ctx&&at>A.ctx.currentTime+.02){send({t:'stop',at});return}
       send({t:'stop'});U.playing=false;renderTransport()}
   });
