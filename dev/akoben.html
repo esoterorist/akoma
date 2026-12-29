@@ -460,7 +460,7 @@ class Engine{
     if(this.ev&&this._on!=null){this.ev.push({p:q.pos16,k:'off',n:this._on});this._on=null}
     const tk=this.take;if(tk.pend){tk.st=0;tk.pend=false;this.special=-1;this.emit({t:'takeCancel'})}
     else if(tk.st>=2){const bar=16*q.stepLen;tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);this.special=tk.endF;tk.st=3}
-    else if(tk.st===1)tk.st=0;
+    else if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}
     this.emit({t:'pos',pl:false})}
   takeMsg(on,wait){const tk=this.take,q=this.q,b=q.playing&&this.barF>this.frame?this.barF:-1;/* that bar's first step is worked out already (a step ahead) */
     if(on){if(tk.st!==0)return;if(!q.playing&&!wait/* wait: the 'play' is right behind, arm for its first step */){this.play(false);this.takeBegin()}else{if(b>0)this.takeArm(b);else tk.st=1;this.emit({t:'takeArm'})}}

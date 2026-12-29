@@ -496,7 +496,7 @@ class Engine{
     q.stepLen=this.sr*60/S.bpm/4;q.nextTick=this.frame+64;this.evq=[];this.lk={};this.upd();
     this.emit({t:'patsw',i:q.cur,cpos:q.cpos})}
   stop(){const q=this.q;q.playing=false;this.evq=[];if(this.niq)this.niq=this.niq.filter(m=>m.k!=='on');/* a note-on still queued from before Stop would sound after it, with its off already gone */this.seqOff();q.snd=[];this.lk={};this.upd();q.info=null;
-    const tk=this.take;if(tk.st===1)tk.st=0;
+    const tk=this.take;if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}
     else if(tk.st===2||tk.st===3){const bar=16*q.stepLen;if(tk.startF>this.frame){tk.st=0;this.emit({t:'takeCancel'})}
       else{tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);tk.st=3}}
     this.emit({t:'pos',pl:false})}

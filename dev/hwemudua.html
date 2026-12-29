@@ -774,7 +774,7 @@ function changed(named){if(!named)S.name='';pSend();saveSoon();render()}
 const AS={},moved=(k,tap)=>{delete AS[k];if(RACKED&&RACK.knob&&k)RACK.knob(k,tap)};
 function syncAll(){CT.forEach(c=>c._sync&&c._sync())}
 function fd(host,label,get,set,fmt,o){o=o||{};const r=h('input',{type:'range',min:o.min??0,max:o.max??1,step:o.step||.001,'aria-label':label}),out=h('output');
-  const show=()=>{out.textContent=fmt(+r.value)};r.value=get();show();r.oninput=()=>{set(+r.value);show();if(o.nc){saveSoon();renderSeq()}else changed();moved(host._k)};if(o.dbl!=null)r.ondblclick=()=>{r.value=o.dbl;r.oninput()};
+  const show=()=>{out.textContent=fmt(+r.value)};r.value=get();show();r.oninput=()=>{if(o.un&&!r._g){r._g=1;sqUndoPush()}set(+r.value);show();if(o.nc){saveSoon();renderSeq()}else changed();moved(host._k)};if(o.un)r.onchange=()=>{r._g=0};if(o.dbl!=null)r.ondblclick=()=>{r.value=o.dbl;r.oninput();r._g=0};
   const w=h('label',{class:'fd',title:o.title},h('span',null,label),r,out);w._sync=()=>{r.value=host._k in AS?+r.min+AS[host._k]*(r.max-r.min):get();show()};host._fd={get,set,fmt,r,step:+r.step};host.append(w);CT.push(w);return w}
 function seg(host,items,get,set){const bs=items.map(([v,l,t])=>h('button',{class:'btn sm',type:'button',title:t,onclick:()=>{delete AS[host._k];set(v);sync();if(host.dataset.nc)renderSeq();else changed();moved(host._k,true)}},l));
   const sync=()=>bs.forEach((b,i)=>b.setAttribute('aria-pressed',i===(host._k in AS?Math.round(AS[host._k]*(items.length-1)):items.findIndex(x=>x[0]===get()))));host._sg={items,get};host.append(...bs);sync();host._sync=sync;CT.push(host);return host}
@@ -954,8 +954,8 @@ function buildSeq(){
   g.onpointerup=g.onpointercancel=()=>{if(drag&&drag.k==='n'&&drag.again&&!drag.moved){pat().st[drag.i].on=0;sqChanged()}drag=null};
   /* faders */
   fd($('#fRoot'),'Root',()=>q.root,v=>{q.root=Math.round(v);sqSend()},v=>nn(v),{nc:1,min:21,max:57,step:1,dbl:33,title:'The note the pattern is written from (rest = an offset from it)'});
-  fd($('#fSw'),'Swing',()=>pat().sw,v=>{pat().sw=v;sqSend()},v=>Math.round(50+v*25)+'%',{nc:1,dbl:0,title:'Delays every second step'});
-  fd($('#fGate'),'Gate',()=>pat().gate,v=>{pat().gate=v;sqSend()},pct,{nc:1,min:.05,dbl:.5,title:'How long each note is held, as a share of its step'});
+  fd($('#fSw'),'Swing',()=>pat().sw,v=>{pat().sw=v;sqSend()},v=>Math.round(50+v*25)+'%',{nc:1,un:1,dbl:0,title:'Delays every second step'});
+  fd($('#fGate'),'Gate',()=>pat().gate,v=>{pat().gate=v;sqSend()},pct,{nc:1,un:1,min:.05,dbl:.5,title:'How long each note is held, as a share of its step'});
   tfd($('#fSl'),'Slide','sl',.01,.5,.07,'Glide time on slide steps');
   {const c=CT[CT.length-1];/* the slide fader writes to the pattern settings, not the sound */
    const r=c.querySelector('input'),lg=Math.log(.5/.01);r.oninput=()=>{q.sl=+(.01*Math.exp(lg*+r.value)).toPrecision(3);c.querySelector('output').textContent=secs(q.sl);sqSend();saveSoon()};c._sync=()=>{r.value=Math.log(q.sl/.01)/lg;c.querySelector('output').textContent=secs(q.sl)}}

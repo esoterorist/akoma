@@ -614,9 +614,9 @@ function onEng(m){switch(m.t){
 function hit(l,v){ensureAudio().then(ok=>{if(ok)send({t:'trig',l,v})})}
 
 /* ---------- history ---------- */
-function snapOf(cur){U.hist.push(JSON.stringify({P:S.P,pat:S.sq.pats[cur],cur}));if(U.hist.length>40)U.hist.shift()}
+function snapOf(cur){U.hist.push(JSON.stringify({P:S.P,pat:S.sq.pats[cur],cur,name:S.name||'',born:S.born||''}));if(U.hist.length>40)U.hist.shift()}
 function snap(){snapOf(S.sq.cur)}
-function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);Object.assign(P,fixP(o.P));S.sq.pats[o.cur]=fixPat(o.pat);if(!U.playing)S.sq.cur=o.cur;/* while playing the engine stays on its pattern, and so does the view */pSend();sqSend(true);saveSoon();syncAll()}
+function undo(){const h=U.hist.pop();if(!h)return;const o=JSON.parse(h);Object.assign(P,fixP(o.P));S.sq.pats[o.cur]=fixPat(o.pat);if('name'in o){S.name=o.name;S.born=o.born}if(!U.playing)S.sq.cur=o.cur;/* while playing the engine stays on its pattern, and so does the view */pSend();sqSend(true);saveSoon();syncAll()}
 
 /* ---------- inheritance: one gene per voice ---------- */
 const genes=$('#genes'),GC=[];

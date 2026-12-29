@@ -1088,7 +1088,7 @@ class Clock{
     if(hasC)st.pre=ok;
     if(!ok)return;
     const K=S.kit,anyS=K.some(k=>k.s);if(K[i].m||(anyS&&!K[i].s))return;
-    const sw=tr.swing||p.swing||50;let t=T;const rs=this.o.live&&this.brakeT==null&&window.RACK?RACK.swung(T):null;if(rs!=null)t+=rs;else if(c%2===1)t+=(2*sw/100-1)*d;
+    const sw=tr.swing||p.swing||50;let t=T;const rs=this.o.live&&this.brakeT==null&&window.RACK?RACK.swung(T):null;if(rs!=null)t+=rs;else if(this.o.sw)t+=this.o.sw(T);else if(c%2===1)t+=(2*sw/100-1)*d;
     t+=(step.micro||0)/24*d;if(fx.human)t+=(Math.random()-.5)*pct(fx.human)*.024;
     const accM=1+pct(fx.accent)*.65;let vel=step.vel/127,mv=step.vel;
     if(step.acc){vel*=accM;mv*=accM}if(this.lastAcc){vel*=accM;mv*=accM}
@@ -1252,8 +1252,9 @@ async function audition(ti,vel){if(!await ensureAudio())return;const t=A.ctx.cur
   if(U.rec&&A.playing)recWrite(ti)}
 
 /* live recording: write the pad hit into the pattern at the audible position */
-function recWrite(ti){const C=A.clock,st=C.tr[ti],p=P(),tr=p.tracks[ti],d=C.sd(st.grid)/(tr.speed||1);
+function recWrite(ti){const C=A.clock,st=C.tr[ti];let p=P(),tr=p.tracks[ti];const d=C.sd(st.grid)/(tr.speed||1);
   const heard=A.ctx.currentTime-(A.ctx.outputLatency||0),pos=st.count-(st.grid-heard)/d,q=Math.round(pos);
+  if(q>=0&&C.pat!==S.cur&&S.patterns[C.pat]){p=S.patterns[C.pat];tr=p.tracks[ti]}/* aimed at the downbeat of the pattern that comes in there */
   const len=clamp(tr.len|0,1,MAXS),idx=((q%len)+len)%len;pushUndo();
   let s=tr.steps[idx];if(!s){s=mkStep(100);tr.steps[idx]=s}
   if(!U.quant)s.micro=clamp(Math.round((pos-q)*24),-23,23);
@@ -1574,7 +1575,7 @@ async function doExport(){if(A.busy)return;const X=U.exp;if(!(X.master||X.stems|
   try{const S0=clone(S);S0.fx.djf=0;const song=X.range==='song'&&S0.chain.length;
     if(X.range==='song'&&!S0.chain.length)status('The chain is empty, so this renders the current pattern.');
     let steps=0;if(song)for(const e of S0.chain)steps+=S0.patterns[e.pat].len*e.reps;else steps=S0.patterns[S0.cur].len*X.loops;
-    const dur=steps*15/S0.bpm,clk=new Clock(()=>S0,{song});clk.start(0,S0.cur);const evs=[];clk.run(dur-1e-6,e=>{if(e.type==='hit')evs.push(e)});
+    const dur=steps*15/S0.bpm,rsw=window.RACK&&RACK.swing?RACK.swing():0,g=15/S0.bpm,clk=new Clock(()=>S0,{song,sw:rsw?T=>{const x=T/g,f=x-2*Math.floor(x/2+1e-6);return(f<=1?f:2-f)*rsw*g}:null});/* the rack swing, as heard */clk.start(0,S0.cur);const evs=[];clk.run(dur-1e-6,e=>{if(e.type==='hit')evs.push(e)});
     const tail=X.tail==='cut'?0:Math.max(2.5,1+pct(S0.fx.revSize)*4.5),used=[...new Set(evs.map(e=>e.ti))].sort((a,b)=>a-b);
     const label=song?'Song':('P'+pad2(S0.cur+1)+(S0.names[S0.cur]?'_'+safe(S0.names[S0.cur]):'')),base='DWE-09_'+label+'_'+S0.bpm+'bpm';
     const jobs=(X.master?1:0)+(X.stems?used.length:0)+(X.kit?NT:0)+1;let done=0;const step=()=>progress(++done/jobs);

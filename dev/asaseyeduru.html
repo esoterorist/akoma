@@ -471,7 +471,7 @@ class Engine{
   rest(i){const d=DEST[this.G[i?'s2':'s1']]||DEST.none;return d.bi?.5:0}
   /* ---------- transport ---------- */
   play(pat){const q=this.q;if(pat!=null)q.cur=clamp(pat|0,0,NPAT-1);
-    q.playing=true;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.skip.fill(-1);q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);this.act=true}
+    q.playing=true;q.sw=null;q.cnt=0;q.tot=0;q.queued=-1;q.cueF=null;q.skip.fill(-1);q.stepLen=this.sr*60/this.S.bpm/4;q.nextTick=this.frame+64;this.evq=this.evq.filter(e=>e.x);this.act=true}
   startAt(m){const q=this.q;q.nextTick=m.at*this.sr-this.cf;
     if(m.spf){q.rkS=m.spf;q.rk=(m.q||[]).map(x=>({f:x.f-this.cf,spf:x.spf}))}
     const sl=q.rkS||q.stepLen,late=this.frame+1-q.nextTick-sl*.05;/* a start only a few ms late still plays its downbeat (now); the catch-up is for joining mid-song */
@@ -483,8 +483,8 @@ class Engine{
     this.emit({t:'pos',pl:0,s:-1,pat:q.cur})}
   push(e){const Q=this.evq;let i=Q.length;while(i>0&&Q[i-1].f>e.f)i--;Q.splice(i,0,e)}
   genStep(){const q=this.q,S=this.S,G=this.G;
-    if(q.cueF!=null&&q.nextTick>=q.cueF-2){q.cur=clamp(q.cueP,0,NPAT-1);q.cueF=null;q.queued=-1;q.cnt=0;this.push({f:q.nextTick,k:'sw',i:q.cur,x:1})}
-    else if(q.queued>=0&&q.tot%16===0){q.cur=clamp(q.queued,0,NPAT-1);q.queued=-1;q.cnt=0;this.push({f:q.nextTick,k:'sw',i:q.cur,x:1})}
+    if(q.cueF!=null&&q.nextTick>=q.cueF-2){q.sw={cur:q.cur,cnt:q.cnt,tot:q.tot};q.cur=clamp(q.cueP,0,NPAT-1);q.cueF=null;q.queued=-1;q.cnt=0;this.push({f:q.nextTick,k:'sw',i:q.cur,x:1})}
+    else if(q.queued>=0&&q.tot%16===0){q.sw={cur:q.cur,cnt:q.cnt,tot:q.tot};q.cur=clamp(q.queued,0,NPAT-1);q.queued=-1;q.cnt=0;this.push({f:q.nextTick,k:'sw',i:q.cur,x:1})}
     while(q.rk&&q.rk.length&&q.nextTick>=q.rk[0].f-1)q.rkS=q.rk.shift().spf;
     const stepLen=q.rkS||this.sr*60/S.bpm/4;q.stepLen=stepLen;const tick=q.nextTick,p=S.pats[q.cur],len=p.len,i=q.cnt%len;
     const sw=this.rsw&&q.rkS?(q.tot&1)*this.rsw*stepLen:(i&1)?clamp((G.sw-50)/50,0,.5)*stepLen:0,nrm=1-.45*G.acc;
@@ -497,22 +497,24 @@ class Engine{
     q.cnt++;q.tot++;q.nextTick=tick+stepLen}
   posOf(f){const q=this.q;return q.tot+(f-q.nextTick)/q.stepLen}
   /* a pad played by hand: sounds now, and if recording lands on the grid without doubling */
+  /* where 16th n lands: a step is worked out ahead, so just before a new beat the one still sounding is kept in q.sw */
+  recAt(n){const q=this.q,w=q.sw&&n<q.sw.tot?q.sw:q,len=this.S.pats[w.cur].len;return{cur:w.cur,pt:this.S.pats[w.cur],i:((w.cnt+n-w.tot)%len+len)%len}}
   live(tr,vel,p,rec){this.push({k:'h',tr,vel,p,sl:false,f:this.frame,x:1});this.act=true;
     const q=this.q;if(!(rec&&this.recOn&&q.playing))return;
-    const pos=this.posOf(this.frame),n=Math.round(pos-1e-6),pt=this.S.pats[q.cur],len=pt.len,i=((q.cnt+n-q.tot)%len+len)%len;
+    const pos=this.posOf(this.frame),n=Math.round(pos-1e-6),{cur,pt,i}=this.recAt(n);
     const v=vel>.86?3:vel<.42?1:2,x={};if(p)x.p=p;if(!this.quant){const sh=Math.round(clamp((pos-n)*100,-45,45));if(sh)x.t=sh}
     const tk=pt.tr[tr];tk.v[i]=v;const has=Object.keys(x).length>0;if(has)tk.x[i]=x;else delete tk.x[i];
     q.skip[tr]=n;                                                  // the step it lands on stays quiet this time round: no flam
-    this.emit({t:'wr',pat:q.cur,tr,i,v,x:has?x:null})}
+    this.emit({t:'wr',pat:cur,tr,i,v,x:has?x:null})}
   doRolls(end){if(!this.rolls.size)return;const q=this.q;
     for(const r of this.rolls.values()){const span=r.rate*q.stepLen;
       if(r.next<0){if(q.playing){const pos=this.posOf(this.frame);r.next=q.nextTick+(Math.ceil(pos/r.rate-1e-6)*r.rate-q.tot)*q.stepLen}else r.next=this.frame}
       let guard=0;while(r.next<end&&guard++<16){const f=Math.max(this.frame,r.next);const play=true;
-        if(r.rec&&this.recOn&&q.playing){const pos=this.posOf(f),pt=this.S.pats[q.cur],len=pt.len,tk=pt.tr[r.tr],ix=s=>((q.cnt+s-q.tot)%len+len)%len;
+        if(r.rec&&this.recOn&&q.playing){const pos=this.posOf(f),{cur,pt,i:rI}=this.recAt(Math.round(pos)),tk=pt.tr[r.tr];
           const v=r.vel>.86?3:r.vel<.42?1:2,on=Math.abs(pos-Math.round(pos))<.02;
-          const wr=(i,x)=>{const has=Object.keys(x).length>0;if(tk.v[i]===v&&JSON.stringify(tk.x[i]||null)===JSON.stringify(has?x:null))return;tk.v[i]=v;if(has)tk.x[i]=x;else delete tk.x[i];this.emit({t:'wr',pat:q.cur,tr:r.tr,i,v,x:has?x:null})};
-          if(r.rate<1){if(on){const sN=Math.round(pos),x={r:Math.min(4,Math.round(1/r.rate))};if(r.p)x.p=r.p;q.skip[r.tr]=sN;wr(ix(sN),x)}}
-          else{const sN=Math.round(pos),i=ix(sN),x={};if(r.p)x.p=r.p;const sh=Math.round((pos-sN)*100);if(Math.abs(sh)>2)x.t=clamp(sh,-45,45);
+          const wr=(i,x)=>{const has=Object.keys(x).length>0;if(tk.v[i]===v&&JSON.stringify(tk.x[i]||null)===JSON.stringify(has?x:null))return;tk.v[i]=v;if(has)tk.x[i]=x;else delete tk.x[i];this.emit({t:'wr',pat:cur,tr:r.tr,i,v,x:has?x:null})};
+          if(r.rate<1){if(on){const sN=Math.round(pos),x={r:Math.min(4,Math.round(1/r.rate))};if(r.p)x.p=r.p;q.skip[r.tr]=sN;wr(rI,x)}}
+          else{const sN=Math.round(pos),i=rI,x={};if(r.p)x.p=r.p;const sh=Math.round((pos-sN)*100);if(Math.abs(sh)>2)x.t=clamp(sh,-45,45);
             q.skip[r.tr]=sN;wr(i,x)}}
         if(play)this.push({f,k:'h',tr:r.tr,vel:r.vel,p:r.p,sl:false,x:1});
         r.next+=span}}}
@@ -960,7 +962,7 @@ async function saveWav(){if(A.dl===undefined){try{A.dl=window.claude&&window.cla
   if(!A.dl){status('Saving files works when this page is open in Claude.',true);return}
   const sr=48000,e=ENG.create(sr);e.cf=0;e.keepLn=1;/* the file's tail rings out as the last move left it */e.msg(JSON.parse(JSON.stringify({t:'all',S:{bpm:S.bpm,pats:S.pats},P:S.P,G:S.G,mute:S.mute})));
   const loops=2,spf=sr*60/S.bpm/4,body=Math.round(pat().len*loops*spf),N=body+sr*3,L=new Float32Array(N),R=new Float32Array(N);status('Rendering…');
-  e.msg({t:'play',pat:S.cur,at:2/sr,spf,q:[]});e.msg({t:'stop',at:(body+1)/sr});
+  e.msg({t:'rsw',v:A.rsw||0});/* the rack swing, as heard */e.msg({t:'play',pat:S.cur,at:2/sr,spf,q:[]});e.msg({t:'stop',at:(body+1)/sr});
   for(let o=0,k=0;o<N;o+=128,k++){e.frame=o;const n=Math.min(128,N-o);e.process(L.subarray(o,o+n),R.subarray(o,o+n),n);if(k%2000===1999)await new Promise(r=>setTimeout(r))}
   let end=N;while(end>body&&Math.abs(L[end-1])<1e-4&&Math.abs(R[end-1])<1e-4)end--;
   const name='AYD08_beat'+String(S.cur+1).padStart(2,'0')+'_'+S.bpm+'bpm.wav';

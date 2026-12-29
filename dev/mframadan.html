@@ -489,7 +489,7 @@ class Engine{
     for(const C of this.cl){C.lk=null;C.note=0;C.old=false;this.winFor(C)}
     this.emit({t:'patsw',i:q.cur,cpos:q.cpos})}
   stop(){const q=this.q;q.playing=false;this.evq=[];if(this.niq)this.niq=this.niq.filter(m=>m.k!=='on');/* a note-on still queued from before Stop would sound after it, with its off already gone */for(const C of this.cl){if(C.gate)this.logOff(C.i);C.gate=false;C.old=true}
-    const tk=this.take;if(tk.st===1)tk.st=0;
+    const tk=this.take;if(tk.st===1){tk.st=0;this.emit({t:'takeCancel'})}
     else if(tk.st===2||tk.st===3){const bar=16*q.stepLen;if(tk.startF>this.frame){tk.st=0;this.emit({t:'takeCancel'})}
       else{tk.endF=tk.startF+Math.max(1,Math.ceil((this.frame-tk.startF)/bar))*Math.round(bar);tk.st=3}}
     this.emit({t:'pos',pl:false})}
@@ -526,7 +526,7 @@ class Engine{
     if(ok&&st.ch!=null&&st.ch<100)ok=hash(q.tot,ix,(this.S.seed|0)+c*7,11)<st.ch/100;
     return ok}
   /* how many frames before its grid time the next step has to be worked out, so a negative Micro plays early and not on the grid */
-  lead(){const q=this.q,S=this.S,C=S.chain;if(q.nextTick-this.frame>q.stepLen||this.take.st===1)return 0;let p=this.pat(),lc=q.lc,base=q.base;if(!p)return 0;
+  lead(){const q=this.q,S=this.S,C=S.chain;if(q.nextTick-this.frame>q.stepLen)return 0;let p=this.pat(),lc=q.lc,base=q.base;if(!p)return 0;
     if(q.cueF!=null&&q.nextTick>=q.cueF-2&&S.patterns[q.cueP]){p=S.patterns[q.cueP];base=lc}
     else if(q.cnt>=p.len){let n=-1;if(q.song&&C.length){if(q.crep+1>=C[q.cpos%C.length].reps)n=C[(q.cpos+1)%C.length].pat}else if(q.queued>=0)n=q.queued;
       if(n>=0){p=S.patterns[n];base=lc}else if(p.reset!=='free')base=lc}
@@ -1555,13 +1555,14 @@ async function renderJob(J,prog){const e=ENG.create(J.sr,J.o||{});e.emit=()=>{};
   if(J.pre>0)await runE(e,J.pre,null,null,f=>prog&&prog(f*.3));
   const base16=e.pos16(e.frame);
   // a first step with a negative Micro has opened before the bar: its note stands at the start
-  if(J.log){const op={};for(const x of e.ev)if(x.k==='on')op[x.c]=x;else delete op[x.c];e.ev=Object.values(op).filter(x=>x.g>=base16-.01).map(x=>Object.assign(x,{p:base16}))}
+  if(J.log){const op={};for(const x of e.ev)if(x.k==='on')op[x.c]=x;else delete op[x.c];e.ev=Object.values(op).filter(x=>x.g>=base16-.01).map(x=>Object.assign(x,{p:base16,h:1}))}
   const tail=J.tail==='ring'?Math.round(J.sr*24):0,L=new Float32Array(J.frames+tail),R=new Float32Array(J.frames+tail);
+  if(!(J.pre>0))e.q.stopF=e.frame+J.frames;/* the next pass's early first step is not played; a loop has it before its end */
   await runE(e,J.frames,L,R,f=>prog&&prog(.3+f*.7));let end=J.frames;
   if(tail){e.msg({t:'stop'});for(const c of e.P.c)c.hold=false;let quiet=0;while(end<L.length){const m=Math.min(2048,L.length-end);e.process(L.subarray(end,end+m),R.subarray(end,end+m),m);
       let pk=0;for(let i=end;i<end+m;i++){const a=Math.abs(L[i]),b=Math.abs(R[i]);if(a>pk)pk=a;if(b>pk)pk=b}end+=m;if(pk<2e-4){quiet+=m;if(quiet>J.sr*.4)break}else quiet=0}
     const fl=Math.min(end,Math.round(J.sr*.01));for(let i=0;i<fl;i++){const g=i/fl;L[end-1-i]*=g;R[end-1-i]*=g}}
-  if(J.log){const last=base16+J.frames/(J.sr*60/J.S.bpm/4)-.01;e.ev=e.ev.filter(x=>!(x.g>=last))}/* and the next pass's early first note is not part of this one */
+  if(J.log)e.ev=e.ev.filter((x,i)=>!(x.h&&e.ev.some((y,j)=>j>i&&y.k==='on'&&y.c===x.c&&y.g===x.g)));/* a ratchet goes on by itself: only a note still held stands at the start */
   return{L:L.subarray(0,end),R:R.subarray(0,end),ev:e.ev,base16}}
 
 /* ===================== export ===================== */
