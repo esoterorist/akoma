@@ -12,6 +12,7 @@ const PREP = {
   ananse: "{const p=P();for(let i=0;i<16;i++){p.g[i].g='n';p.c[i]=[48,55,60,64];p.v[i]=80}sendPat()}",
   '101': "{for(let i=0;i<16;i++){seq.push([45,57][i%2]);pats[pcur].a.push(i%2);pats[pcur].l.push(0)}Object.assign(P,{mode:2,sub:.4,pulse:.4,vcfMod:.3,echo:.3});vis('mode');send({t:'all',p:P});seqChanged();saveNow()}",
   nkyinkyim: "{const I=S.I;I.layers.forEach((L,i)=>{L.L=2;L.spd=2;L.base=33+i*12;L.m={tone:0,dec:0,oct:0,dens:0};L.st.fill(null);for(let k=0;k<2;k++)L.st[k]={d:k*(i+1),v:.8,g:.5};Object.assign(L.p,{eng:i===1?0:5,ft:0,cut:.6,res:.2,fenv:.2,att:0,dec:.6,blip:0,glide:0,drv:.1,crush:0,rev:.4,dly:.4,duck:.4,pan:0,sync:.3,senv:.3,width:.3,mix:.5,harm:.4,sub:.4,lvl:.6})});const F=I.floor;F.on=true;for(const t of[F.k,F.h]){t.L=2;t.spd=2;t.st.fill(null)}F.k.st[0]={v:.8};F.h.st[1]={v:.8};Object.assign(I.fx,{dt:2,df:50});sendAll();renderIdea();save()}",
+  oheneaniwa: "{const p=cur();for(let x=0;x<W;x++)p.d[x*H+36]=0xee;sendPic();saveNow()}",
 };
 // machines with no note input: their own code run in the machine's window that gives them one (here the note is the part number)
 const SETUP = {
@@ -29,6 +30,9 @@ const EACH = {
     if (/^(re|dr|ky|en|cu)2/.test(k)) P.fy2 = 8, P.cu2 = 0.5; if (/^dr1|^sh/.test(k)) P['fy' + o] = k[0] === 'd' ? 8 : 7, P['cu' + o] = 0.55; if (/^en/.test(k)) P.gd = 0.8; if (/^u/.test(k)) P.uc = 5, P.ua = 0.5; if (k === 'ts') P.ls = 0.8; if (k === 'cn') P.ln = 0.8, P.l1 = P.l2 = 0;
     if (/^g[adsr012]c?$|^g[adr]c$/.test(k)) on('env2', 'cu1', -0.5), P.ga = 0.5, P.gd = 0.5, P.gs = 0.4, P.g2 = 0.5, P.cu1 = 0.8; if (k === 'dl') on('drawn', 'cu1', -0.5), P.cu1 = 0.8, P.dy = 0; if (/^l[rhof][12]$/.test(k)) on('lfo' + o, 'cu1', 0.4), P['lt' + o] = 1, P['lw' + o] = 1, P['lr' + o] = 0.6;
     if (/^k[1-4]$/.test(k)) on(k, 'cu1', -0.5); if (/^x/.test(k)) P['x' + o] = k[1] === 'a' && o === '1' ? 5 : 8; if (/^G/.test(k)) P.dly = P.rev = 0.8; } renderSound(); sendSnd(); })`,
+  // one wide mark across the picture (C4 with its overtones, one step in two), and what the knob needs to be heard. Plugged in, dry has nothing plugged in here
+  oheneaniwa: `(k => { window.__p0 = window.__p0 || [S.pics[S.cur], Object.assign({}, S.G)]; S.pics[S.cur] = __p0[0]; Object.assign(S.G, __p0[1]); if (k) { const p = S.pics[S.cur] = newPic(); for (let x = 0; x < W; x++) for (const [y, v] of [[24, 15], [36, 13], [43, 11], [48, 10], [60, 9]]) if (!/^(edge|pos|shr|blur|frz|G)/.test(k) ? 1 : k === 'pos' || k === 'shr' ? x < 60 : x % 32 < 9) p.d[x * H + y] = v << 4 | v;
+    if (k === 'pos' || k === 'shr') { p.len = 64; } if (/^G/.test(k)) { p.P.dly = p.P.rev = 0.8; p.d.fill(0, 8 * H); } } sendAll(); })`,
   // no note of its own to speak of: its voice drones into the slot the knob belongs to, with a program held in it
   sesawosuban: `(k => { window.__w0 = window.__w0 || JSON.stringify([S.V, S.slots, S.rel]); const [V, sl, rel] = JSON.parse(__w0); S.V = V; S.slots = sl; S.rel = rel; const i = k && k[1] === '.' ? 'ABC'.indexOf(k[0]) : -1;
     if (k) { S.slots.forEach((s, j) => { s.prog = j === i ? 0 : -1; s.hold = j === i && !k.endsWith('hold'); s.x = 0.2; s.y = 0.5; }); if (i >= 0) Object.assign(V, { drone: 1, dL: 0, res: 0.2, l1d: 0, l2d: 0 }); else Object.assign(V, { aDiv: 0, bDiv: 0, l1d: 0.3, l2d: 0.3 }); }
@@ -41,7 +45,7 @@ const EACH = {
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--autoplay-policy=no-user-gesture-required'] });
 let bad = 0;
-const ids0 = ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','denkyem','wawaaba'];
+const ids0 = ['dwennimmen','akoben','hextrig','nkonsonkonson','101','ananse','nkyinkyim','hyewonhye','mframadan','funtunfunefu','fawohodie','asaseyeduru','sesawosuban','matemasie','hwemudua','mmeredane','abusuapa','denkyem','wawaaba','oheneaniwa'];
 for (const m of only || ids0) {
   const page = await (await browser.newContext({ viewport: { width: 1500, height: 950 } })).newPage(), errs = [];
   page.on('pageerror', e => errs.push(e.message)); page.on('console', x => { if (x.type() === 'error' && !/404/.test(x.text())) errs.push(x.text().slice(0, 200)); });

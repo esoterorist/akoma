@@ -828,6 +828,9 @@ const DEVS = [
   // two wavetable oscillators (24 tables made in the page, or a WAV of your own) with a warp and a spectrum stage each, unison, sub, noise,
   // two filters, a drawn envelope, a 13 × 13 matrix and four macros. Eight voices in WebAssembly. Your own tables are in IndexedDB
   { id: 'wawaaba', name: 'WAW-64', kind: 'wavetable poly', full: 'Wawa Aba', mean: 'seed of the wawa tree', src: 'dev/wawaaba.html', irv: true, ide: true, nout: true, nin: true },
+  // a picture of 256 columns by 96 rows is the score: a row is a pitch, brightness is loudness, colour is the side. Its rows are tones, a drawn
+  // wave, a sample or a filter bank, and what is plugged into its In plays through the picture. Your own sounds are in IndexedDB
+  { id: 'oheneaniwa', name: 'OHE-97', kind: 'picture synth', full: 'Ohene Aniwa', mean: 'the king’s eyes', src: 'dev/oheneaniwa.html', irv: true, ide: true, nout: true, nin: true, ain: true },
   // aud: an audio track. No sequencer and no Clock wire: a live input (mic, line, hardware) and audio files go onto its tape in
   // Song view as clips. Its page (dev/audio.html) is only a panel; the rack owns the input (see "audio tracks" below).
   { id: 'audio1', name: 'Audio 1', kind: 'audio track', src: 'dev/audio.html#1', aud: true },
@@ -861,6 +864,7 @@ const NIH = {
   mframadan: 'notes open the selected cloud at their pitch (60 = as written)',
   '101': 'played like its keys: plays, feeds the arp, or transposes a running sequence',
   sesawosuban: 'notes play its voice (both pulses and the noise pitch), one at a time',
+  oheneaniwa: 'each note plays the picture from its left edge at that pitch (60 = as drawn), or moves the running picture up and down (set on its page)',
   matemasie: 'notes play its synth (poly, or mono / legato / unison as set on its Env page)',
   hwemudua: 'notes set its pitch, one at a time (legato); in Notes mode they also open its gate; while its sequencer plays (Seq) they transpose it. Fixed mode keeps its frequency',
   abusuapa: 'GM drum notes hit its voices (36 kick, 38 snare, 41 / 45 / 48 toms, 37 rim, 56 cowbell, 39 clap, 54 tambourine, 42 / 46 hats, 49 crash, 51 ride)',
@@ -1393,7 +1397,7 @@ function newCopy(base, from) {
 }
 /* The machines that keep state or audio in IndexedDB, by base id. rack-client.js names a copy's database <db>@<copy id>.
    pre: only rows under the rack key (Mframadan's database is shared with its standalone page). */
-const CP_IDB = { nkonsonkonson: { db: 'nkn-08-rack', stores: ['kv', 'smp'] }, mframadan: { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' }, matemasie: { db: 'matemasie', stores: ['tape'] }, funtunfunefu: { db: 'ftf-rack', stores: ['smp'] }, wawaaba: { db: 'waw64-rack', stores: ['tabs'] } };
+const CP_IDB = { nkonsonkonson: { db: 'nkn-08-rack', stores: ['kv', 'smp'] }, mframadan: { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' }, matemasie: { db: 'matemasie', stores: ['tape'] }, funtunfunefu: { db: 'ftf-rack', stores: ['smp'] }, wawaaba: { db: 'waw64-rack', stores: ['tabs'] }, oheneaniwa: { db: 'ohe97-rack', stores: ['smp'] } };
 const cpDb = id => { const S = CP_IDB[baseOf(id)]; return S ? (COPY_RE.test(id) ? S.db + '@' + id : S.db) : ''; };
 // Duplicate, for those machines: the copy's database is replaced by the source's rows before the copy loads
 async function copyIdb(from, id) {
@@ -7126,18 +7130,19 @@ function showAdd(sx, sy, atPoint) {
    database it shares with the standalone page). Standalone machines are never touched.
    Fresh = all of that cleared, then a reload: the default patch, and each machine opens the way it does the first
    time in the rack (blank patterns, factory sounds, nothing latched, frozen or listening). Buffer stays. */
-const SESS_LS = ['ant07.v1', 'ant06.v1', 'dwn09.rack.v1', 'akb03.rack.v1', 'hextrig.project.v1.rack', 'v101.rack', 'ans12.rack.v1', 'nky32.rack.v1', 'hwn-mx.rack.v1', 'mfr64.rack.v1', 'fwh60.rack.v1', 'ayd08.rack.v1', 'sws.rack.v1', 'mms01.rack.v1', 'hwd01.rack.v1', 'mmd02.rack.v1', 'abp67.rack.v1', 'dnk22.rack.v1', 'waw64.rack.v1', 'ftf.rack.v1'];
+const SESS_LS = ['ant07.v1', 'ant06.v1', 'dwn09.rack.v1', 'akb03.rack.v1', 'hextrig.project.v1.rack', 'v101.rack', 'ans12.rack.v1', 'nky32.rack.v1', 'hwn-mx.rack.v1', 'mfr64.rack.v1', 'fwh60.rack.v1', 'ayd08.rack.v1', 'sws.rack.v1', 'mms01.rack.v1', 'hwd01.rack.v1', 'mmd02.rack.v1', 'abp67.rack.v1', 'dnk22.rack.v1', 'waw64.rack.v1', 'ohe97.rack.v1', 'ftf.rack.v1'];
 const SESS_IDB = [
   { db: 'nkn-08-rack', stores: ['kv', 'smp'], whole: true },
   { db: 'ftf-rack', stores: ['smp'], whole: true },   // Funtunfunefu's samples and takes
   { db: 'waw64-rack', stores: ['tabs'], whole: true },   // WAW-64's tables read from WAV files
+  { db: 'ohe97-rack', stores: ['smp'], whole: true },   // OHE-97's own sounds
   { db: 'mframadan', stores: ['reels'], pre: 'mfr64.rack.v1:' },
   { db: 'matemasie', stores: ['tape'], pre: 'mms01.rack.v1.' },   // its 4-track tape (the standalone page's rows stay)
   { db: 'ant07-clips', stores: ['a'], whole: true },   // the Arranger's clip recordings
 ];
 // copies of machines (see copyDef) keep their state under localStorage keys starting 'ant.cp.<id>:' and in databases '<db>@<id>'
 const isCpKey = k => /^ant\.cp\.[a-z0-9]+_[2-9]:/.test(k);
-const CP_DB_RE = /^(nkn-08-rack|ftf-rack|waw64-rack|mframadan|matemasie)@[a-z0-9]+_[2-9]$/;
+const CP_DB_RE = /^(nkn-08-rack|ftf-rack|waw64-rack|ohe97-rack|mframadan|matemasie)@[a-z0-9]+_[2-9]$/;
 const cpStores = name => { const b = name.split('@')[0]; for (const k in CP_IDB) if (CP_IDB[k].db === b) return CP_IDB[k].stores; return []; };
 async function cpDbNames() {
   const o = new Set(st.copies.map(cpDb).filter(Boolean));
