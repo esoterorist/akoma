@@ -8,7 +8,7 @@ const pat=f=>f.evaluate(()=>{const p=blankPat(16);for(let i=0;i<16;i++)p.st[i]={
 async function playing(){
   const r=await rack(NEW);await r.add('wawaaba');const f=r.fr('wawaaba');await sleep(700);
   ok(await f.evaluate(()=>S.pats.every(p=>p.st.every(s=>!s.n.length))),'a new one in the rack has blank patterns');
-  await r.tap(['wawaaba']);const note=(k,n)=>r.ev(([k,n])=>RACK_HOST._dbg().D.wawaaba.adapter.noteIn(k,n,100,RACK_HOST.ctx.currentTime+.02),[k,n]);
+  await r.tap(['wawaaba'],'pwr');const note=(k,n)=>r.ev(([k,n])=>{RACK_HOST.wake('wawaaba');RACK_HOST._dbg().D.wawaaba.adapter.noteIn(k,n,100,RACK_HOST.ctx.currentTime+.02)},[k,n])   /* woken first, as the rack does before every note */;
   await r.ev(()=>RACK_HOST._dbg().D.wawaaba.adapter.prepare());
   await f.evaluate(()=>{const s=fromFac(FAC.findIndex(x=>x[0]==='Split Hull'));s.T=['basic','basic'];Object.assign(s.P,{md:0,ls:0,l2:0,po1:.6,er:.2,cu1:.8});s.M.fill(0);S.S[0]=s;S.snd=0;renderSound();sendSnd()});await sleep(200);
   // every table reaches the engine whole: it sounds at low, middle and high notes (short tables once lost their upper copies)
@@ -50,17 +50,27 @@ async function own(){
   const s=await r.save();ok(s.idb['waw64-rack']&&s.idb['waw64-rack'].tabs.length===1&&s.ls['waw64.rack.v1'],'the session file carries the sound and its table');await r.close();
   const q=await rack(NEW);await q.open(s);await q.up(['wawaaba']);await sleep(900);const h=q.fr('wawaaba'),back=await h.evaluate(()=>[cur().T[0],UT.has(cur().T[0]),UT.size,$('#i1').textContent]);
   ok(back[0]===id&&back[1]&&/4 frames/.test(back[3]),'opened elsewhere, the table is there ('+back+')');
-  await q.tap(['wawaaba']);await q.ev(async()=>{const a=RACK_HOST._dbg().D.wawaaba.adapter;await a.prepare();a.noteIn('on',50,110,RACK_HOST.ctx.currentTime+.02)});await sleep(300);ok(db(await lvl(q,'wawaaba'))>-55,'and it sounds');
+  await q.tap(['wawaaba'],'pwr');await q.ev(async()=>{const a=RACK_HOST._dbg().D.wawaaba.adapter;await a.prepare();RACK_HOST.wake('wawaaba');a.noteIn('on',50,110,RACK_HOST.ctx.currentTime+.02)});await sleep(300);ok(db(await lvl(q,'wawaaba'))>-55,'and it sounds');
   // without it
   await h.evaluate(async()=>{const s=clone(cur());s.T=['u:gone123','basic'];s.tn=['Lost one',null];S.S[S.snd]=s;renderSound();sendSnd()});await sleep(300);const m=await h.evaluate(()=>MSG[0].textContent);ok(/Lost one/.test(m)&&/Basic/.test(m),'a missing table is named and Basic plays ('+m+')');
-  await q.ev(()=>RACK_HOST._dbg().D.wawaaba.adapter.noteIn('on',45,110,RACK_HOST.ctx.currentTime+.02));await sleep(300);ok(db(await lvl(q,'wawaaba'))>-55,'and is heard');await q.close()}
+  await q.ev(()=>{RACK_HOST.wake('wawaaba');RACK_HOST._dbg().D.wawaaba.adapter.noteIn('on',45,110,RACK_HOST.ctx.currentTime+.02)});await sleep(300);ok(db(await lvl(q,'wawaaba'))>-55,'and is heard');await q.close()}
+
+// closed and silent, the rack rests it: a note down a wire has to wake it and be heard
+async function resting(){
+  const r=await rack(NEW);await r.add('denkyem','wawaaba');await sleep(500);await r.tap(['wawaaba'],'pwr');
+  await r.ev(async()=>{const G=RACK_HOST._dbg();G.connect('denkyem','wawaaba','note');await G.D.wawaaba.adapter.prepare()});
+  let z=false;for(let i=0;i<50&&!z;i++){await sleep(200);z=await r.ev(()=>RACK_HOST._dbg().D.wawaaba.asleep)}
+  await sleep(1000);ok(z,'closed and silent, it rests');
+  const go=k=>r.ev(k=>RACK_HOST.notesOut('denkyem',{k,n:48,v:110,t:RACK_HOST.ctx.currentTime+.02}),k);
+  await go('on');await sleep(200);const on=db(await lvl(r,'wawaaba'));await go('off');
+  ok(on>-50&&!await r.ev(()=>RACK_HOST._dbg().D.wawaaba.asleep),'a note from another machine wakes it and is heard ('+on.toFixed(0)+' dB)');await r.close()}
 
 async function damaged(){
   const junk={v:1,S:[null,5,{P:{po1:1e9,uc:99,lvl:'x',cu1:-4,wt1:55,er:null},M:[1e9,'a'],T:[7,'nope'],E:[[9,9,9]],mac:3},{P:{}}],pats:[{len:-4,st:[{n:[300,'q',50],l:-2,v:1e9}],ln:[{k:'nope'}]},'z'],G:{vol:1e9,rs:'x',dt:-3,arpM:99},cur:99,snd:-7,bpm:'fast',pd:{scale:'?',style:3},locks:7,chr:4};
   for(const [n,v] of [['nonsense',junk],['cut off text','{"v":1,"S":[{"P":{"po1'],['another shape',{v:9,S:{}}]]){
-    const r=await rack(NEW,{'waw64.rack.v1':v});await r.add('wawaaba');await sleep(700);const f=r.fr('wawaaba');await r.tap(['wawaaba']);
+    const r=await rack(NEW,{'waw64.rack.v1':v});await r.add('wawaaba');await sleep(700);const f=r.fr('wawaaba');await r.tap(['wawaaba'],'pwr');
     const st=await f.evaluate(()=>{const bad=[];for(const s of S.S)for(const k in P0)if(!isFinite(s.P[k])||Math.abs(s.P[k])>36)bad.push(k);return[S.S.length,S.pats.length,bad.join(),S.G.vol,S.cur,S.snd]});
-    await f.evaluate(()=>{S.snd=2;renderSound();sendSnd()}).catch(()=>{});await r.ev(async()=>{const a=RACK_HOST._dbg().D.wawaaba.adapter;await a.prepare();for(const n of [45,52,60,64])a.noteIn('on',n,127,RACK_HOST.ctx.currentTime+.02)});await sleep(400);const pk=await r.ev(()=>Math.max(...__T.wawaaba.map(x=>x[1])));
+    await f.evaluate(()=>{S.snd=2;renderSound();sendSnd()}).catch(()=>{});await r.ev(async()=>{const a=RACK_HOST._dbg().D.wawaaba.adapter;await a.prepare();RACK_HOST.wake('wawaaba');for(const n of [45,52,60,64])a.noteIn('on',n,127,RACK_HOST.ctx.currentTime+.02)});await sleep(400);const pk=await r.ev(()=>Math.max(...__T.wawaaba.map(x=>x[1])));
     ok(st[0]===16&&st[1]===8&&!st[2]&&st[3]<=1&&pk<1.3&&isFinite(pk),'a damaged state ('+n+') opens and stays quiet enough: '+JSON.stringify(st)+' peak '+pk.toFixed(2));await r.close()}}
 
 async function render(){
@@ -72,6 +82,6 @@ async function render(){
   const e=a&&b?await r.ev(async()=>{const o=[];for(const t of RACK_HOST._dbg().rec.takes){const u=new Uint8Array(await t.blob.arrayBuffer());let k=0;const v=new DataView(u.buffer);const at=(()=>{for(let i=0;i<u.length-8;i++)if(u[i]===100&&u[i+1]===97&&u[i+2]===116&&u[i+3]===97)return i+8;return -1})(),n=v.getUint32(at-4,true),B=v.getUint16(at-8-2,true);let s=0,c=0;
       const fm=(()=>{for(let i=0;i<at;i++)if(u[i]===102&&u[i+1]===109&&u[i+2]===116&&u[i+3]===32)return i+8;return -1})(),bits=v.getUint16(fm+14,true),by=bits>>3;for(let i=at;i+by<=at+n&&i+by<=u.length;i+=by){const x=bits===16?v.getInt16(i,true)/32768:bits===24?(u[i]|u[i+1]<<8|v.getInt8(i+2)<<16)/8388608:v.getFloat32(i,true);s+=x*x;c++}o.push(10*Math.log10(s/c+1e-12))}return o}):[0,-99];
   ok(a&&b&&e[0]>-60&&near(e[0],e[1],1),'a render matches the live take ('+e.map(x=>x.toFixed(2))+' dB)');await r.close()}
-const only=process.env.PART;if(only){await {playing,own,damaged,render}[only]();await closeAll()}
-await Promise.all([playing(),own()]);await Promise.all([damaged(),render()]);
+const only=process.env.PART;if(only){await {playing,own,resting,damaged,render}[only]();await closeAll()}
+await Promise.all([playing(),own()]);await resting();await Promise.all([damaged(),render()]);
 await closeAll();
